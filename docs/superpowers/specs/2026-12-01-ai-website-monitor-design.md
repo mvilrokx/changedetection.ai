@@ -167,6 +167,10 @@ newer is required.
     - `chroot` is allowed
   - That lets Chromium's namespace sandbox and its seccomp-bpf layer run with no added capability and no change to
     AppArmor. `chrome://sandbox` reports "You are adequately sandboxed" (verified on Linux in Task 1.4b).
+  - The same profile narrows the attack surface in two ways:
+    - `socket()` is allowed only for `AF_UNIX`, `AF_INET`, `AF_INET6` and `AF_NETLINK`, so packet sockets, which
+      past user-namespace exploits used, are refused.
+    - 32-bit x86 system calls are refused, which closes the `socketcall` route around that rule.
   - The trade-off: the main browser process may create user namespaces, which exposes more of the kernel. Its
     renderers can't, because their own filter blocks it.
   - gVisor (an optional compose override, `runtime: runsc`, Linux only) or Docker Desktop's VM adds a further layer.
@@ -178,6 +182,10 @@ newer is required.
 
 **`proxy`: a small Go HTTP forward proxy with CONNECT support (`cmd/proxy`)**
 - **Network:** on `sandbox` and a network with internet access. It's the browser's only way out.
+  - On `sandbox` it has the fixed address `172.30.0.2`, which Chromium's `--proxy-server` uses. Chromium resolves
+    the proxy once, so an address that changed when the proxy was recreated would break every check until the
+    browser restarted.
+  - Automatic addresses come only from `172.30.0.128/25`, so the fixed one is never taken first.
 - **Ports:** only 80 and 443.
 - **How it checks a connection:**
   1. Resolve the hostname.
