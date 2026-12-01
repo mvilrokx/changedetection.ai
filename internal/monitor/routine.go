@@ -31,7 +31,7 @@ const (
 
 // RunRoutineCheck runs the monitor's current recipe and records the outcome on a new routine check. Only a changed
 // extract that a second run confirms goes to the judge. Whatever happens, the check is finished and the next one is
-// scheduled; an error means something other than the page went wrong, and the check then ends as a transient error.
+// scheduled. An error means something other than the page went wrong, and the check then ends as a transient error.
 func (s *Service) RunRoutineCheck(ctx context.Context, monitorID int64) error {
 	q := s.store.Q()
 	m, err := q.GetMonitor(ctx, monitorID)
@@ -144,8 +144,8 @@ func (s *Service) recipeFailure(ctx context.Context, m db.Monitor, reason string
 }
 
 // unjudgedChange handles a confirmed change that the budget can't pay to judge. last_extract keeps the old extract, so
-// the change is judged once the budget allows it, and the extract's hash makes sure each distinct change is announced
-// only once meanwhile. It returns the check's outcome and reason.
+// the change is judged once the budget allows it. Meanwhile, the extract's hash makes sure each distinct change is
+// announced only once. It returns the check's outcome and reason.
 func (s *Service) unjudgedChange(
 	ctx context.Context,
 	m db.Monitor,

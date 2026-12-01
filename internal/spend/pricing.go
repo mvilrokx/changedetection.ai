@@ -32,7 +32,7 @@ var prices = map[string]price{
 	"claude-fable-5-1": {input: 10, cacheWrite: 12.50, cacheRead: 0.25, output: 50},
 }
 
-// Attempt is one sampling attempt of a response and what it cost.
+// Attempt is one try at sampling a response, and what it cost.
 type Attempt struct {
 	Model            string
 	InputTokens      int64
@@ -42,19 +42,19 @@ type Attempt struct {
 	CostUSD          float64
 }
 
-// Attempts prices a response per attempt. With a refusal fallback the top-level usage covers only the attempt that
-// produced the message, and the fallback model may cost more, so each entry of usage.iterations is priced at its own
-// model.
+// Attempts prices each [Attempt] of a response. With a refusal fallback, the top-level usage covers only the iteration
+// that produced the message. The fallback model may cost more, so each entry of usage.iterations is priced at its
+// own model.
 func Attempts(m anthropic.BetaMessage) []Attempt {
 	u := m.Usage
-	// Without iterations the response had a single attempt, which the top-level usage describes.
+	// Without iterations the response had a single try, which the top-level usage describes.
 	if len(u.Iterations) == 0 {
 		return []Attempt{newAttempt(m.Model, u.InputTokens, u.CacheCreationInputTokens,
 			u.CacheReadInputTokens, u.OutputTokens)}
 	}
 	var out []Attempt
 	for _, it := range u.Iterations {
-		// The API leaves model empty on an ordinary attempt. The response's model is then the right price, or, when
+		// The API leaves model empty on an ordinary iteration. The response's model is then the right price, or, when
 		// a fallback followed, the fallback's price, which errs high.
 		model := it.Model
 		if model == "" {
@@ -66,7 +66,8 @@ func Attempts(m anthropic.BetaMessage) []Attempt {
 	return out
 }
 
-// newAttempt prices an attempt at model's rates, or at the highest rates for a model with no price, which Record logs.
+// newAttempt prices an [Attempt] at model's rates, or at the highest rates for a model with no price, which Record
+// logs.
 func newAttempt(model string, input, cacheWrite, cacheRead, output int64) Attempt {
 	p, ok := prices[model]
 	if !ok {

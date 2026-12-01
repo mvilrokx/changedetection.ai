@@ -6,7 +6,7 @@ import "sync"
 type BrowserState int
 
 const (
-	// BrowserConnecting is the state before the first connection attempt has ended. It shows no banner, so a
+	// BrowserConnecting is the state before the first try to connect has ended. It shows no banner, so a
 	// start-up that connects at once doesn't flash one.
 	BrowserConnecting BrowserState = iota
 	BrowserConnected

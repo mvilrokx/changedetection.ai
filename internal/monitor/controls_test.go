@@ -376,7 +376,7 @@ func TestConfirmWithAnEditedConditionJudgesTheBaseline(t *testing.T) {
 		t.Errorf("status=%q condition=%v last_condition_met=%v last_answer=%v, want active with the judged baseline",
 			got.Status, got.Condition, got.LastConditionMet, got.LastAnswer)
 	}
-	// false to true would notify a becomes_true monitor, but a baseline never notifies.
+	// false to true would send a notification for a becomes_true monitor, but a baseline never sends one.
 	h.wantNoNotifications(m.ID)
 }
 
@@ -725,7 +725,7 @@ func TestEditConditionStoresABaselineWithoutNotifying(t *testing.T) {
 		t.Errorf("condition=%v last_condition_met=%v last_answer=%v status=%q, want the new condition, met, active",
 			got.Condition, got.LastConditionMet, got.LastAnswer, got.Status)
 	}
-	// false to true would notify a becomes_true monitor, but a baseline never notifies.
+	// false to true would send a notification for a becomes_true monitor, but a baseline never sends one.
 	h.wantNoNotifications(m.ID)
 }
 

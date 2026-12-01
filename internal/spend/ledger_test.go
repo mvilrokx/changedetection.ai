@@ -272,7 +272,8 @@ func TestMonitorAndCheckSpend(t *testing.T) {
 	}
 }
 
-// An unknown model's attempt is priced at the highest rates, which errs high, and the log says the price table lacks it.
+// An [Attempt] at an unknown model is priced at the highest rates, which errs high, and the log says the price table
+// lacks it.
 func TestRecordLogsAnAttemptAtAModelWithNoPrice(t *testing.T) {
 	var logs bytes.Buffer
 	l := NewLedger(openStore(t), (&clock{}).now, events.New(), slog.New(slog.NewTextHandler(&logs, nil)))

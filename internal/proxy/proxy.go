@@ -48,7 +48,7 @@ type Options struct {
 	// reach local test pages.
 	AllowCIDRs []netip.Prefix
 	// DenyCIDRs refuses these ranges even when they are public or in AllowCIDRs. On a host with a public IP, that
-	// address counts as public, and without this the browser could reach the host's own services through the proxy.
+	// address counts as public. Without DenyCIDRs, the browser could reach the host's own services through the proxy.
 	DenyCIDRs []netip.Prefix
 	Logger    *slog.Logger
 }

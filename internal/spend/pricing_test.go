@@ -74,7 +74,7 @@ func TestAttemptsFallsBackToTopLevelUsageWithoutIterations(t *testing.T) {
 	}
 }
 
-// The live API leaves model empty on an ordinary attempt, so it is the response's own model.
+// The live API leaves model empty on an ordinary iteration, so it is the response's own model.
 func TestAttemptsPricesAnIterationWithoutModelAtTheResponseModel(t *testing.T) {
 	m := message(t, `{"model": "claude-opus-5-5", "usage": {
 		"input_tokens": 1, "output_tokens": 1, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0,

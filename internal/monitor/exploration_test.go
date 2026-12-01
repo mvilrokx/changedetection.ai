@@ -216,7 +216,7 @@ func TestTwoFailedRepairsInARowTurnTheMonitorBroken(t *testing.T) {
 }
 
 // wantFirstRepairFailed checks the monitor after the first of two failed repairs: still active, one repair failure
-// counted, and nobody notified.
+// counted, and no notification sent.
 func (h *harness) wantFirstRepairFailed(monitorID int64) {
 	h.t.Helper()
 	c := h.lastFinished(monitorID, "repair")

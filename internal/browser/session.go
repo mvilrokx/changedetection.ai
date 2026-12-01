@@ -103,8 +103,8 @@ func (s *Session) openTab(ctx context.Context) error {
 	s.tabCtx, s.cancelTab = chromedp.NewContext(s.conn, chromedp.WithTargetID(s.targetID),
 		chromedp.WithListener(s.onTabEvent))
 
-	// The first call attaches to the tab, and the tab's event loop lasts as long as that call's context, so it runs on
-	// the tab's own context. ctx can still cut the attach short.
+	// The first call attaches to the tab, and the tab's event loop lasts as long as that call's context. So the call
+	// runs on the tab's own context. ctx can still cut the attach short.
 	stop := context.AfterFunc(ctx, s.cancelTab)
 	// The window size alone leaves a smaller viewport, because the window's frame takes part of it.
 	_, err = chromedp.Call(s.tabCtx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
@@ -152,7 +152,7 @@ func (s *Session) close() error {
 func (s *Session) onTabEvent(ev any) {
 	switch ev := ev.(type) {
 	case *target.EventTargetCreated:
-		// The tab hears of every target in the browser: other sessions' tabs, and the browser_ui targets that come
+		// The tab hears of every target in the browser. Other sessions' tabs, and the browser_ui targets that come
 		// with a new window, are not this session's to close.
 		info := ev.TargetInfo
 		if info.BrowserContextID == s.contextID && info.Type == "page" && info.TargetID != s.targetID {
@@ -182,8 +182,8 @@ func (s *Session) closeExtraTab(id target.ID) {
 func (s *Session) dismissDialog(kind page.DialogType) {
 	ctx, cancel := context.WithTimeout(s.tabCtx, hygieneTimeout)
 	defer cancel()
-	// beforeunload is accepted: dismissing it cancels the navigation, so a page could keep the tab, even off the site
-	// when the site lock sends it to about:blank.
+	// beforeunload is accepted. Dismissing it would cancel the navigation. A page could then keep the tab, even off the
+	// site when the site lock sends it to about:blank.
 	accept := kind == page.DialogTypeBeforeunload
 	_, err := cdp.Call(ctx, s.cdpTab(), page.HandleJavaScriptDialog, page.HandleJavaScriptDialogParams{Accept: accept})
 	if err != nil {
@@ -225,7 +225,7 @@ func (s *Session) Navigate(ctx context.Context, url string) error {
 
 // runNavigation runs a chromedp navigation action and waits for the page's load event, for up to 30 seconds.
 func (s *Session) runNavigation(ctx context.Context, action chromedp.Action[chromedp.Void]) error {
-	// chromedp's navigation actions find the tab through chromedp's own context, so they run under the tab's context,
+	// chromedp's navigation actions find the tab through chromedp's own context. So they run under the tab's context,
 	// which ends at the timeout or when ctx does.
 	navCtx, cancel := context.WithTimeout(s.tabCtx, navigateTimeout)
 	defer cancel()

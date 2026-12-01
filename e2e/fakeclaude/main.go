@@ -1,11 +1,12 @@
-// Command fakeclaude stands in for the Claude API and for a notification webhook in the end-to-end test, so that the
+// Command fakeclaude stands in for the Claude API and for a notification webhook in the end-to-end test. With it, the
 // test never calls the real API. Each reply is worked out from its request alone, so every run gets the same ones.
 //
-//	POST   /v1/messages     the explorer (claude-opus-5-5) and the judge (claude-haiku-5-5)
-//	POST   /notify          records a notification's body
-//	GET    /notifications   the recorded bodies, as a JSON array of strings
-//	DELETE /notifications   forgets them
-//	GET    /health
+// It serves these routes:
+//   - POST /v1/messages: the explorer (claude-opus-5-5) and the judge (claude-haiku-5-5).
+//   - POST /notify: records a notification's body.
+//   - GET /notifications: the recorded bodies, as a JSON array of strings.
+//   - DELETE /notifications: forgets them.
+//   - GET /health.
 //
 // It is only built into the e2e stack's own image, never into a shipped one.
 package main
@@ -99,7 +100,7 @@ func respond(req request, n int64) (map[string]any, error) {
 	return nil, fmt.Errorf("no script for model %q", req.Model)
 }
 
-// reply is a response with one attempt, which usage.iterations lists as the explorer's pricing expects.
+// reply is a response with one iteration, which usage.iterations lists as the explorer's pricing expects.
 func reply(model string, n int64, content []map[string]any, stop string) map[string]any {
 	const input, output = 1000, 100
 	return map[string]any{

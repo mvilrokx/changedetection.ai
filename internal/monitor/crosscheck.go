@@ -29,8 +29,8 @@ func (s *Service) RunCrossCheck(ctx context.Context, monitorID int64) error {
 		err = fmt.Errorf("cross-check %d: %w", checkID, err)
 		outcome, reason = outcomeFailed, err.Error()
 	}
-	// A cancelled ctx must not leave the check open. last_crosscheck_at moves even when the check failed, so that a
-	// page that can't be read or a used-up budget is tried again next week, not on every scheduler tick.
+	// A cancelled ctx must not leave the check open. last_crosscheck_at moves even when the check failed. This way, a
+	// page that can't be read, or a used-up budget, is tried again next week, not on every scheduler tick.
 	ctx = context.WithoutCancel(ctx)
 	if serr := s.store.Q().SetLastCrosscheckAt(ctx, db.SetLastCrosscheckAtParams{
 		LastCrosscheckAt: nullString(ts(s.clock.Now())), ID: m.ID,

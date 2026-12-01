@@ -17,8 +17,8 @@ type Site struct{ Domain string }
 
 var (
 	schemePrefix = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*:`)
-	// A browser parses a host whose last label is a decimal or 0x-hex number as an IPv4 address,
-	// so "127.1" and "0x7f000001" are IP addresses too (the URL Standard's "ends in a number").
+	// A browser parses a host whose last label is a decimal or 0x-hex number as an IPv4 address.
+	// So "127.1" and "0x7f000001" are IP addresses too (the URL Standard's "ends in a number").
 	ipv4Number = regexp.MustCompile(`^([0-9]+|0x[0-9a-f]*)$`)
 )
 

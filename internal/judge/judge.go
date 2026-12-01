@@ -20,8 +20,8 @@ import (
 const (
 	model     = "claude-haiku-5-5"
 	maxTokens = 2000
-	// The budget gate needs the input size before the request is sent: about 3 bytes a token, which errs high, plus
-	// room for the output schema.
+	// The budget gate needs the input size before the request is sent. The estimate is about 3 bytes a token, which
+	// errs high, plus room for the output schema.
 	bytesPerToken = 3
 	schemaTokens  = 500
 
@@ -95,7 +95,7 @@ var changeSchema = objectSchema(map[string]any{
 	"extract_answers_question": boolType,
 })
 
-// JudgeChange judges a changed extract against the question, the condition and the previous answer.
+// JudgeChange judges a changed extract against the question, the condition and the last answer.
 func (j *Judge) JudgeChange(ctx context.Context, in ChangeInput) (ChangeVerdict, error) {
 	user := fmt.Sprintf(
 		"Question: %s\nCondition: %s\n\nThe previous answer:\n%s\n\nThe new extract:\n%s",

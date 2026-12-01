@@ -46,8 +46,8 @@ func (g *Gate) Allow(ctx context.Context, worstCaseUSD float64) error {
 // WorstCase is the most a request to model can cost, with estInputTokens of input and maxTokens of output.
 func WorstCase(model string, estInputTokens, maxTokens int64) float64 {
 	// Haiku has no server-side refusal fallback, so a Haiku request is billed at Haiku's rates. Every other request is
-	// sent with fallbacks "default", where the server picks the fallback model by the refusal's category, so the
-	// models it can be billed at are unknown and the table's highest rates stand in for them. That errs high on
+	// sent with fallbacks "default", where the server picks the fallback model by the refusal's category. So the
+	// models it can be billed at are unknown, and the table's highest rates stand in for them. That errs high on
 	// purpose.
 	p := highestPrice()
 	if model == haiku {

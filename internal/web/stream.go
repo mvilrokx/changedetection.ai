@@ -28,9 +28,9 @@ var dashboardKinds = map[events.Kind]bool{
 	events.KindSpendChanged:        true,
 }
 
-// dashboardStream keeps one open dashboard current. It sends the full state first, then for each event re-renders
-// only the affected row and the summary, and every 15 s the relative times. It ends when the client leaves or the
-// server shuts down.
+// dashboardStream keeps one open dashboard current. It sends the full state first. Then, for each event, it
+// re-renders only the affected row and the summary, and every 15 s the relative times. It ends when the client
+// leaves or the server shuts down.
 func (s *Server) dashboardStream(w http.ResponseWriter, r *http.Request) {
 	// The stream stays open for as long as the page does, past the server's write timeout. (net/http lifts the read
 	// deadline itself once the request is read.)

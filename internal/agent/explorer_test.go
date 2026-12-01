@@ -79,8 +79,8 @@ func (f *fakeClaude) received() int {
 	return len(f.requests)
 }
 
-// reply is a scripted response. Left unset, it stops for tool use after one Opus 5.5 attempt of 1,000 input and 100
-// output tokens.
+// reply is a scripted response. Left unset, it stops for tool use after one Opus 5.5 iteration of 1,000 input and
+// 100 output tokens.
 type reply struct {
 	stop        string
 	blocks      []map[string]any
@@ -106,7 +106,7 @@ func (r reply) json(t *testing.T, n int) string {
 	if r.attempts == nil {
 		r.attempts = []map[string]any{attempt("claude-opus-5-5", 1000, 100)}
 	}
-	// The top-level usage covers only the last attempt.
+	// The top-level usage covers only the last iteration.
 	last := r.attempts[len(r.attempts)-1]
 	usage := maps.Clone(last)
 	delete(usage, "type")

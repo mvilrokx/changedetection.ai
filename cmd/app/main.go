@@ -1,5 +1,5 @@
-// Command app is the website monitor: the web UI on PORT (default 9999), the scheduler, the exploration agent, the
-// judge and notifications, with SQLite in DATA_DIR. See internal/app for the environment it reads.
+// Command app is the website monitor. It contains the web UI on PORT (default 9999), the scheduler, the exploration
+// agent, the judge and notifications, with SQLite in DATA_DIR. See internal/app for the environment it reads.
 package main
 
 import (

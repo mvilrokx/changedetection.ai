@@ -216,8 +216,8 @@ func newHarness(t *testing.T) *harness {
 }
 
 // monitorSetup is a monitor's state before the code under test runs. The zero value is an active becomes_true
-// monitor with a 10-minute interval, whose condition was false at the baseline and which became active, and was
-// created, 24 hours before t0.
+// monitor with a 10-minute interval. Its condition was false at the baseline. It was created, and became active,
+// 24 hours before t0.
 type monitorSetup struct {
 	status          string
 	rule            string

@@ -10,11 +10,11 @@ import (
 const restartReason = "app restarted"
 
 // RecoverAfterRestart settles what the last run of the app left unfinished, before the scheduler starts. Its queue
-// was in memory, so every exploration it held, queued or running, is gone:
-//   - a new monitor's exploration failed, and the person can retry it;
-//   - a repair ended, and the monitor is active with its failure count kept, so its next recipe failure queues the
-//     repair again;
-//   - every check still open ended, a routine one as a transient error and any other as failed.
+// was in memory, so every exploration it held, queued or running, is gone. It settles what is left as follows:
+//   - A new monitor's exploration failed, and the person can retry it.
+//   - A repair ended, and the monitor is active with its failure count kept. So its next recipe failure queues the
+//     repair again.
+//   - Every check still open ended, a routine one as a transient error and any other as failed.
 func (s *Service) RecoverAfterRestart(ctx context.Context) error {
 	q := s.store.Q()
 	now := ts(s.clock.Now())

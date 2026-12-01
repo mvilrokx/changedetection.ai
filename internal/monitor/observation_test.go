@@ -106,7 +106,7 @@ func TestApplyObservationBecomesTrueNotifies(t *testing.T) {
 	if n.Message != "The Gold Pro is back in stock." {
 		t.Errorf("message = %q, want the judge's message", n.Message)
 	}
-	// The sender picks up pending notifications whose next attempt is due.
+	// The sender picks up pending notifications whose next try is due.
 	if n.NextAttemptAt.String != ts(t0) || n.CreatedAt != ts(t0) {
 		t.Errorf("next_attempt_at=%v created_at=%q, want both %s", n.NextAttemptAt, n.CreatedAt, ts(t0))
 	}

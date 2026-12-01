@@ -334,8 +334,8 @@ func (e *Explorer) turn(
 		res.CostUSD += a.CostUSD
 	}
 	if e.ledger != nil {
-		// The money is spent whether or not the exploration has been cancelled or run out of time, so the record
-		// must not be cut short with it.
+		// The money is spent whether or not the exploration has been cancelled or run out of time. So the record
+		// must not be cut short with the exploration.
 		if _, err := e.ledger.Record(
 			context.WithoutCancel(ctx),
 			optionalID(req.MonitorID),
@@ -407,7 +407,7 @@ func optionalID(id int64) *int64 {
 	return &id
 }
 
-// models names the models a response's attempts ran on, which shows a refusal fallback.
+// models names the model of each [spend.Attempt] of a response, which shows a refusal fallback.
 func models(attempts []spend.Attempt) string {
 	names := make([]string, len(attempts))
 	for i, a := range attempts {

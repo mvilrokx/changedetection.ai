@@ -102,8 +102,8 @@ func (s *Service) allowed(a netip.Addr) bool {
 }
 
 // Confirm starts monitoring a monitor whose exploration answered, with the condition and interval the person chose.
-// The exploration's answer is the baseline, unless the person changed the condition: then the judge decides whether
-// the new condition holds for the recipe's extract, and if the budget can't pay for that, nothing changes.
+// The exploration's answer is the baseline, unless the person changed the condition. In that case, the judge decides
+// whether the new condition holds for the recipe's extract. If the budget can't pay for that, nothing changes.
 func (s *Service) Confirm(ctx context.Context, id int64, condition string, intervalMinutes int) error {
 	condition = strings.TrimSpace(condition)
 	if condition == "" {
@@ -306,8 +306,8 @@ func (s *Service) EditCondition(ctx context.Context, id int64, condition string)
 	return s.ApplyObservation(ctx, m, baseline, SourceEditCondition)
 }
 
-// UpdateSettings stores the interval and how to notify. overrideURLs holds one notification URL per line; empty means
-// the default URLs. A new interval counts from now.
+// UpdateSettings stores the interval and where to send notifications. overrideURLs holds one notification URL per
+// line; empty means the default URLs. A new interval counts from now.
 func (s *Service) UpdateSettings(ctx context.Context, id int64, intervalMinutes int, notifyRule string, muted bool,
 	overrideURLs string,
 ) error {

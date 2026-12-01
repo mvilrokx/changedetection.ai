@@ -90,8 +90,8 @@ func (s *Session) GoTo(ctx context.Context, to string) error {
 	return nil
 }
 
-// history moves through the tab's history by delta entries. chromedp's NavigateBack waits for a load event, which a
-// page restored from the back/forward cache never fires, so this waits until the entry is current and loaded.
+// history moves through the tab's history by delta entries. chromedp's NavigateBack waits for a load event, but a
+// page restored from the back/forward cache never fires one. So history waits until the entry is current and loaded.
 func (s *Session) history(ctx context.Context, delta int64) error {
 	tab := s.cdpTab()
 	navHistory, err := cdp.Call(ctx, tab, page.GetNavigationHistory, cdp.Empty{})
@@ -265,7 +265,7 @@ func shown(n *accessibility.Node, role, name, parentName string, withIgnored boo
 // listTree is read_page's output for the subtree at root. refFor hands out the refs.
 func listTree(t axTree, root *accessibility.Node, opts ReadPageOptions, refFor func(cdp.BackendNodeID) string) string {
 	// The tool documents the default as the visible nodes and "all" as adding the off-viewport ones. Telling those
-	// apart needs a layout query per node, so the default lists every rendered node, and "all" adds the nodes
+	// apart needs a layout query per node. So the default lists every rendered node, and "all" adds the nodes that
 	// Chromium marks ignored, such as layout-only containers. Hidden content, aria-hidden included, isn't in
 	// Chromium's tree at all.
 	withIgnored := opts.Filter == "all"
@@ -293,8 +293,8 @@ func listTree(t axTree, root *accessibility.Node, opts ReadPageOptions, refFor f
 }
 
 // findInTree is find's output: up to 20 of the nodes read_page shows, best match first. Claude writes natural-language
-// queries such as "add to cart button", so each word of the query counts on its own, and the whole query appearing
-// as a phrase ranks a node highest.
+// queries such as "add to cart button", so each word of the query counts on its own. A node where the whole query
+// appears as a phrase ranks highest.
 func findInTree(t axTree, query string, refFor func(cdp.BackendNodeID) string) string {
 	phrase := strings.ToLower(strings.TrimSpace(query))
 	words := findWords(query)
@@ -570,8 +570,9 @@ const setFieldJS = `function (value) {
 	return "";
 }`
 
-// FormInput is the form_input member: it sets the field of a ref from read_page or find. value is a string or number
-// for a text field or a select's option (its value or visible text), and a boolean for a checkbox or radio.
+// FormInput is the form_input member: it sets the field of a ref from read_page or find. For a text field or a
+// select, value is a string or number. For a select, it names the option by its value or visible text. For a
+// checkbox or radio, it is a boolean.
 func (s *Session) FormInput(ctx context.Context, ref string, value any) (err error) {
 	switch value.(type) {
 	case string, float64, bool:
@@ -706,7 +707,7 @@ func (s *Session) Tab(ctx context.Context) (string, string, error) {
 	return res.TargetInfo.Title, res.TargetInfo.URL, nil
 }
 
-// frameURL is the URL of the main frame's document. For a document that failed to load, it is the URL that failed,
+// frameURL is the URL of the main frame's document. For a document that didn't load, it is the URL that failed,
 // not Chromium's error page.
 func (s *Session) frameURL(ctx context.Context) (string, error) {
 	frame, err := s.mainFrame(ctx)
@@ -716,7 +717,7 @@ func (s *Session) frameURL(ctx context.Context) (string, error) {
 	return documentURL(frame), nil
 }
 
-// documentURL is a frame's document URL. For a document that failed to load, it is the URL that failed, not
+// documentURL is a frame's document URL. For a document that didn't load, it is the URL that failed, not
 // Chromium's error page.
 func documentURL(frame *cdp.Frame) string {
 	if frame.UnreachableURL != "" {

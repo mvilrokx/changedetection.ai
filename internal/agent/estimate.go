@@ -8,7 +8,7 @@ import (
 )
 
 // The budget gate needs a request's input size before the request is sent. Counting it exactly would take a call per
-// turn, so it is estimated at about 3 bytes a token, which errs high for English text and JSON.
+// turn. Instead, the estimate assumes about 3 bytes a token, which errs high for English text and JSON.
 
 // bytesPerToken is the estimate's ratio of a request's JSON bytes to its tokens.
 const bytesPerToken = 3
@@ -17,8 +17,8 @@ const bytesPerToken = 3
 const toolsetTokens = 8000
 
 // maxImageTokens is the most one image can cost (2,576 px on the long edge). An image's base64 data says nothing
-// about its tokens: a screenshot's PNG is often hundreds of kilobytes, which at 3 bytes a token would count as 100K
-// tokens or more, against about 1,200 for a 1280×720 image.
+// about its tokens. A screenshot's PNG is often hundreds of kilobytes. At 3 bytes a token, that would count as 100K
+// tokens or more, but a 1280×720 image costs about 1,200.
 const maxImageTokens = 4784
 
 func firstInputTokens(req ExploreRequest) int64 {

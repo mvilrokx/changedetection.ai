@@ -59,7 +59,7 @@ var errBrowserLost = errors.New("lost the connection to the browser")
 // change an extract. The main document must be on the session's site.
 func (s *Session) RunRecipe(ctx context.Context, r Recipe) RecipeOutcome {
 	// chromedp ends the tab's context when the connection to the browser is lost. The run ends with it, so that a
-	// wait between attempts ends too and the outcome names the loss.
+	// wait between tries ends too and the outcome names the loss.
 	work, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	defer context.AfterFunc(s.tabCtx, func() { cancel(errBrowserLost) })()

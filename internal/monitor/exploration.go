@@ -65,8 +65,8 @@ const (
 // exploration that ends without an answer is recorded on the check, not returned. An error means something else went
 // wrong, and the check then ends as failed with it.
 func (s *Service) RunExploration(ctx context.Context, job ExplorationJob) error {
-	// A job cancelled before it got here, such as while it waited for the browser, still starts its check, so that the
-	// explorer ends it as cancelled instead of the monitor staying in exploring.
+	// A job cancelled before it got here, such as while it waited for the browser, still starts its check. That way,
+	// the explorer ends it as cancelled, instead of the monitor staying in exploring.
 	setupCtx := context.WithoutCancel(ctx)
 	m, err := s.store.Q().GetMonitor(setupCtx, job.MonitorID)
 	if err != nil {
@@ -126,8 +126,8 @@ func (s *Service) RunExploration(ctx context.Context, job ExplorationJob) error 
 }
 
 // firstExploration answers a new monitor's question. An answer is a proposal: it waits, with its recipe, condition and
-// interval, for the person to confirm it, so it isn't applied as an observation and notifies nobody. RunExploration
-// marks a failed one. It returns the check's outcome and reason.
+// interval, for the person to confirm it. So it isn't applied as an observation and sends no notification.
+// RunExploration marks a failed one. It returns the check's outcome and reason.
 func (s *Service) firstExploration(ctx context.Context, m db.Monitor, checkID int64) (string, string, error) {
 	res, answered, err := s.explore(ctx, freshRequest(agent.KindExploration, m, checkID))
 	if err != nil {

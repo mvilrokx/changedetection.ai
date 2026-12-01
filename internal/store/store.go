@@ -34,8 +34,8 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, fmt.Errorf("store: open %s: %w", path, err)
 	}
 	// SQLite allows one writer at a time. A single connection queues every statement inside the app instead of
-	// failing with SQLITE_BUSY, and the app's load is a few small queries a minute, so reads lose nothing that
-	// matters by sharing it.
+	// failing with SQLITE_BUSY. The app's load is a few small queries a minute, so reads lose nothing that matters by
+	// sharing it.
 	sqlDB.SetMaxOpenConns(1)
 
 	if err := migrate(ctx, sqlDB); err != nil {

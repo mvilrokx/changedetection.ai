@@ -57,7 +57,7 @@ type Store interface {
 	DeleteOldUnchangedChecks(ctx context.Context, before string) (int64, error)
 }
 
-// BudgetAlerts notifies the person when the month's spend crosses 80% and 100% of the budget.
+// BudgetAlerts sends the person a notification when the month's spend crosses 80% and 100% of the budget.
 type BudgetAlerts interface {
 	CheckBudget(ctx context.Context) error
 }
@@ -112,9 +112,9 @@ type Scheduler struct {
 	clock   Clock
 	log     *slog.Logger
 
-	// mu guards the fields below. A dispatch pass holds it from reading the due monitors to starting their jobs, so
-	// that a job finishing meanwhile can't free its site for a monitor the pass read as due before the job rescheduled
-	// it.
+	// mu guards the fields below. A dispatch pass holds it from reading the due monitors to starting their jobs.
+	// Otherwise, a job that finished meanwhile could free its site for a monitor that the pass read as due, before the
+	// job rescheduled it.
 	mu    sync.Mutex
 	queue []queuedJob
 	// explorations holds the monitors with an exploration queued or running.
@@ -133,8 +133,9 @@ type Scheduler struct {
 }
 
 // New returns a scheduler. Run takes the service, which needs the scheduler as its queue first. The stale and budget
-// checks and the recycle first run one interval after New, so that monitors overdue after downtime get a check before
-// they can be flagged stale; retention runs on the first tick, so that an app restarted daily still runs it.
+// checks and the recycle first run one interval after New. That gives monitors that are overdue after downtime a
+// check before they can be flagged stale. Retention runs on the first tick, so that an app restarted daily still
+// runs it.
 func New(br Browser, st Store, alerts BudgetAlerts, clock Clock, log *slog.Logger) *Scheduler {
 	now := clock.Now()
 	return &Scheduler{

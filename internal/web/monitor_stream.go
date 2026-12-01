@@ -13,10 +13,10 @@ import (
 	"github.com/starfederation/datastar-go/datastar"
 )
 
-// monitorStream keeps one open monitor page current. It sends the whole body first, then for each event about this
-// monitor re-renders only the affected pieces, and every 15 s the relative times. When the monitor's status changes,
-// it sends the whole body, since each status has its own. When the monitor is gone, it sends the browser to the
-// dashboard.
+// monitorStream keeps one open monitor page current. It sends the whole body first. Then, for each event about this
+// monitor, it re-renders only the affected pieces, and every 15 s the relative times. When the monitor's status
+// changes, it sends the whole body, since each status has its own. When the monitor is gone, it sends the browser to
+// the dashboard.
 func (s *Server) monitorStream(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(r)
 	if !ok {

@@ -33,16 +33,16 @@ import (
 // How often to deliver due notifications, and how the browser is watched. Tests shorten the browser's.
 var (
 	deliverEvery = 15 * time.Second
-	// browserWait is how long one connection attempt may take.
+	// browserWait is how long one try to connect may take.
 	browserWait = 10 * time.Second
-	// browserRetry is the pause after a failed attempt, and browserRecheck the pause after a good one.
+	// browserRetry is the pause after a failed try to connect, and browserRecheck the pause after a good one.
 	browserRetry   = 5 * time.Second
 	browserRecheck = 30 * time.Second
 )
 
-// Run runs the app until ctx is done, then shuts it down and returns nil. It returns an error when the database can't
-// be opened or migrated, when the UI's port can't be listened on, or when a service fails. Every service logs to
-// logger.
+// Run runs the app until ctx is done, then shuts it down and returns nil. It returns an error if the database can't
+// be opened or migrated, or if the UI's port can't be listened on. It also returns one if a service fails. Every
+// service logs to logger.
 func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	screenshots := filepath.Join(cfg.DataDir, "screenshots")
 	if err := os.MkdirAll(screenshots, 0o750); err != nil {
@@ -65,7 +65,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	ledger := spend.NewLedger(st, time.Now, bus, logger)
 	budget := spend.NewGate(ledger, time.Now)
 
-	// The judge and the explorer ask the gate before every call, so without a key they fail at once, with a reason,
+	// The judge and the explorer ask the gate before every call. So without a key they fail at once, with a reason,
 	// instead of each sending a request that the API refuses.
 	var aiGate interface {
 		Allow(ctx context.Context, worstCaseUSD float64) error
@@ -124,7 +124,8 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	return err
 }
 
-// noKeyGate refuses every model call when the app has no API key. It isn't a used-up budget, which would notify.
+// noKeyGate refuses every model call when the app has no API key. It isn't a used-up budget, which would send a
+// notification.
 type noKeyGate struct{}
 
 var errNoAPIKey = errors.New("app: AI features are off because ANTHROPIC_API_KEY isn't set")

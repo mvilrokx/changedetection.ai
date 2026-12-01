@@ -1,5 +1,5 @@
 // Package web is the UI: pages rendered with templ, live updates over Datastar SSE streams, and the person's actions,
-// which call the monitor service. It also guards the listener: connections from the sandbox network are dropped, and
+// which call the monitor service. It also guards the listener. Connections from the sandbox network are dropped, and
 // only the app's own Host and same-origin state changes are served.
 package web
 
@@ -56,7 +56,7 @@ type Store interface {
 	UpdateSettings(ctx context.Context, arg db.UpdateSettingsParams) error
 }
 
-// Notifier sends the settings page's test messages. *notify.Notifier is the real one; its error is redacted.
+// Notifier sends the settings page's test messages. [*notify.Notifier] is the real one; its error is redacted.
 type Notifier interface {
 	SendTest(ctx context.Context, url string) error
 }

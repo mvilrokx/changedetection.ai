@@ -1,7 +1,7 @@
 // Package monitor is the monitor lifecycle: the person's actions on a monitor, routine checks, explorations,
-// cross-checks, the stale flag, applying observations and the notify rules, and recovery after a restart. The web
-// handlers and the scheduler call it; it reaches the browser, the judge, the explorer, the exploration queue and DNS
-// through small interfaces, so tests use fakes. It never starts goroutines: the scheduler's workers call it.
+// cross-checks, the stale flag, applying observations and the notification rules, and recovery after a restart. The
+// web handlers and the scheduler call it. It reaches the browser, the judge, the explorer, the exploration queue and
+// DNS through small interfaces, so tests use fakes. It never starts goroutines: the scheduler's workers call it.
 package monitor
 
 import (
