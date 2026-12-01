@@ -1,0 +1,287 @@
+// Package proxy is the browser container's only way out to the internet. It tunnels CONNECT and forwards plain HTTP,
+// and it only ever dials an IP address that it resolved and checked itself.
+package proxy
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"maps"
+	"net"
+	"net/http"
+	"net/netip"
+	"strings"
+	"time"
+
+	"changedetection/internal/policy"
+)
+
+const dialTimeout = 10 * time.Second
+
+// Resolver is satisfied by *net.Resolver.
+type Resolver interface {
+	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
+}
+
+// Dialer is satisfied by *net.Dialer.
+type Dialer interface {
+	DialContext(ctx context.Context, network, address string) (net.Conn, error)
+}
+
+type Options struct {
+	Resolver Resolver
+	Dialer   Dialer
+	// AllowCIDRs exempts these ranges from the public-address rule. Only integration tests set it, so the browser can
+	// reach local test pages.
+	AllowCIDRs []netip.Prefix
+	Logger     *slog.Logger
+}
+
+type proxy struct {
+	opts Options
+}
+
+func New(opts Options) http.Handler {
+	return &proxy{opts: opts}
+}
+
+// target holds what a request asks for, so every decision logs the same fields.
+type target struct {
+	method string
+	host   string
+	port   string
+	ip     netip.Addr // set once an address has been chosen for dialing
+}
+
+func (p *proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodConnect {
+		p.serveConnect(w, r)
+		return
+	}
+	p.forward(w, r)
+}
+
+func (p *proxy) serveConnect(w http.ResponseWriter, r *http.Request) {
+	t := target{method: r.Method, host: r.Host}
+	host, portText, err := net.SplitHostPort(r.Host)
+	if err != nil {
+		p.deny(w, t, http.StatusBadRequest, "bad CONNECT authority: "+err.Error())
+		return
+	}
+	t.host, t.port = host, portText
+	port, ok := allowedPort(portText)
+	if !ok {
+		p.deny(w, t, http.StatusForbidden, "port not allowed")
+		return
+	}
+	ip, ok := p.vet(r.Context(), w, t)
+	if !ok {
+		return
+	}
+	t.ip = ip
+
+	upstream, err := p.dial(r.Context(), ip, port)
+	if err != nil {
+		p.deny(w, t, http.StatusBadGateway, "dial failed: "+err.Error())
+		return
+	}
+	client, buffered, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		upstream.Close()
+		p.deny(w, t, http.StatusInternalServerError, "hijack failed: "+err.Error())
+		return
+	}
+	// The server may have left deadlines on the connection, and a tunnel has no overall timeout.
+	if err := client.SetDeadline(time.Time{}); err != nil {
+		client.Close()
+		upstream.Close()
+		p.opts.Logger.Error("clearing client deadline failed", "host", t.host, "error", err)
+		return
+	}
+	p.allow(t)
+	if _, err := io.WriteString(client, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
+		client.Close()
+		upstream.Close()
+		p.opts.Logger.Warn("writing CONNECT response failed", "host", t.host, "error", err)
+		return
+	}
+	p.tunnel(t, client, buffered.Reader, upstream)
+}
+
+// tunnel copies both ways until either side stops, then closes both so the other copy ends too. The client is read
+// through the server's buffer, which may already hold bytes the client sent right after its CONNECT.
+func (p *proxy) tunnel(t target, client net.Conn, fromClient *bufio.Reader, upstream net.Conn) {
+	done := make(chan error, 2)
+	go func() {
+		_, err := io.Copy(upstream, fromClient)
+		done <- err
+	}()
+	go func() {
+		_, err := io.Copy(client, upstream)
+		done <- err
+	}()
+	err := <-done
+	client.Close()
+	upstream.Close()
+	// The second copy now fails only because of the Close calls above, so its error says nothing new.
+	<-done
+	if err != nil {
+		p.opts.Logger.Warn("tunnel failed", "host", t.host, "port", t.port, "ip", t.ip.String(), "error", err)
+		return
+	}
+	p.opts.Logger.Info("tunnel closed", "host", t.host, "port", t.port, "ip", t.ip.String())
+}
+
+func (p *proxy) forward(w http.ResponseWriter, r *http.Request) {
+	t := target{method: r.Method, host: r.URL.Hostname(), port: r.URL.Port()}
+	// A browser sends https through CONNECT, so anything else is not a proxy request from it.
+	if r.URL.Scheme != "http" || r.URL.Host == "" {
+		p.deny(w, t, http.StatusBadRequest, "not an absolute http:// request")
+		return
+	}
+	if t.port == "" {
+		t.port = "80"
+	}
+	port, ok := allowedPort(t.port)
+	if !ok {
+		p.deny(w, t, http.StatusForbidden, "port not allowed")
+		return
+	}
+	ip, ok := p.vet(r.Context(), w, t)
+	if !ok {
+		return
+	}
+	t.ip = ip
+
+	out := r.Clone(r.Context())
+	out.RequestURI = ""
+	removeHopHeaders(out.Header)
+	transport := &http.Transport{
+		// An environment-configured proxy would take the connection somewhere other than the vetted address.
+		Proxy: nil,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return p.dial(ctx, ip, port)
+		},
+		// This transport serves one request, so a kept-alive connection would never be reused or closed.
+		DisableKeepAlives: true,
+		// Relay the body exactly as the server encoded it.
+		DisableCompression: true,
+	}
+	// RoundTrip never follows redirects. The browser does, and each hop comes back through the proxy to be vetted.
+	resp, err := transport.RoundTrip(out)
+	if err != nil {
+		p.deny(w, t, http.StatusBadGateway, "upstream failed: "+err.Error())
+		return
+	}
+	defer resp.Body.Close()
+
+	p.allow(t)
+	removeHopHeaders(resp.Header)
+	maps.Copy(w.Header(), resp.Header)
+	w.WriteHeader(resp.StatusCode)
+	if _, err := io.Copy(w, resp.Body); err != nil {
+		p.opts.Logger.Warn("relaying response body failed", "host", t.host, "ip", t.ip.String(), "error", err)
+	}
+}
+
+// vet resolves t.host exactly once and returns the address to dial. Every resolved address must pass, not only the
+// one dialed, so a name that mixes public and private answers is refused outright.
+func (p *proxy) vet(ctx context.Context, w http.ResponseWriter, t target) (netip.Addr, bool) {
+	addrs, err := p.resolve(ctx, t.host)
+	if err != nil {
+		p.deny(w, t, http.StatusBadGateway, "resolve failed: "+err.Error())
+		return netip.Addr{}, false
+	}
+	var vetted []netip.Addr
+	for _, a := range addrs {
+		// Dial exactly what was checked: IPv4-mapped addresses as plain IPv4, and no interface zone.
+		a = a.Unmap().WithZone("")
+		if !p.allowedAddr(a) {
+			p.deny(w, t, http.StatusForbidden, "non-public address "+a.String())
+			return netip.Addr{}, false
+		}
+		vetted = append(vetted, a)
+	}
+	return vetted[0], true
+}
+
+func (p *proxy) resolve(ctx context.Context, host string) ([]netip.Addr, error) {
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return []netip.Addr{addr}, nil
+	}
+	addrs, err := p.opts.Resolver.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return nil, err
+	}
+	// An empty answer would otherwise pass the every-address check without checking anything.
+	if len(addrs) == 0 {
+		return nil, fmt.Errorf("no addresses for %q", host)
+	}
+	return addrs, nil
+}
+
+func (p *proxy) allowedAddr(a netip.Addr) bool {
+	if policy.IsPublic(a) {
+		return true
+	}
+	for _, prefix := range p.opts.AllowCIDRs {
+		if prefix.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *proxy) dial(ctx context.Context, ip netip.Addr, port uint16) (net.Conn, error) {
+	ctx, cancel := context.WithTimeout(ctx, dialTimeout)
+	defer cancel()
+	return p.opts.Dialer.DialContext(ctx, "tcp", netip.AddrPortFrom(ip, port).String())
+}
+
+func allowedPort(port string) (uint16, bool) {
+	switch port {
+	case "80":
+		return 80, true
+	case "443":
+		return 443, true
+	}
+	return 0, false
+}
+
+// hopHeaders describe one connection, not the message, so a proxy must not pass them on (RFC 9110, section 7.6.1).
+var hopHeaders = []string{"Connection", "Keep-Alive", "Te", "Trailer", "Transfer-Encoding", "Upgrade"}
+
+func removeHopHeaders(h http.Header) {
+	for _, value := range h.Values("Connection") {
+		for name := range strings.SplitSeq(value, ",") {
+			h.Del(strings.TrimSpace(name))
+		}
+	}
+	for _, name := range hopHeaders {
+		h.Del(name)
+	}
+	for name := range h {
+		if strings.HasPrefix(strings.ToLower(name), "proxy-") {
+			delete(h, name)
+		}
+	}
+}
+
+func (p *proxy) allow(t target) {
+	p.opts.Logger.Info("request",
+		"method", t.method, "host", t.host, "port", t.port, "ip", t.ip.String(),
+		"decision", "allow", "reason", "every resolved address is allowed")
+}
+
+// deny logs the refusal and answers with the bare status text, keeping the reason (which can name internal
+// addresses) out of the browser's reach.
+func (p *proxy) deny(w http.ResponseWriter, t target, status int, reason string) {
+	attrs := []any{"method", t.method, "host", t.host, "port", t.port, "decision", "deny", "reason", reason}
+	if t.ip.IsValid() {
+		attrs = append(attrs, "ip", t.ip.String())
+	}
+	p.opts.Logger.Warn("request", attrs...)
+	http.Error(w, http.StatusText(status), status)
+}
