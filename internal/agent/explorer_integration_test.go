@@ -4,9 +4,12 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
+	"fmt"
+	"image/png"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,9 +18,11 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 
 	"changedetection/internal/browser"
+	"changedetection/internal/events"
 	"changedetection/internal/policy"
 	"changedetection/internal/spend"
 	"changedetection/internal/store"
+	"changedetection/internal/store/db"
 )
 
 // The test stack's services, as seen from a container on the sandbox network.
@@ -40,6 +45,63 @@ func connectBrowser(t *testing.T) *browser.Browser {
 	return b
 }
 
+// liveStore is a store with one monitor and one check of it, as the monitor service creates them before exploring.
+type liveStore struct {
+	store              *store.Store
+	monitorID, checkID int64
+}
+
+func openLiveStore(t *testing.T) liveStore {
+	t.Helper()
+	s, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "monitor.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { s.Close() })
+	now := time.Now().UTC().Format(time.RFC3339)
+	m, err := s.Q().CreateMonitor(t.Context(), db.CreateMonitorParams{
+		Question: "Can the Test Switch be bought right now?", StartUrl: productPage, Site: "testpages", CreatedAt: now,
+	})
+	if err != nil {
+		t.Fatalf("CreateMonitor: %v", err)
+	}
+	c, err := s.Q().InsertCheck(t.Context(), db.InsertCheckParams{MonitorID: m.ID, Kind: "exploration", StartedAt: now})
+	if err != nil {
+		t.Fatalf("InsertCheck: %v", err)
+	}
+	return liveStore{store: s, monitorID: m.ID, checkID: c.ID}
+}
+
+// liveExplorer is an Explorer on the test stack's browser, with every dependency real but Claude.
+func liveExplorer(t *testing.T, fake *fakeClaude, ls liveStore, bus *events.Bus, screenshotDir string) *Explorer {
+	t.Helper()
+	server := httptest.NewServer(fake)
+	t.Cleanup(server.Close)
+	ledger := spend.NewLedger(ls.store, time.Now)
+	return NewExplorer(Config{
+		Client:        anthropic.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test-key")),
+		Browser:       connectBrowser(t),
+		Gate:          spend.NewGate(ledger, time.Now),
+		Ledger:        ledger,
+		Steps:         NewStepLog(ls.store, time.Now),
+		Events:        bus,
+		ScreenshotDir: screenshotDir,
+		Out:           t.Output(),
+		Now:           time.Now,
+	})
+}
+
+func liveRequest(ls liveStore) ExploreRequest {
+	return ExploreRequest{
+		Kind:      KindExploration,
+		Question:  "Can the Test Switch be bought right now?",
+		StartURL:  productPage,
+		Site:      policy.Site{Domain: "testpages"},
+		MonitorID: ls.monitorID,
+		CheckID:   ls.checkID,
+	}
+}
+
 func TestExploreAgainstAFakeClaude(t *testing.T) {
 	report := map[string]any{
 		"answer": "No. The Test Switch is sold out.", "condition": "The Test Switch can be bought", "condition_met": false,
@@ -50,51 +112,85 @@ func TestExploreAgainstAFakeClaude(t *testing.T) {
 		turn(t, 1, memberUse(1, "navigate", map[string]any{"url": productPage})),
 		turn(t, 2, memberUse(2, "read_page", map[string]any{})),
 		turn(t, 3, memberUse(3, "javascript_exec", map[string]any{"text": recipeJS})),
-		turn(t, 4, map[string]any{"type": "tool_use", "id": "toolu_4", "name": "report_result", "input": report}),
+		turn(t, 4, reportUse(4, report)),
 	}}
-	server := httptest.NewServer(fake)
-	defer server.Close()
-	client := anthropic.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test-key"))
+	ls := openLiveStore(t)
+	bus := events.New()
+	published, unsubscribe := bus.Subscribe()
+	defer unsubscribe()
+	// A directory that doesn't exist yet, as on a fresh volume.
+	dir := filepath.Join(t.TempDir(), "screenshots")
 
-	s, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "monitor.db"))
-	if err != nil {
-		t.Fatalf("store.Open: %v", err)
-	}
-	defer s.Close()
-	ledger := spend.NewLedger(s, time.Now)
-
-	res, err := NewExplorer(client, connectBrowser(t), spend.NewGate(ledger, time.Now), ledger, t.Output()).Explore(t.Context(), ExploreRequest{
-		Kind:     KindExploration,
-		Question: "Can the Test Switch be bought right now?",
-		StartURL: productPage,
-		Site:     policy.Site{Domain: "testpages"},
-	})
+	res, err := liveExplorer(t, fake, ls, bus, dir).Explore(t.Context(), liveRequest(ls))
 	if err != nil {
 		t.Fatalf("Explore: %v", err)
 	}
 
-	if res.Failure != "" {
-		t.Fatalf("exploration failed: %s", res.Failure)
+	if res.Outcome != OutcomeAnswered || res.Failure != "" {
+		t.Fatalf("result = %+v, want an answer", res)
 	}
 	if res.Extract != "sold out" {
 		t.Errorf("extract from the app-run recipe = %q, want %q", res.Extract, "sold out")
 	}
-	if r := res.Report; r.Recipe == nil || r.Recipe.ExtractJS != recipeJS || r.IntervalMinutes != 60 || r.ConditionMet {
-		t.Errorf("report = %+v, want the scripted one", r)
+	if want := (browser.Recipe{URL: productPage, ExtractJS: recipeJS}); res.Recipe == nil || *res.Recipe != want ||
+		res.IntervalMinutes != 60 || res.ConditionMet {
+		t.Errorf("result = %+v, want the scripted report's recipe, interval and condition", res)
 	}
-	if res.Turns != 4 || len(res.Attempts) != 4 {
-		t.Errorf("turns = %d, attempts = %d; want 4 and 4", res.Turns, len(res.Attempts))
+	if res.Turns != 4 {
+		t.Errorf("turns = %d, want 4", res.Turns)
 	}
+
 	// Each turn: 1,000 input tokens at $4 and 100 output tokens at $20 per million.
-	if !near(res.CostUSD(), 4*0.006) {
-		t.Errorf("cost = $%.4f, want $%.4f", res.CostUSD(), 4*0.006)
+	if !near(res.CostUSD, 4*0.006) {
+		t.Errorf("cost = $%.4f, want $%.4f", res.CostUSD, 4*0.006)
 	}
-	if spent, err := ledger.MonthSpend(t.Context(), time.Now()); err != nil || !near(spent, res.CostUSD()) {
-		t.Errorf("the ledger's month spend = $%.4f, %v; want $%.4f", spent, err, res.CostUSD())
+	rows, err := ls.store.Q().ListSpend(t.Context())
+	if err != nil {
+		t.Fatalf("ListSpend: %v", err)
 	}
-	if len(res.Screenshot) == 0 {
-		t.Error("no screenshot of the exploration tab")
+	if len(rows) != 4 {
+		t.Errorf("spend has %d rows, want one per attempt (4)", len(rows))
 	}
+	for _, r := range rows {
+		if r.MonitorID.Int64 != ls.monitorID || r.CheckID.Int64 != ls.checkID || !near(r.CostUsd, 0.006) {
+			t.Errorf("spend row = %+v, want $0.006 for monitor %d and check %d", r, ls.monitorID, ls.checkID)
+		}
+	}
+
+	steps, err := ls.store.Q().ListSteps(t.Context(), ls.checkID)
+	if err != nil {
+		t.Fatalf("ListSteps: %v", err)
+	}
+	var texts []string
+	for _, st := range steps {
+		texts = append(texts, st.Text)
+	}
+	if want := []string{"Opened " + productPage, "Read the page", "Ran a script", "Testing the recipe"}; !slices.Equal(texts, want) {
+		t.Errorf("steps = %q, want %q", texts, want)
+	}
+	if n := len(published); n != len(steps) {
+		t.Errorf("%d events published, want one per step (%d)", n, len(steps))
+	}
+	for range len(published) {
+		if e := <-published; e.Kind != events.KindExplorationStep || e.MonitorID != ls.monitorID {
+			t.Errorf("event = %+v, want an exploration step of monitor %d", e, ls.monitorID)
+		}
+	}
+
+	if filepath.Dir(res.ScreenshotPath) != dir ||
+		!strings.HasPrefix(filepath.Base(res.ScreenshotPath), fmt.Sprintf("%d-", ls.checkID)) {
+		t.Errorf("screenshot path = %q, want %s/%d-<unix>.png", res.ScreenshotPath, dir, ls.checkID)
+	}
+	if f, err := os.Open(res.ScreenshotPath); err != nil {
+		t.Errorf("open the screenshot: %v", err)
+	} else {
+		cfg, err := png.DecodeConfig(f)
+		f.Close()
+		if err != nil || cfg.Width != 1280 || cfg.Height != 720 {
+			t.Errorf("screenshot = %dx%d, %v; want a 1280x720 PNG", cfg.Width, cfg.Height, err)
+		}
+	}
+
 	if len(fake.requests) != 4 {
 		t.Fatalf("the fake received %d requests, want 4", len(fake.requests))
 	}
@@ -134,37 +230,4 @@ func TestExploreAgainstAFakeClaude(t *testing.T) {
 			t.Errorf("javascript_exec text = %q, want %q", text, "sold out")
 		}
 	})
-}
-
-func checkRequest(t *testing.T, req recordedRequest) {
-	if !strings.Contains(req.beta, "server-side-fallback-2026-07-01") {
-		t.Errorf("anthropic-beta = %q, want server-side-fallback-2026-07-01", req.beta)
-	}
-	checkRequestBody(t, req.body)
-	prompt, _ := json.Marshal(req.body["messages"].([]any)[0])
-	for _, want := range []string{"Can the Test Switch be bought right now?", productPage} {
-		if !strings.Contains(string(prompt), want) {
-			t.Errorf("the first message does not contain %q: %s", want, prompt)
-		}
-	}
-}
-
-func lastToolResult(t *testing.T, body map[string]any) map[string]any {
-	t.Helper()
-	messages := body["messages"].([]any)
-	last := messages[len(messages)-1].(map[string]any)
-	result := last["content"].([]any)[0].(map[string]any)
-	if last["role"] != "user" || result["type"] != "tool_result" {
-		t.Fatalf("last message = %v, want a user message with a tool_result", last)
-	}
-	return result
-}
-
-func firstText(t *testing.T, result map[string]any) string {
-	t.Helper()
-	block := result["content"].([]any)[0].(map[string]any)
-	if block["type"] != "text" {
-		t.Fatalf("first content block = %v, want text", block)
-	}
-	return block["text"].(string)
 }

@@ -1,9 +1,12 @@
 package agent
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 
+	"changedetection/internal/browser"
 	"changedetection/internal/policy"
 )
 
@@ -28,35 +31,54 @@ const (
 // outcomes are the values of report_result's outcome enum, in the schema's order.
 var outcomes = []Outcome{OutcomeAnswered, OutcomeBlocked, OutcomeNeedsLogin, OutcomeNotFound}
 
-// Report is the input of report_result.
-type Report struct {
-	Answer          string  `json:"answer"`
-	Condition       string  `json:"condition"`
-	ConditionMet    bool    `json:"condition_met"`
-	Recipe          *Recipe `json:"recipe"`
-	IntervalMinutes int     `json:"interval_minutes"`
-	IntervalReason  string  `json:"interval_reason"`
-	Outcome         Outcome `json:"outcome"`
+// report is the input of report_result.
+type report struct {
+	Answer          string        `json:"answer"`
+	Condition       string        `json:"condition"`
+	ConditionMet    bool          `json:"condition_met"`
+	Recipe          *reportRecipe `json:"recipe"`
+	IntervalMinutes int           `json:"interval_minutes"`
+	IntervalReason  string        `json:"interval_reason"`
+	Outcome         Outcome       `json:"outcome"`
 }
 
-// Recipe answers the question again without a model: load URL, then evaluate ExtractJS for a short string.
-type Recipe struct {
+type reportRecipe struct {
 	URL       string `json:"url"`
 	ExtractJS string `json:"extract_js"`
 }
 
-// Accepted is an accepted report_result. Extract is what the app got by running the recipe itself; it is empty unless
+// accepted is an accepted report_result. extract is what the app got by running the recipe itself; it is empty unless
 // the outcome is answered.
-type Accepted struct {
-	Report  Report
-	Extract string
+type accepted struct {
+	report  report
+	extract string
+}
+
+// acceptReport checks a report_result call and, when it is answered, runs its recipe the way a routine check will.
+// It returns the accepted report, or why the model must change it.
+func acceptReport(ctx context.Context, x executor, site policy.Site, input json.RawMessage) (*accepted, string, error) {
+	var r report
+	if err := json.Unmarshal(input, &r); err != nil {
+		return nil, fmt.Sprintf("report_result: bad input: %v", err), nil
+	}
+	if rejection := checkReport(site, r); rejection != "" {
+		return nil, rejection, nil
+	}
+	if r.Outcome != OutcomeAnswered {
+		return &accepted{report: r}, "", nil
+	}
+	extract, rejection, err := x.RunRecipe(ctx, browser.Recipe{URL: r.Recipe.URL, ExtractJS: r.Recipe.ExtractJS})
+	if err != nil || rejection != "" {
+		return nil, rejection, err
+	}
+	return &accepted{report: r, extract: extract}, "", nil
 }
 
 // checkReport returns why a report must be rejected, or "" if it is accepted, which for an answered report means the
 // app goes on to run its recipe. The schema is strict but can't express the range and site rules, so they are checked
 // here. A report with any other outcome fails the exploration, and its recipe and interval are never used, so they
 // aren't checked.
-func checkReport(site policy.Site, r Report) string {
+func checkReport(site policy.Site, r report) string {
 	switch r.Outcome {
 	case OutcomeAnswered:
 	case OutcomeBlocked, OutcomeNeedsLogin, OutcomeNotFound:

@@ -151,7 +151,8 @@ func TestReportRejectsARecipeThatDoesNotRun(t *testing.T) {
 			"The app couldn't load the recipe URL just now: the page answered HTTP 503 Service Unavailable; " +
 				"try again or choose another URL."},
 		{"recipe failure", http.StatusNotFound, `document.body.innerText`,
-			"The app ran the recipe and it failed: the page answered HTTP 404 Not Found"},
+			"The app ran the recipe and it failed: the page answered HTTP 404 Not Found. " +
+				"Test the recipe with javascript_exec on its URL, fix it and call report_result again."},
 		{"extract over 2,000 characters", http.StatusOK, `"x".repeat(2001)`,
 			"The recipe's extract has 2001 characters; it must have at most 2000. Return only what the question needs."},
 	}
@@ -171,12 +172,12 @@ func TestReportRejectsARecipeThatDoesNotRun(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, rejection, err := x.Report(t.Context(), input)
+			_, rejection, err := acceptReport(t.Context(), x, x.site, input)
 			if err != nil {
-				t.Fatalf("Report: %v", err)
+				t.Fatalf("acceptReport: %v", err)
 			}
 			if rejection != tt.message {
-				t.Errorf("Report's rejection = %q, want %q", rejection, tt.message)
+				t.Errorf("acceptReport's rejection = %q, want %q", rejection, tt.message)
 			}
 		})
 	}

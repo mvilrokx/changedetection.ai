@@ -10,10 +10,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -58,67 +56,50 @@ func run() error {
 	}
 
 	fmt.Printf("Exploring %s (site %s)\nQuestion: %s\n\n", startURL, site.Domain, question)
-	// The skeleton has no store, so it runs without a budget: a nil gate and ledger. It is the only caller allowed to.
-	res, exploreErr := agent.NewExplorer(anthropic.NewClient(), b, nil, nil, os.Stdout).Explore(ctx, agent.ExploreRequest{
+	// The skeleton has no store, so it runs without a budget or a live feed: a nil gate, ledger, step sink and event
+	// bus. It is the only caller allowed to.
+	explorer := agent.NewExplorer(agent.Config{
+		Client:        anthropic.NewClient(),
+		Browser:       b,
+		ScreenshotDir: screenshotDir,
+		Out:           os.Stdout,
+		Now:           time.Now,
+	})
+	res, err := explorer.Explore(ctx, agent.ExploreRequest{
 		Kind:     agent.KindExploration,
 		Question: question,
 		StartURL: startURL,
 		Site:     site,
 	})
-	printResult(res, exploreErr)
-	if len(res.Screenshot) > 0 {
-		path, err := saveScreenshot(startURL, res.Screenshot)
-		if err != nil {
-			return errors.Join(exploreErr, err)
-		}
-		fmt.Printf("Screenshot: %s\n", path)
-	}
-	return exploreErr
+	printResult(res, err)
+	return err
 }
 
-func printResult(res agent.ExploreResult, exploreErr error) {
+func printResult(res agent.ExploreResult, err error) {
 	fmt.Println()
 	switch {
-	case exploreErr != nil:
-		fmt.Println("Result: the exploration stopped with an error (printed last)")
-	case res.Failure != "":
+	case errors.Is(err, agent.ErrExplorationFailed):
 		fmt.Printf("Result: failed: %s\n", res.Failure)
+	case err != nil:
+		fmt.Println("Result: the exploration stopped with an error (printed last)")
 	default:
-		fmt.Println("Result: accepted")
+		fmt.Println("Result: answered")
 	}
-	if r := res.Report; r != (agent.Report{}) {
-		fmt.Printf("Answer: %s\n", r.Answer)
-		fmt.Printf("Condition: %s\n", r.Condition)
-		fmt.Printf("condition_met: %v\n", r.ConditionMet)
-		if r.Recipe != nil {
-			fmt.Printf("Recipe URL: %s\n", r.Recipe.URL)
-			fmt.Printf("Recipe extract_js: %s\n", r.Recipe.ExtractJS)
-		}
-		fmt.Printf("Interval: %d minutes (%s)\n", r.IntervalMinutes, r.IntervalReason)
+	if res.Outcome != "" {
+		fmt.Printf("Outcome: %s\n", res.Outcome)
+		fmt.Printf("Answer: %s\n", res.Answer)
+		fmt.Printf("Condition: %s\n", res.Condition)
+		fmt.Printf("condition_met: %v\n", res.ConditionMet)
+		fmt.Printf("Interval: %d minutes (%s)\n", res.IntervalMinutes, res.IntervalReason)
 	}
-	if res.Extract != "" {
+	if res.Recipe != nil {
+		fmt.Printf("Recipe URL: %s\n", res.Recipe.URL)
+		fmt.Printf("Recipe extract_js: %s\n", res.Recipe.ExtractJS)
 		fmt.Printf("Extract (the app ran the recipe): %s\n", res.Extract)
 	}
+	if res.ScreenshotPath != "" {
+		fmt.Printf("Screenshot: %s\n", res.ScreenshotPath)
+	}
 	fmt.Printf("Turns: %d\n", res.Turns)
-	fmt.Println("Spend per attempt:")
-	for i, a := range res.Attempts {
-		fmt.Printf("  %2d  %s  input %d, cache write %d, cache read %d, output %d  $%.4f\n", i+1, a.Model,
-			a.InputTokens, a.CacheWriteTokens, a.CacheReadTokens, a.OutputTokens, a.CostUSD)
-	}
-	fmt.Printf("Total: $%.4f\n", res.CostUSD())
-}
-
-func saveScreenshot(startURL string, png []byte) (string, error) {
-	u, err := url.Parse(startURL)
-	if err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(screenshotDir, 0o755); err != nil {
-		return "", err
-	}
-	path := filepath.Join(screenshotDir, fmt.Sprintf("%s-%s.png", u.Hostname(), time.Now().UTC().Format("20060102T150405Z")))
-	if err := os.WriteFile(path, png, 0o644); err != nil {
-		return "", err
-	}
-	return path, nil
+	fmt.Printf("Total: $%.4f\n", res.CostUSD)
 }

@@ -21,6 +21,15 @@ type browserExecutor struct {
 	site    policy.Site
 }
 
+// openBrowserExecutor opens the exploration's session on b.
+func openBrowserExecutor(ctx context.Context, b *browser.Browser, site policy.Site) (executor, error) {
+	s, err := b.NewSession(ctx, site)
+	if err != nil {
+		return nil, err
+	}
+	return &browserExecutor{browser: b, session: s, site: site}, nil
+}
+
 func (x *browserExecutor) Member(ctx context.Context, name string, input json.RawMessage) ([]anthropic.BetaToolResultBlockParamContentUnion, error) {
 	content, err := x.member(ctx, name, input)
 	// Even a failed action can have moved the page, so the site lock runs after every member.
@@ -187,35 +196,24 @@ func (x *browserExecutor) Tab(ctx context.Context) (string, string, error) {
 	return x.session.Tab(ctx)
 }
 
-// Report checks a report_result call and, when it is answered, runs its recipe the way a routine check will.
-func (x *browserExecutor) Report(ctx context.Context, input json.RawMessage) (Accepted, string, error) {
-	var r Report
-	if err := json.Unmarshal(input, &r); err != nil {
-		return Accepted{}, fmt.Sprintf("report_result: bad input: %v", err), nil
-	}
-	if rejection := checkReport(x.site, r); rejection != "" {
-		return Accepted{}, rejection, nil
-	}
-	if r.Outcome != OutcomeAnswered {
-		return Accepted{Report: r}, "", nil
-	}
-	extract, rejection, err := x.runRecipe(ctx, *r.Recipe)
-	if err != nil || rejection != "" {
-		return Accepted{}, rejection, err
-	}
-	return Accepted{Report: r, Extract: extract}, "", nil
+func (x *browserExecutor) Screenshot(ctx context.Context) ([]byte, error) {
+	return x.session.Screenshot(ctx)
 }
 
-// runRecipe runs the recipe in a fresh session, as a routine check will. It returns the extract, or why the recipe is
+func (x *browserExecutor) Close() error {
+	return x.session.Close()
+}
+
+// RunRecipe runs the recipe in a fresh session, as a routine check will. It returns the extract, or why the recipe is
 // rejected.
-func (x *browserExecutor) runRecipe(ctx context.Context, recipe Recipe) (extract, rejection string, err error) {
+func (x *browserExecutor) RunRecipe(ctx context.Context, recipe browser.Recipe) (extract, rejection string, err error) {
 	s, err := x.browser.NewSession(ctx, x.site)
 	if err != nil {
 		return "", "", err
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
 
-	out := s.RunRecipe(ctx, browser.Recipe{URL: recipe.URL, ExtractJS: recipe.ExtractJS})
+	out := s.RunRecipe(ctx, recipe)
 	// A cancelled exploration ends here, rather than telling the model to try again.
 	if err := ctx.Err(); err != nil {
 		return "", "", err
@@ -225,7 +223,8 @@ func (x *browserExecutor) runRecipe(ctx context.Context, recipe Recipe) (extract
 		return "", fmt.Sprintf("The app couldn't load the recipe URL just now: %s; try again or choose another URL.",
 			out.Err), nil
 	case browser.RecipeFailure:
-		return "", "The app ran the recipe and it failed: " + out.Err, nil
+		return "", fmt.Sprintf("The app ran the recipe and it failed: %s. Test the recipe with javascript_exec on "+
+			"its URL, fix it and call report_result again.", out.Err), nil
 	}
 	if n := len([]rune(out.Extract)); n > maxExtractChars {
 		return "", fmt.Sprintf("The recipe's extract has %d characters; it must have at most %d. "+
