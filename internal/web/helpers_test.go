@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -287,8 +288,6 @@ type seedMonitor struct {
 	failedNotifications bool
 }
 
-func ptr[T any](v T) *T { return &v }
-
 func ts(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
 func ns(s string) sql.NullString { return sql.NullString{String: s, Valid: true} }
@@ -393,9 +392,10 @@ func record(h http.Handler, req *http.Request) *httptest.ResponseRecorder {
 	return rec
 }
 
-func itoa(id int64) string { return fmt.Sprint(id) }
+func itoa(id int64) string { return strconv.FormatInt(id, 10) }
 
 func contextWithCancel(t *testing.T) (context.Context, context.CancelFunc) {
+	t.Helper()
 	return context.WithCancel(t.Context())
 }
 

@@ -27,7 +27,7 @@ import (
 func parseSSE(body string) []sseEvent {
 	var evs []sseEvent
 	var ev sseEvent
-	for _, line := range strings.Split(body, "\n") {
+	for line := range strings.SplitSeq(body, "\n") {
 		line = strings.TrimRight(line, "\r")
 		switch {
 		case line == "":
@@ -480,11 +480,11 @@ func TestTimelineListsWhatHappenedAndCountsUnchangedChecks(t *testing.T) {
 
 func TestTimelineKeepsAboutFiftyEntries(t *testing.T) {
 	e := newEnv(t)
-	id := seed(t, e.store, seedMonitor{question: "q", status: "active", answer: "a", met: ptr(false), interval: 5})
+	id := seed(t, e.store, seedMonitor{question: "q", status: "active", answer: "a", met: new(false), interval: 5})
 	for i := range 80 {
 		addCheck(t, e.store, t0, id, seedCheck{
 			kind: "routine", outcome: "changed", ago: time.Duration(80-i) * time.Hour,
-			answer: fmt.Sprintf("answer %d", i), met: ptr(false),
+			answer: fmt.Sprintf("answer %d", i), met: new(false),
 		})
 		addCheck(
 			t,
@@ -508,7 +508,7 @@ func TestPausedAndBrokenPagesShowTheirStatusAndControls(t *testing.T) {
 	paused := seed(
 		t,
 		e.store,
-		seedMonitor{question: "Is the concert on?", status: "paused", answer: "Yes", met: ptr(true), interval: 60},
+		seedMonitor{question: "Is the concert on?", status: "paused", answer: "Yes", met: new(true), interval: 60},
 	)
 	broken := seedBrokenAt(t, e.store, t0)
 
@@ -548,39 +548,21 @@ const (
 // attribute may hold any part of one.
 func checkOnlyEscaped(t *testing.T, where, page string, values ...string) {
 	t.Helper()
-	for _, raw := range []string{"<script>alert", "<img src=x", "<b onmouseover"} {
-		if strings.Contains(page, raw) {
-			t.Errorf("%s: the page-derived markup %q is in the HTML unescaped", where, raw)
-		}
-	}
-	doc := parse(t, page)
+	checkNoRawMarkup(t, where, page, "<script>alert", "<img src=x", "<b onmouseover")
 	found := map[string]bool{}
-	var walk func(*html.Node)
-	walk = func(n *html.Node) {
+	visit(parse(t, page), func(n *html.Node) {
 		if n.Type == html.ElementNode {
-			for _, a := range n.Attr {
-				for _, bad := range []string{"alert(", "<script", "evil", "$_filter='x'"} {
-					if strings.Contains(a.Val, bad) {
-						t.Errorf("%s: attribute %s=%q of <%s> holds page-derived text", where, a.Key, a.Val, n.Data)
-					}
-				}
-			}
-			if n.Data == "script" && n.FirstChild != nil {
-				t.Errorf("%s: an inline <script> holds %q", where, n.FirstChild.Data)
-			}
+			checkElementInert(t, where, n, "alert(", "<script", "evil", "$_filter='x'")
 		}
-		if n.Type == html.TextNode {
-			for _, v := range values {
-				if strings.Contains(n.Data, v) {
-					found[v] = true
-				}
+		if n.Type != html.TextNode {
+			return
+		}
+		for _, v := range values {
+			if strings.Contains(n.Data, v) {
+				found[v] = true
 			}
 		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c)
-		}
-	}
-	walk(doc)
+	})
 	for _, v := range values {
 		if !found[v] {
 			t.Errorf("%s: %q isn't in any text node", where, v)
@@ -592,7 +574,7 @@ func TestMonitorPagesShowPageDerivedTextOnlyEscaped(t *testing.T) {
 	e := newEnv(t)
 	proposal := seed(t, e.store, seedMonitor{
 		question: xssQuestion, status: "awaiting_confirmation", answer: xssAnswer,
-		met: ptr(true), interval: 30, condition: xssCondition, intervalReason: xssAnswer,
+		met: new(true), interval: 30, condition: xssCondition, intervalReason: xssAnswer,
 	})
 	c := addCheck(
 		t,
@@ -613,7 +595,7 @@ func TestMonitorPagesShowPageDerivedTextOnlyEscaped(t *testing.T) {
 	)
 
 	active := seed(t, e.store, seedMonitor{
-		question: xssQuestion, status: "active", answer: xssAnswer, met: ptr(true),
+		question: xssQuestion, status: "active", answer: xssAnswer, met: new(true),
 		interval: 30, condition: xssCondition,
 	})
 	addCheck(t, e.store, t0, active, seedCheck{kind: "routine", outcome: "recipe_failure", ago: time.Hour, err: xssJS})
@@ -870,7 +852,7 @@ func TestMonitorStreamUpdatesTheTimelineOnACheck(t *testing.T) {
 
 	addCheck(t, e.store, t0, id, seedCheck{
 		kind: "routine", outcome: "changed", ago: 10 * time.Second,
-		answer: "Sold out again", met: ptr(false),
+		answer: "Sold out again", met: new(false),
 	})
 	e.bus.Publish(events.Event{Kind: events.KindCheckFinished, MonitorID: id, At: t0})
 

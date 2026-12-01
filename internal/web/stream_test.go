@@ -79,8 +79,9 @@ func (c *streamClient) next(t *testing.T) sseEvent {
 	panic("unreachable")
 }
 
-// startServer serves e's handler on a real TCP listener with timeouts t, until the test ends or stop is called.
-func (e *testEnv) startServer(tb testing.TB, t Timeouts) (baseURL string, stop func() error) {
+// startServer serves e's handler on a real TCP listener with timeouts t, until the test ends or the returned stop func
+// is called. It returns the server's base URL and stop.
+func (e *testEnv) startServer(tb testing.TB, t Timeouts) (string, func() error) {
 	tb.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -90,7 +91,7 @@ func (e *testEnv) startServer(tb testing.TB, t Timeouts) (baseURL string, stop f
 	served := make(chan error, 1)
 	go func() { served <- Serve(ctx, l, e.handler, t) }()
 	var stopped bool
-	stop = func() error {
+	stop := func() error {
 		if stopped {
 			return nil
 		}
@@ -175,7 +176,7 @@ func seedMany(t *testing.T, e *testEnv, n int) {
 	t.Helper()
 	for i := 1; i <= n; i++ {
 		seed(t, e.store, seedMonitor{
-			question: "Question " + strconv.Itoa(i), status: "active", answer: "Answer", met: ptr(false),
+			question: "Question " + strconv.Itoa(i), status: "active", answer: "Answer", met: new(false),
 			interval: 30, checkedAgo: 40 * time.Second, nextCheckIn: time.Hour,
 		})
 	}

@@ -13,30 +13,31 @@ import (
 	"golang.org/x/net/html"
 )
 
-// seedDashboard adds one monitor in each state the dashboard tells apart, and returns their IDs.
-func seedDashboard(t *testing.T, e *testEnv) (met, notMet, broken, paused int64) {
+// seedDashboard adds one monitor in each state the dashboard tells apart, and returns their IDs: met, not met, broken
+// and paused.
+func seedDashboard(t *testing.T, e *testEnv) (int64, int64, int64, int64) {
 	t.Helper()
 	return seedDashboardAt(t, e.store, t0)
 }
 
-func seedDashboardAt(t *testing.T, st *store.Store, now time.Time) (met, notMet, broken, paused int64) {
+func seedDashboardAt(t *testing.T, st *store.Store, now time.Time) (int64, int64, int64, int64) {
 	t.Helper()
-	met = seedAt(t, st, now, seedMonitor{
+	met := seedAt(t, st, now, seedMonitor{
 		question: "Is the Gold Pro in stock?", url: "https://firewalla.com/products/gold-pro", site: "firewalla.com",
-		status: "active", answer: "In stock, ships in 2 days", met: ptr(true), interval: 30,
+		status: "active", answer: "In stock, ships in 2 days", met: new(true), interval: 30,
 		checkedAgo: 40 * time.Second, nextCheckIn: 4 * time.Minute,
 	})
-	notMet = seedAt(t, st, now, seedMonitor{
+	notMet := seedAt(t, st, now, seedMonitor{
 		question: "Are there parking spots on Saturday?", url: "https://parking.example.org/sat", site: "example.org",
-		status: "active", answer: "Sold out", met: ptr(false), interval: 120,
+		status: "active", answer: "Sold out", met: new(false), interval: 120,
 		checkedAgo: 3 * time.Minute, nextCheckIn: 10 * time.Minute, failedNotifications: true,
 	})
-	broken = seedAt(t, st, now, seedMonitor{
-		question: "What does the Switch X cost?", status: "broken", answer: "$199", met: ptr(false), interval: 60,
+	broken := seedAt(t, st, now, seedMonitor{
+		question: "What does the Switch X cost?", status: "broken", answer: "$199", met: new(false), interval: 60,
 		stale: true, checkedAgo: 26 * time.Hour,
 	})
-	paused = seedAt(t, st, now, seedMonitor{
-		question: "Is the concert on?", status: "paused", answer: "Yes", met: ptr(true), interval: 1440,
+	paused := seedAt(t, st, now, seedMonitor{
+		question: "Is the concert on?", status: "paused", answer: "Yes", met: new(true), interval: 1440,
 		checkedAgo: 5 * 24 * time.Hour,
 	})
 	return met, notMet, broken, paused
@@ -278,38 +279,52 @@ const (
 	xssAnswer   = `"><img src=x onerror=alert(2)>{{$_filter='x'}}`
 )
 
-// checkEscaped fails if the hostile question or answer escaped its element content anywhere in page.
-func checkEscaped(t *testing.T, where, page string) {
+// visit calls f on n and on every node below it, in document order.
+func visit(n *html.Node, f func(*html.Node)) {
+	f(n)
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		visit(c, f)
+	}
+}
+
+// checkNoRawMarkup fails if page holds any of raws, which are page-derived markup that must only appear escaped.
+func checkNoRawMarkup(t *testing.T, where, page string, raws ...string) {
 	t.Helper()
-	for _, raw := range []string{"<script>x", "<img src=x"} {
+	for _, raw := range raws {
 		if strings.Contains(page, raw) {
 			t.Errorf("%s: the page-derived markup %q is in the HTML unescaped", where, raw)
 		}
 	}
-	doc := parse(t, page)
+}
+
+// checkElementInert fails if an attribute of the element n holds any of bad, or n is an inline script.
+func checkElementInert(t *testing.T, where string, n *html.Node, bad ...string) {
+	t.Helper()
+	for _, a := range n.Attr {
+		for _, b := range bad {
+			if strings.Contains(a.Val, b) {
+				t.Errorf("%s: attribute %s=%q of <%s> holds page-derived text", where, a.Key, a.Val, n.Data)
+			}
+		}
+	}
+	if n.Data == "script" && n.FirstChild != nil {
+		t.Errorf("%s: an inline <script> holds %q", where, n.FirstChild.Data)
+	}
+}
+
+// checkEscaped fails if the hostile question or answer escaped its element content anywhere in page.
+func checkEscaped(t *testing.T, where, page string) {
+	t.Helper()
+	checkNoRawMarkup(t, where, page, "<script>x", "<img src=x")
 	var inText []string
-	var walk func(*html.Node)
-	walk = func(n *html.Node) {
+	visit(parse(t, page), func(n *html.Node) {
 		if n.Type == html.ElementNode {
-			for _, a := range n.Attr {
-				for _, bad := range []string{"alert(", "<script", "$_filter='x'"} {
-					if strings.Contains(a.Val, bad) {
-						t.Errorf("%s: attribute %s=%q of <%s> holds page-derived text", where, a.Key, a.Val, n.Data)
-					}
-				}
-			}
-			if n.Data == "script" && n.FirstChild != nil {
-				t.Errorf("%s: an inline <script> holds %q", where, n.FirstChild.Data)
-			}
+			checkElementInert(t, where, n, "alert(", "<script", "$_filter='x'")
 		}
 		if n.Type == html.TextNode && (strings.Contains(n.Data, xssQuestion) || strings.Contains(n.Data, xssAnswer)) {
 			inText = append(inText, n.Data)
 		}
-		for c := n.FirstChild; c != nil; c = c.NextSibling {
-			walk(c)
-		}
-	}
-	walk(doc)
+	})
 	if len(inText) != 2 {
 		t.Errorf("%s: the question and answer are in %d text nodes (%q), want 2", where, len(inText), inText)
 	}
@@ -320,7 +335,7 @@ func TestPageDerivedTextIsOnlyEverEscapedElementContent(t *testing.T) {
 	seed(
 		t,
 		e.store,
-		seedMonitor{question: xssQuestion, status: "active", answer: xssAnswer, met: ptr(true), interval: 30},
+		seedMonitor{question: xssQuestion, status: "active", answer: xssAnswer, met: new(true), interval: 30},
 	)
 	checkEscaped(t, "GET /", e.do(t, http.MethodGet, "/", nil).Body.String())
 

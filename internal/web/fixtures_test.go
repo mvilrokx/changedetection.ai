@@ -139,14 +139,15 @@ const (
 	intervalWhy = "Spots sell out within hours at weekends, so a check every 30 minutes catches a change in time."
 )
 
-// seedExploringAt adds a monitor whose exploration is running, three steps in, and has cost $0.08 so far.
-func seedExploringAt(t *testing.T, st *store.Store, now time.Time) (id, checkID int64) {
+// seedExploringAt adds a monitor whose exploration is running, three steps in, and has cost $0.08 so far. It returns
+// the monitor's ID and its check's.
+func seedExploringAt(t *testing.T, st *store.Store, now time.Time) (int64, int64) {
 	t.Helper()
-	id = seedAt(t, st, now, seedMonitor{
+	id := seedAt(t, st, now, seedMonitor{
 		question: "Is the Firewalla Gold Pro in stock?", url: "https://firewalla.com/products/gold-pro",
 		site: "firewalla.com", status: "exploring",
 	})
-	checkID = addCheck(t, st, now, id, seedCheck{kind: "exploration", ago: 40 * time.Second})
+	checkID := addCheck(t, st, now, id, seedCheck{kind: "exploration", ago: 40 * time.Second})
 	addStep(t, st, checkID, now.Add(-38*time.Second), stepOpened)
 	addStep(t, st, checkID, now.Add(-25*time.Second), stepRead)
 	addStep(t, st, checkID, now.Add(-12*time.Second), stepScript)
@@ -155,17 +156,18 @@ func seedExploringAt(t *testing.T, st *store.Store, now time.Time) (id, checkID 
 	return id, checkID
 }
 
-// seedProposalAt adds a monitor whose exploration answered, with its screenshot at screenshot.
-func seedProposalAt(t *testing.T, st *store.Store, now time.Time, screenshot string) (id, checkID int64) {
+// seedProposalAt adds a monitor whose exploration answered, with its screenshot at screenshot. It returns the
+// monitor's ID and its check's.
+func seedProposalAt(t *testing.T, st *store.Store, now time.Time, screenshot string) (int64, int64) {
 	t.Helper()
-	id = seedAt(t, st, now, seedMonitor{
+	id := seedAt(t, st, now, seedMonitor{
 		question: "Are there parking spots on Saturday?", url: "https://parking.example.org/sat", site: "example.org",
-		status: "awaiting_confirmation", answer: "12 spots are free on Saturday", met: ptr(true), interval: 30,
+		status: "awaiting_confirmation", answer: "12 spots are free on Saturday", met: new(true), interval: 30,
 		condition: "at least one spot is free on Saturday", intervalReason: intervalWhy,
 	})
-	checkID = addCheck(t, st, now, id, seedCheck{
+	checkID := addCheck(t, st, now, id, seedCheck{
 		kind: "exploration", outcome: "succeeded", ago: 2 * time.Minute, answer: "12 spots are free on Saturday",
-		met: ptr(true), screenshot: screenshot,
+		met: new(true), screenshot: screenshot,
 	})
 	addRecipe(t, st, now, id, checkID, "https://parking.example.org/sat", recipeJS)
 	addSpend(t, st, id, checkID, now.Add(-2*time.Minute), 0.14)
@@ -193,13 +195,13 @@ func seedActiveAt(t *testing.T, st *store.Store, now time.Time) int64 {
 		site:        "firewalla.com",
 		status:      "active",
 		answer:      "In stock, ships in 2 days",
-		met:         ptr(true),
+		met:         new(true),
 		interval:    30,
 		condition:   "it is in stock",
 		nextCheckIn: 12 * time.Minute,
 	})
 	explored := addCheck(t, st, now, id, seedCheck{
-		kind: "exploration", outcome: "succeeded", ago: 72 * time.Hour, answer: "Sold out", met: ptr(false),
+		kind: "exploration", outcome: "succeeded", ago: 72 * time.Hour, answer: "Sold out", met: new(false),
 	})
 	addRecipe(t, st, now.Add(-72*time.Hour), id, explored, "https://firewalla.com/products/gold-pro",
 		"document.querySelector('.stock-status').innerText")
@@ -218,12 +220,12 @@ func seedActiveAt(t *testing.T, st *store.Store, now time.Time) int64 {
 	}
 	addCheck(t, st, now, id, seedCheck{
 		kind: "repair", outcome: "succeeded", ago: 58 * time.Hour, answer: "Sold out",
-		met: ptr(false),
+		met: new(false),
 	})
 	addUnchanged(t, st, now, id, 40, 26*time.Hour+30*time.Minute, 30*time.Minute)
 	first := addCheck(t, st, now, id, seedCheck{
 		kind: "routine", outcome: "changed", ago: 26 * time.Hour,
-		answer: "In stock", met: ptr(true),
+		answer: "In stock", met: new(true),
 	})
 	addNotification(t, st, now, id, first, seedNotification{
 		status: "failed", title: "✓ Is the Gold Pro in stock?",
@@ -233,7 +235,7 @@ func seedActiveAt(t *testing.T, st *store.Store, now time.Time) int64 {
 	addUnchanged(t, st, now, id, 40, 5*time.Hour+30*time.Minute, 30*time.Minute)
 	second := addCheck(t, st, now, id, seedCheck{
 		kind: "routine", outcome: "changed", ago: 5 * time.Hour,
-		answer: "In stock, ships in 2 days", met: ptr(true),
+		answer: "In stock, ships in 2 days", met: new(true),
 	})
 	addNotification(t, st, now, id, second, seedNotification{
 		status: "sent", title: "✓ Is the Gold Pro in stock?",
@@ -242,7 +244,7 @@ func seedActiveAt(t *testing.T, st *store.Store, now time.Time) int64 {
 	})
 	cross := addCheck(t, st, now, id, seedCheck{
 		kind: "crosscheck", outcome: "succeeded", ago: 2 * time.Hour,
-		answer: "In stock", met: ptr(true), err: "cross-check OK",
+		answer: "In stock", met: new(true), err: "cross-check OK",
 	})
 	addNotification(t, st, now, id, 0, seedNotification{
 		kind: "stale", status: "muted", title: "⚠ Is the Gold Pro in stock?",
@@ -259,11 +261,11 @@ func seedBrokenAt(t *testing.T, st *store.Store, now time.Time) int64 {
 	t.Helper()
 	id := seedAt(t, st, now, seedMonitor{
 		question: "What does the Switch X cost?", url: "https://store.example.com/switch-x", site: "example.com",
-		status: "broken", answer: "$199", met: ptr(false), interval: 60, stale: true, condition: "it costs under $150",
+		status: "broken", answer: "$199", met: new(false), interval: 60, stale: true, condition: "it costs under $150",
 	})
 	explored := addCheck(t, st, now, id, seedCheck{
 		kind: "exploration", outcome: "succeeded", ago: 80 * time.Hour,
-		answer: "$199", met: ptr(false),
+		answer: "$199", met: new(false),
 	})
 	addRecipe(t, st, now.Add(-80*time.Hour), id, explored, "https://store.example.com/switch-x",
 		"document.querySelector('.price').textContent")
