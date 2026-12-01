@@ -61,7 +61,7 @@ func Run(ctx context.Context, cfg Config) error {
 	health := web.NewHealth(cfg.APIKey != "")
 	bus := events.New()
 	clock := scheduler.SystemClock{}
-	ledger := spend.NewLedger(st, time.Now, bus)
+	ledger := spend.NewLedger(st, time.Now, bus, slog.Default())
 	budget := spend.NewGate(ledger, time.Now)
 
 	// The judge and the explorer ask the gate before every call, so without a key they fail at once, with a reason,

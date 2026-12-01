@@ -33,7 +33,7 @@ func TestSeedForVisualCheck(t *testing.T) {
 	defer st.Close()
 	now := time.Now()
 	seedDashboardAt(t, st, now)
-	ledger := spend.NewLedger(st, time.Now, events.New())
+	ledger := spend.NewLedger(st, time.Now, events.New(), testLogger(t))
 	if _, err := ledger.Record(
 		t.Context(),
 		nil,

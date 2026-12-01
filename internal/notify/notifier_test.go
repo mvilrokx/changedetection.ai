@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -71,7 +72,7 @@ func (h *harness) open() {
 	ch, unsubscribe := h.bus.Subscribe()
 	h.t.Cleanup(unsubscribe)
 	h.events = ch
-	h.ledger = spend.NewLedger(st, h.clock.Now, h.bus)
+	h.ledger = spend.NewLedger(st, h.clock.Now, h.bus, slog.New(slog.NewTextHandler(h.t.Output(), nil)))
 	h.n = New(st, h.bus, h.sender, spend.NewGate(h.ledger, h.clock.Now), h.ledger, h.clock)
 }
 

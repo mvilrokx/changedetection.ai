@@ -20,7 +20,7 @@ func newGate(t *testing.T) (*Gate, *Ledger, *store.Store, *clock) {
 	t.Helper()
 	s := openStore(t)
 	c := &clock{december}
-	l := NewLedger(s, c.now, events.New())
+	l := NewLedger(s, c.now, events.New(), testLogger(t))
 	return NewGate(l, c.now), l, s, c
 }
 

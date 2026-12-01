@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -182,7 +183,7 @@ func newHarness(t *testing.T, apiKey string) *harness {
 	}
 
 	bus := events.New()
-	ledger := spend.NewLedger(st, time.Now, bus)
+	ledger := spend.NewLedger(st, time.Now, bus, slog.New(slog.NewTextHandler(t.Output(), nil)))
 	gate := spend.NewGate(ledger, time.Now)
 	client := anthropic.NewClient(option.WithAPIKey(apiKey))
 	explorer := &recordingExplorer{

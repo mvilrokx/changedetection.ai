@@ -54,7 +54,7 @@ func WorstCase(model string, estInputTokens, maxTokens int64) float64 {
 		p = prices[haiku]
 	}
 	// Top-level cache_control can write every input token to the cache, and a cache write costs more than input.
-	return (float64(estInputTokens)*max(p.input, p.cacheWrite) + float64(maxTokens)*p.output) / 1e6
+	return (float64(estInputTokens)*max(p.input, p.cacheWrite) + float64(maxTokens)*p.output) / million
 }
 
 // Crossed returns the thresholds that now's month's spend has reached and that no earlier call returned in that

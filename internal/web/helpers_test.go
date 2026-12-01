@@ -221,7 +221,7 @@ func newEnv(t *testing.T) *testEnv {
 	bus := &recordingBus{Bus: events.New()}
 	health := NewHealth(true)
 	health.SetBrowser(BrowserConnected)
-	ledger := spend.NewLedger(st, clock.Now, bus)
+	ledger := spend.NewLedger(st, clock.Now, bus, testLogger(t))
 	actions := &fakeActions{}
 	screenshots := filepath.Join(t.TempDir(), "screenshots")
 	if err := os.Mkdir(screenshots, 0o750); err != nil {

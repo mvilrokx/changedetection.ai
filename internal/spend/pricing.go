@@ -4,8 +4,6 @@
 package spend
 
 import (
-	"log/slog"
-
 	"github.com/anthropics/anthropic-sdk-go/v2"
 )
 
@@ -14,9 +12,14 @@ type price struct {
 	input, cacheWrite, cacheRead, output float64
 }
 
+// million is the number of tokens a price is for.
+const million = 1e6
+
 const haiku = "claude-haiku-5-5"
 
 // prices lists every model that can appear in usage.iterations. Known as of 2026-11.
+//
+//nolint:mnd // A price table: each number is a published rate, named by its model and field.
 var prices = map[string]price{
 	"claude-opus-5-5": {input: 4, cacheWrite: 5, cacheRead: 0.20, output: 20},
 	// The judge. These are the rates for prompts up to 100K tokens, and the judge never sends more. It uses no cache,
@@ -46,16 +49,16 @@ func Attempts(m anthropic.BetaMessage) []Attempt {
 	u := m.Usage
 	// Without iterations the response had a single attempt, which the top-level usage describes.
 	if len(u.Iterations) == 0 {
-		return []Attempt{newAttempt(string(m.Model), u.InputTokens, u.CacheCreationInputTokens,
+		return []Attempt{newAttempt(m.Model, u.InputTokens, u.CacheCreationInputTokens,
 			u.CacheReadInputTokens, u.OutputTokens)}
 	}
 	var out []Attempt
 	for _, it := range u.Iterations {
 		// The API leaves model empty on an ordinary attempt. The response's model is then the right price, or, when
 		// a fallback followed, the fallback's price, which errs high.
-		model := string(it.Model)
+		model := it.Model
 		if model == "" {
-			model = string(m.Model)
+			model = m.Model
 		}
 		out = append(out, newAttempt(model, it.InputTokens, it.CacheCreationInputTokens,
 			it.CacheReadInputTokens, it.OutputTokens))
@@ -63,10 +66,10 @@ func Attempts(m anthropic.BetaMessage) []Attempt {
 	return out
 }
 
+// newAttempt prices an attempt at model's rates, or at the highest rates for a model with no price, which Record logs.
 func newAttempt(model string, input, cacheWrite, cacheRead, output int64) Attempt {
 	p, ok := prices[model]
 	if !ok {
-		slog.Error("spend: no price for this model; it is priced at the highest rates", "model", model)
 		p = highestPrice()
 	}
 	return Attempt{
@@ -76,7 +79,7 @@ func newAttempt(model string, input, cacheWrite, cacheRead, output int64) Attemp
 		CacheReadTokens:  cacheRead,
 		OutputTokens:     output,
 		CostUSD: (float64(input)*p.input + float64(cacheWrite)*p.cacheWrite + float64(cacheRead)*p.cacheRead +
-			float64(output)*p.output) / 1e6,
+			float64(output)*p.output) / million,
 	}
 }
 
