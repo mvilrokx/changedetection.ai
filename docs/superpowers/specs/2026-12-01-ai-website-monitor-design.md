@@ -131,9 +131,14 @@ newer is required.
   - `ANTHROPIC_API_KEY`, from `.env`.
   - The notification URLs, stored in SQLite.
 
-**`browser`: a pinned Debian `chromium` package, run headed under Xvfb (the configuration the spike validated)**
-- **Network:** only on `sandbox`, which is `internal: true` and has `com.docker.network.bridge.gateway_mode_ipv4:
-  isolated`, so it can't reach host services through the bridge gateway. The walking skeleton verifies this option.
+**`browser`: Debian's current `chromium` package, run headed under Xvfb (the configuration the spike validated)**
+- **Version:** the latest package is installed at build time, not pinned. A pinned browser misses security fixes, and
+  Debian's mirrors only carry the current version. The installed version is printed at start-up.
+- **Network:** only on `sandbox`.
+  - The network is `internal: true` and has `com.docker.network.bridge.gateway_mode_ipv4: isolated`, so it can't
+    reach host services through the bridge gateway.
+  - Its gateway address `172.30.0.1` is reserved in `ipam`, so Docker never gives it to a container.
+  - Both were verified on Linux in Task 1.4.
 - **Contents:** no secrets, no mounts from the host.
 - **Chromium flags:**
   - `--proxy-server=http://proxy:3128`
@@ -142,18 +147,29 @@ newer is required.
   - `--webrtc-ip-handling-policy=disable_non_proxied_udp`
   - `--remote-debugging-port=9222`, which binds loopback only
   - No `--remote-allow-origins`, so pages can't open CDP WebSockets.
+  - `--disable-background-networking`, `--disable-component-update`, `--disable-sync`, `--disable-default-apps` and
+    `--no-pings`, plus a managed policy file. Together they reduce Chromium's own background traffic to two Google
+    hosts that Chromium 156 can't switch off.
 - **The CDP forwarder** (`socat` in the browser container):
   - It listens only on the container's `sandbox` address, port 9223, and forwards to `127.0.0.1:9222`.
   - It's needed because Chromium ignores `--remote-debugging-address`.
   - The app connects by IP address, because CDP rejects a `Host: browser:9222` header.
 - **Hardening:**
-  - `init: true` and `shm_size: 1gb`
+  - `init: true`, because `xvfb-run` hangs as PID 1
   - a non-root user
-  - a read-only root filesystem, with `tmpfs` for `/tmp` and the profile directory
+  - a read-only root filesystem, with `tmpfs` for `/tmp`, which holds the profile directory. Debian's Chromium
+    wrapper keeps its shared memory in `/tmp` too, so `/dev/shm`'s size doesn't matter.
   - `cap_drop: [ALL]` and `no-new-privileges`
   - memory and CPU limits, defaulting to 2 GB and 2 CPUs
-  - `--no-sandbox`: the container is the sandbox. Isolation comes from gVisor where it's available (an optional
-    compose override, `runtime: runsc`, Linux only), or from Docker Desktop's VM otherwise.
+- **Chromium's own sandbox is on.** There's no `--no-sandbox`.
+  - The custom seccomp profile `deploy/browser/seccomp.json` is Docker's default profile plus three rules:
+    - `clone` and `unshare` may create user, PID and network namespaces only
+    - `chroot` is allowed
+  - That lets Chromium's namespace sandbox and its seccomp-bpf layer run with no added capability and no change to
+    AppArmor. `chrome://sandbox` reports "You are adequately sandboxed" (verified on Linux in Task 1.4b).
+  - The trade-off: the main browser process may create user namespaces, which exposes more of the kernel. Its
+    renderers can't, because their own filter blocks it.
+  - gVisor (an optional compose override, `runtime: runsc`, Linux only) or Docker Desktop's VM adds a further layer.
 - **Restarts:**
   - The container's main process is Chromium, under `xvfb-run`, so the container exits when Chromium does.
     `restart: always` then starts a fresh one.
@@ -174,7 +190,12 @@ newer is required.
      - multicast, unspecified and reserved addresses, including `240.0.0.0/4`
      - NAT64 `64:ff9b::/96`, 6to4 `2002::/16` and Teredo `2001::/32`
      - IPv4-mapped IPv6 addresses, checked as IPv4
-     - Docker's host gateway
+     - IPv6 outside global unicast `2000::/3`, plus `2001:db8::/32` and `3fff::/20`
+     - Docker's host gateway, which falls inside the private ranges
+     - anything in `PROXY_DENY_CIDRS`. This optional setting wins over every allow rule. Set it to the machine's
+       own public IP on hosts that have one, such as a VPS. Otherwise the browser could reach that machine's
+       services through the proxy, appearing to come from a private source address. On a laptop behind a home router
+       it isn't needed.
   3. Connect to the vetted IP itself, never re-resolving it, so DNS rebinding doesn't work.
 - **Allowed in v1:** every other public host. Pages need CDNs, and per-monitor allowlists come later.
 - **Logging:** it logs every connection with its host. This is where to look for "which hosts did a check touch?"
@@ -186,7 +207,7 @@ newer is required.
 | Threat | Limits |
 | --- | --- |
 | Claude | The tool list is browser-only, 9 actions. The site lock is checked before `navigate` and on the main-frame URL after every action. `javascript_exec` only runs on the site. There are turn, time and cost limits per exploration. |
-| A malicious page | The browser container, the proxy, and the isolated gateway, plus gVisor or Docker Desktop's VM. The page can't reach the app UI (source-subnet drop), the host or the LAN. Recipe JavaScript only ever runs inside the browser container. |
+| A malicious page | Chromium's own sandbox, then the browser container, the proxy and the isolated gateway, plus gVisor or Docker Desktop's VM. The page can't reach the app UI (source-subnet drop), the host or the LAN. Recipe JavaScript only ever runs inside the browser container. |
 | Other sites in the user's normal browser | The app listens on localhost only. It rejects any Host other than `localhost:9999` or `127.0.0.1:9999` (port configurable), and Go's `http.CrossOriginProtection` checks state-changing requests. The monthly budget is a hard spending ceiling. |
 | Leaking secrets | Notification URLs carry tokens. Every error from shoutrrr is redacted before it's stored or logged, replacing each configured URL's credentials and path with `***`. The API key is never logged or shown. |
 
