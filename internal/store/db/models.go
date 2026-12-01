@@ -50,6 +50,9 @@ type Monitor struct {
 	CreatedAt                 string
 	ConsecutiveRepairFailures int64
 	ActiveSince               sql.NullString
+	IntervalReason            sql.NullString
+	CheckRequested            int64
+	ResumeStatus              sql.NullString
 }
 
 type Notification struct {

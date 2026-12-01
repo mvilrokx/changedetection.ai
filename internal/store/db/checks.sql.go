@@ -28,6 +28,17 @@ func (q *Queries) CountChecksSince(ctx context.Context, arg CountChecksSincePara
 	return count, err
 }
 
+const countUnfinishedChecks = `-- name: CountUnfinishedChecks :one
+SELECT count(*) FROM checks WHERE monitor_id = ? AND finished_at IS NULL
+`
+
+func (q *Queries) CountUnfinishedChecks(ctx context.Context, monitorID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countUnfinishedChecks, monitorID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteOldUnchangedChecks = `-- name: DeleteOldUnchangedChecks :execrows
 DELETE FROM checks
 WHERE kind = 'routine' AND outcome = 'unchanged' AND started_at < ?1
@@ -91,6 +102,23 @@ func (q *Queries) FinishCheckOutcome(ctx context.Context, arg FinishCheckOutcome
 	return err
 }
 
+const finishInterruptedChecks = `-- name: FinishInterruptedChecks :exec
+UPDATE checks
+SET finished_at = ?, outcome = CASE kind WHEN 'routine' THEN 'transient_error' ELSE 'failed' END, error = ?
+WHERE finished_at IS NULL
+`
+
+type FinishInterruptedChecksParams struct {
+	FinishedAt sql.NullString
+	Error      sql.NullString
+}
+
+// A routine check that didn't finish is a transient error, like a browser restart; anything else failed.
+func (q *Queries) FinishInterruptedChecks(ctx context.Context, arg FinishInterruptedChecksParams) error {
+	_, err := q.db.ExecContext(ctx, finishInterruptedChecks, arg.FinishedAt, arg.Error)
+	return err
+}
+
 const insertCheck = `-- name: InsertCheck :one
 INSERT INTO checks (monitor_id, kind, started_at)
 VALUES (?, ?, ?)
@@ -119,6 +147,47 @@ func (q *Queries) InsertCheck(ctx context.Context, arg InsertCheckParams) (Check
 		&i.ScreenshotPath,
 	)
 	return i, err
+}
+
+const lastRecipeFailure = `-- name: LastRecipeFailure :one
+SELECT error FROM checks
+WHERE monitor_id = ? AND outcome = 'recipe_failure'
+ORDER BY started_at DESC, id DESC
+LIMIT 1
+`
+
+func (q *Queries) LastRecipeFailure(ctx context.Context, monitorID int64) (sql.NullString, error) {
+	row := q.db.QueryRowContext(ctx, lastRecipeFailure, monitorID)
+	var error sql.NullString
+	err := row.Scan(&error)
+	return error, err
+}
+
+const listCheckScreenshots = `-- name: ListCheckScreenshots :many
+SELECT screenshot_path FROM checks WHERE monitor_id = ? AND screenshot_path IS NOT NULL ORDER BY id
+`
+
+func (q *Queries) ListCheckScreenshots(ctx context.Context, monitorID int64) ([]sql.NullString, error) {
+	rows, err := q.db.QueryContext(ctx, listCheckScreenshots, monitorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []sql.NullString
+	for rows.Next() {
+		var screenshot_path sql.NullString
+		if err := rows.Scan(&screenshot_path); err != nil {
+			return nil, err
+		}
+		items = append(items, screenshot_path)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listRecentChecks = `-- name: ListRecentChecks :many

@@ -354,6 +354,12 @@ func TestListDueMonitors(t *testing.T) {
 		}
 		return m.ID
 	}
+	requested := func(id int64) int64 {
+		if err := q.RequestCheck(ctx, id); err != nil {
+			t.Fatalf("RequestCheck: %v", err)
+		}
+		return id
+	}
 	past, future := now.Add(-time.Minute), now.Add(time.Second)
 	overdue := setup("active, overdue", "active", &past)
 	exactlyNow := setup("active, due now", "active", &now)
@@ -362,6 +368,9 @@ func TestListDueMonitors(t *testing.T) {
 	for _, status := range []string{"paused", "repairing", "broken", "awaiting_confirmation", "exploring", "exploration_failed"} {
 		setup(status, status, &past)
 	}
+	// Check now: due whatever the status and next check time.
+	requestedActive := requested(setup("active, not yet due, check requested", "active", &future))
+	requestedPaused := requested(setup("paused, check requested", "paused", &future))
 
 	due, err := q.ListDueMonitors(ctx, ts(now))
 	if err != nil {
@@ -371,8 +380,23 @@ func TestListDueMonitors(t *testing.T) {
 	for _, m := range due {
 		ids = append(ids, m.ID)
 	}
-	if len(ids) != 2 || ids[0] != overdue || ids[1] != exactlyNow {
-		t.Fatalf("ListDueMonitors = %v, want [%d %d]", ids, overdue, exactlyNow)
+	if want := []int64{overdue, exactlyNow, requestedActive, requestedPaused}; !slices.Equal(ids, want) {
+		t.Fatalf("ListDueMonitors = %v, want %v", ids, want)
+	}
+
+	for _, id := range []int64{requestedActive, requestedPaused} {
+		if err := q.ScheduleAfterRoutineCheck(ctx, db.ScheduleAfterRoutineCheckParams{
+			NextCheckAt: sql.NullString{String: ts(future), Valid: true}, ID: id,
+		}); err != nil {
+			t.Fatalf("ScheduleAfterRoutineCheck: %v", err)
+		}
+	}
+	due, err = q.ListDueMonitors(ctx, ts(now))
+	if err != nil {
+		t.Fatalf("ListDueMonitors: %v", err)
+	}
+	if len(due) != 2 {
+		t.Errorf("ListDueMonitors after the requested checks ran returned %d monitors, want the 2 scheduled ones", len(due))
 	}
 }
 
