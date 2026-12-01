@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 	"changedetection/internal/store/db"
 
 	"github.com/pressly/goose/v3"
+	// Registers the pure-Go "sqlite" driver that Open asks database/sql for.
 	_ "modernc.org/sqlite"
 )
 
@@ -37,8 +39,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	sqlDB.SetMaxOpenConns(1)
 
 	if err := migrate(ctx, sqlDB); err != nil {
-		sqlDB.Close()
-		return nil, fmt.Errorf("store: migrate %s: %w", path, err)
+		return nil, errors.Join(fmt.Errorf("store: migrate %s: %w", path, err), sqlDB.Close())
 	}
 	return &Store{db: sqlDB, q: db.New(sqlDB)}, nil
 }
