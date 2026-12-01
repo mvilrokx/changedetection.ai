@@ -36,7 +36,10 @@ type Options struct {
 	// AllowCIDRs exempts these ranges from the public-address rule. Only integration tests set it, so the browser can
 	// reach local test pages.
 	AllowCIDRs []netip.Prefix
-	Logger     *slog.Logger
+	// DenyCIDRs refuses these ranges even when they are public or in AllowCIDRs. On a host with a public IP, that
+	// address counts as public, and without this the browser could reach the host's own services through the proxy.
+	DenyCIDRs []netip.Prefix
+	Logger    *slog.Logger
 }
 
 type proxy struct {
@@ -198,6 +201,10 @@ func (p *proxy) vet(ctx context.Context, w http.ResponseWriter, t target) (netip
 	for _, a := range addrs {
 		// Dial exactly what was checked: IPv4-mapped addresses as plain IPv4, and no interface zone.
 		a = a.Unmap().WithZone("")
+		if prefix, denied := p.denyRange(a); denied {
+			p.deny(w, t, http.StatusForbidden, fmt.Sprintf("address %s is in deny range %s", a, prefix))
+			return netip.Addr{}, false
+		}
 		if !p.allowedAddr(a) {
 			p.deny(w, t, http.StatusForbidden, "non-public address "+a.String())
 			return netip.Addr{}, false
@@ -220,6 +227,15 @@ func (p *proxy) resolve(ctx context.Context, host string) ([]netip.Addr, error) 
 		return nil, fmt.Errorf("no addresses for %q", host)
 	}
 	return addrs, nil
+}
+
+func (p *proxy) denyRange(a netip.Addr) (netip.Prefix, bool) {
+	for _, prefix := range p.opts.DenyCIDRs {
+		if prefix.Contains(a) {
+			return prefix, true
+		}
+	}
+	return netip.Prefix{}, false
 }
 
 func (p *proxy) allowedAddr(a netip.Addr) bool {

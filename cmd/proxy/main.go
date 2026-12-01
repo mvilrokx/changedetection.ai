@@ -27,7 +27,11 @@ func run(logger *slog.Logger) error {
 	if listen == "" {
 		listen = ":3128"
 	}
-	allow, err := parseCIDRs(os.Getenv("PROXY_ALLOW_CIDRS"))
+	allow, err := parseCIDRs("PROXY_ALLOW_CIDRS")
+	if err != nil {
+		return err
+	}
+	deny, err := parseCIDRs("PROXY_DENY_CIDRS")
 	if err != nil {
 		return err
 	}
@@ -38,6 +42,7 @@ func run(logger *slog.Logger) error {
 			Resolver:   net.DefaultResolver,
 			Dialer:     &net.Dialer{},
 			AllowCIDRs: allow,
+			DenyCIDRs:  deny,
 			Logger:     logger,
 		}),
 		// Bounds only the request headers, so a client can't hold a connection open by sending them slowly. Tunnels
@@ -45,12 +50,14 @@ func run(logger *slog.Logger) error {
 		ReadHeaderTimeout: 10 * time.Second,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
-	logger.Info("proxy listening", "addr", listen, "allow_cidrs", allow)
+	logger.Info("proxy listening", "addr", listen, "allow_cidrs", allow, "deny_cidrs", deny)
 	return srv.ListenAndServe()
 }
 
-// parseCIDRs reads PROXY_ALLOW_CIDRS, a comma-separated list that only integration tests set.
-func parseCIDRs(s string) ([]netip.Prefix, error) {
+// parseCIDRs reads an optional comma-separated list of prefixes from the environment variable name.
+// PROXY_ALLOW_CIDRS is set only by integration tests; PROXY_DENY_CIDRS holds the host's own public addresses.
+func parseCIDRs(name string) ([]netip.Prefix, error) {
+	s := os.Getenv(name)
 	if s == "" {
 		return nil, nil
 	}
@@ -58,7 +65,7 @@ func parseCIDRs(s string) ([]netip.Prefix, error) {
 	for part := range strings.SplitSeq(s, ",") {
 		prefix, err := netip.ParsePrefix(strings.TrimSpace(part))
 		if err != nil {
-			return nil, fmt.Errorf("PROXY_ALLOW_CIDRS: %w", err)
+			return nil, fmt.Errorf("%s: %w", name, err)
 		}
 		out = append(out, prefix)
 	}

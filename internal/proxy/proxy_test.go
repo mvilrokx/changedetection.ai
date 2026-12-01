@@ -522,6 +522,56 @@ func TestAllowCIDRsAddOnlyThoseRanges(t *testing.T) {
 	}
 }
 
+func TestDenyCIDRsWinOverPublicAndAllowCIDRs(t *testing.T) {
+	allow := []netip.Prefix{netip.MustParsePrefix("172.30.0.0/24")}
+	deny := []netip.Prefix{netip.MustParsePrefix("1.1.1.0/24"), netip.MustParsePrefix("172.30.0.10/32")}
+	tests := []struct {
+		name   string
+		addrs  []string
+		denied string // the address the deny reason must name; empty when the request passes the checks
+	}{
+		{"public address in a deny range", []string{"1.1.1.1"}, "1.1.1.1"},
+		{"address in both allow and deny ranges", []string{"172.30.0.10"}, "172.30.0.10"},
+		{"one of several answers in a deny range", []string{"8.8.8.8", "1.1.1.1"}, "1.1.1.1"},
+		{"public address outside the deny ranges", []string{"8.8.8.8"}, ""},
+		{"allowed address outside the deny ranges", []string{"172.30.0.11"}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, method := range []string{http.MethodConnect, http.MethodGet} {
+				t.Run(method, func(t *testing.T) {
+					// A failing dialer makes "passed the checks" a dial and a 502, the same for both methods.
+					dialer := newFakeDialer()
+					dialer.err = errors.New("connection refused")
+					addr, logs := startProxy(t, Options{
+						Resolver: resolveTo(tt.addrs...), Dialer: dialer, AllowCIDRs: allow, DenyCIDRs: deny,
+					})
+
+					var resp *http.Response
+					if method == http.MethodConnect {
+						resp, _, _ = connect(t, addr, "example.com:443")
+					} else {
+						resp, _ = get(t, addr, "http://example.com:443/")
+					}
+					if tt.denied == "" {
+						wantStatus(t, resp, http.StatusBadGateway)
+						wantDialed(t, dialer, "tcp "+tt.addrs[0]+":443")
+						return
+					}
+					wantStatus(t, resp, http.StatusForbidden)
+					wantDialed(t, dialer)
+					rec := onlyDecision(t, logs)
+					wantFields(t, rec, map[string]string{"host": "example.com", "decision": "deny"})
+					reason, _ := rec["reason"].(string)
+					if !strings.Contains(reason, tt.denied) || !strings.Contains(reason, "deny range") {
+						t.Errorf("deny reason %q does not say that %s is in a deny range", reason, tt.denied)
+					}
+				})
+			}
+		})
+	}
+}
+
 func TestResolverErrorIsBadGateway(t *testing.T) {
 	dialer := newFakeDialer()
 	addr, logs := startProxy(t, Options{Resolver: &fakeResolver{err: errors.New("dns exploded")}, Dialer: dialer})
