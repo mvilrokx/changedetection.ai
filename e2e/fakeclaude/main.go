@@ -91,7 +91,10 @@ func reply(model string, n int64, content []map[string]any, stop string) map[str
 		"id": fmt.Sprintf("msg_fake_%d", n), "type": "message", "role": "assistant", "model": model,
 		"content": content, "stop_reason": stop, "stop_sequence": nil,
 		"usage": map[string]any{
-			"input_tokens": input, "output_tokens": output, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0,
+			"input_tokens":                input,
+			"output_tokens":               output,
+			"cache_creation_input_tokens": 0,
+			"cache_read_input_tokens":     0,
 			"iterations": []map[string]any{{
 				"type": "message", "model": model, "input_tokens": input, "output_tokens": output,
 				"cache_creation_input_tokens": 0, "cache_read_input_tokens": 0,
@@ -137,7 +140,9 @@ func exploreReply(req request) ([]map[string]any, string, error) {
 			"recipe":           map[string]any{"url": start, "extract_js": recipeJS},
 			"interval_minutes": 60, "interval_reason": "The end-to-end test checks it with Check now.",
 		}
-		return []map[string]any{{"type": "tool_use", "id": id, "name": "report_result", "input": report}}, "tool_use", nil
+		return []map[string]any{
+			{"type": "tool_use", "id": id, "name": "report_result", "input": report},
+		}, "tool_use", nil
 	}
 	return endTurn("The report is done."), "end_turn", nil
 }
@@ -289,7 +294,8 @@ func apiError(w http.ResponseWriter, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusBadRequest)
 	json.NewEncoder(w).Encode(map[string]any{
-		"type": "error", "error": map[string]any{"type": "invalid_request_error", "message": "fakeclaude: " + err.Error()},
+		"type":  "error",
+		"error": map[string]any{"type": "invalid_request_error", "message": "fakeclaude: " + err.Error()},
 	})
 }
 

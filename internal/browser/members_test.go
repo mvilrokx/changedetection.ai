@@ -54,7 +54,16 @@ func TestScrollDelta(t *testing.T) {
 	for _, tt := range tests {
 		dx, dy, err := scrollDelta(tt.direction, tt.amount)
 		if err != nil || dx != tt.dx || dy != tt.dy {
-			t.Errorf("scrollDelta(%s, %d) = %g, %g, %v; want %g, %g", tt.direction, tt.amount, dx, dy, err, tt.dx, tt.dy)
+			t.Errorf(
+				"scrollDelta(%s, %d) = %g, %g, %v; want %g, %g",
+				tt.direction,
+				tt.amount,
+				dx,
+				dy,
+				err,
+				tt.dx,
+				tt.dy,
+			)
 		}
 	}
 	for _, bad := range []struct {

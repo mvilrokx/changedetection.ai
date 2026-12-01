@@ -375,7 +375,14 @@ func TestRunRecoversBeforeItDispatches(t *testing.T) {
 	}
 
 	got := h.svc.eventLog()
-	if want := []string{"recover", fmt.Sprintf("start routine %d", id), fmt.Sprintf("return routine %d", id)}; !slices.Equal(got, want) {
+	if want := []string{
+		"recover",
+		fmt.Sprintf("start routine %d", id),
+		fmt.Sprintf("return routine %d", id),
+	}; !slices.Equal(
+		got,
+		want,
+	) {
 		t.Errorf("events %q, want %q", got, want)
 	}
 	if h.clock.every != tickEvery {

@@ -9,11 +9,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/starfederation/datastar-go/datastar"
-
 	"changedetection/internal/notify"
 	"changedetection/internal/store/db"
 	"changedetection/internal/web/components"
+
+	"github.com/starfederation/datastar-go/datastar"
 )
 
 func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {

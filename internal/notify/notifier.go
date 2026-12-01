@@ -42,7 +42,14 @@ type Notifier struct {
 	deliverMu sync.Mutex
 }
 
-func New(st *store.Store, bus *events.Bus, sender Sender, gate *spend.Gate, ledger *spend.Ledger, clock Clock) *Notifier {
+func New(
+	st *store.Store,
+	bus *events.Bus,
+	sender Sender,
+	gate *spend.Gate,
+	ledger *spend.Ledger,
+	clock Clock,
+) *Notifier {
 	return &Notifier{store: st, bus: bus, sender: sender, gate: gate, ledger: ledger, clock: clock}
 }
 

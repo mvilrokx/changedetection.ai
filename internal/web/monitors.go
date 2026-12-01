@@ -322,7 +322,10 @@ func (s *Server) timeline(ctx context.Context, monitorID int64, now time.Time) (
 	if len(checks) == timelineSize {
 		since = checks[len(checks)-1].StartedAt
 	}
-	unchanged, err := s.store.ListUnchangedCheckTimes(ctx, db.ListUnchangedCheckTimesParams{MonitorID: monitorID, Since: since})
+	unchanged, err := s.store.ListUnchangedCheckTimes(
+		ctx,
+		db.ListUnchangedCheckTimesParams{MonitorID: monitorID, Since: since},
+	)
 	if err != nil {
 		return nil, fmt.Errorf("monitor %d: the timeline's unchanged checks: %w", monitorID, err)
 	}
@@ -381,7 +384,12 @@ func timelineEntry(run []timelineItem, now time.Time) (components.TimelineEntry,
 		}
 		return e, nil
 	case "transient":
-		e := components.TimelineEntry{When: when, Tone: "error", Title: "Check failed", Error: run[0].check.Error.String}
+		e := components.TimelineEntry{
+			When:  when,
+			Tone:  "error",
+			Title: "Check failed",
+			Error: run[0].check.Error.String,
+		}
 		if len(run) > 1 {
 			e.Title = fmt.Sprintf("%d checks failed", len(run))
 			e.Note = "The latest error is below. Errors like this don't count toward a repair."

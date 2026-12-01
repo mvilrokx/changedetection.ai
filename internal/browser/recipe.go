@@ -106,10 +106,15 @@ func (s *Session) extract(ctx, work context.Context, js string) RecipeOutcome {
 		}
 		if time.Now().After(deadline) {
 			if err != nil {
-				return RecipeOutcome{Kind: RecipeFailure,
-					Err: fmt.Sprintf("extract_js kept failing for %s: %v", recipeExtractWindow, err)}
+				return RecipeOutcome{
+					Kind: RecipeFailure,
+					Err:  fmt.Sprintf("extract_js kept failing for %s: %v", recipeExtractWindow, err),
+				}
 			}
-			return RecipeOutcome{Kind: RecipeFailure, Err: fmt.Sprintf("extract_js returned nothing for %s", recipeExtractWindow)}
+			return RecipeOutcome{
+				Kind: RecipeFailure,
+				Err:  fmt.Sprintf("extract_js returned nothing for %s", recipeExtractWindow),
+			}
 		}
 		if err := sleep(work, recipeRetryEvery); err != nil {
 			return interrupted(ctx, work, err)

@@ -35,8 +35,13 @@ func TestConfigFromEnvDefaults(t *testing.T) {
 
 func TestConfigFromEnvReadsEverySetting(t *testing.T) {
 	env := map[string]string{
-		"PORT": "8080", "PUBLIC_PORT": "18080", "DATA_DIR": "/tmp/x", "BROWSER_CDP": "10.0.0.2:9223",
-		"SANDBOX_CIDR": "10.9.0.0/16", "ANTHROPIC_API_KEY": "sk-test", "MONITOR_ALLOW_CIDRS": "172.30.0.0/24, 10.1.0.0/16",
+		"PORT":                "8080",
+		"PUBLIC_PORT":         "18080",
+		"DATA_DIR":            "/tmp/x",
+		"BROWSER_CDP":         "10.0.0.2:9223",
+		"SANDBOX_CIDR":        "10.9.0.0/16",
+		"ANTHROPIC_API_KEY":   "sk-test",
+		"MONITOR_ALLOW_CIDRS": "172.30.0.0/24, 10.1.0.0/16",
 	}
 	cfg, err := ConfigFromEnv(func(k string) string { return env[k] })
 	if err != nil {
@@ -162,7 +167,11 @@ func TestRunStartsWithoutAKeyOrABrowserAndShowsBothBanners(t *testing.T) {
 
 func TestRunFailsOnADatabaseItCantMigrate(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "monitor.db"), []byte(strings.Repeat("not a database ", 100)), 0o600); err != nil {
+	if err := os.WriteFile(
+		filepath.Join(dir, "monitor.db"),
+		[]byte(strings.Repeat("not a database ", 100)),
+		0o600,
+	); err != nil {
 		t.Fatal(err)
 	}
 	port := freeAddr(t).Port

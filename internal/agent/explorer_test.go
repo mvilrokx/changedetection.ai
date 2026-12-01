@@ -20,13 +20,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anthropics/anthropic-sdk-go/v2"
-	"github.com/anthropics/anthropic-sdk-go/v2/option"
-
 	"changedetection/internal/browser"
 	"changedetection/internal/events"
 	"changedetection/internal/policy"
 	"changedetection/internal/spend"
+
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 )
 
 // fakeClaude serves scripted Messages API responses in order and records every request.
@@ -149,10 +149,16 @@ const testRecipeJS = `JSON.parse(document.body.innerText).available ? "in stock"
 // answered is a complete report_result input with outcome answered. Each call returns a new map to change.
 func answered() map[string]any {
 	return map[string]any{
-		"outcome": "answered", "answer": "No. The switch is sold out.", "condition": "The switch can be bought",
-		"condition_met":    false,
-		"recipe":           map[string]any{"url": "https://shop.example/products/switch.js", "extract_js": testRecipeJS},
-		"interval_minutes": 60, "interval_reason": "Stock changes a few times a day at most.",
+		"outcome":       "answered",
+		"answer":        "No. The switch is sold out.",
+		"condition":     "The switch can be bought",
+		"condition_met": false,
+		"recipe": map[string]any{
+			"url":        "https://shop.example/products/switch.js",
+			"extract_js": testRecipeJS,
+		},
+		"interval_minutes": 60,
+		"interval_reason":  "Stock changes a few times a day at most.",
 	}
 }
 
@@ -539,10 +545,14 @@ func TestExploreFailsOnAnOutcomeOtherThanAnswered(t *testing.T) {
 		step    string
 	}{
 		{OutcomeBlocked, "a bot check didn't clear", "Reported a bot check that didn't clear"},
-		{OutcomeNeedsLogin, "the answer is only shown after signing in, and monitors can't sign in",
-			"Reported that the answer needs a login"},
-		{OutcomeNotFound, "the page doesn't contain what the question asks about",
-			"Reported that the page doesn't have the answer"},
+		{
+			OutcomeNeedsLogin, "the answer is only shown after signing in, and monitors can't sign in",
+			"Reported that the answer needs a login",
+		},
+		{
+			OutcomeNotFound, "the page doesn't contain what the question asks about",
+			"Reported that the page doesn't have the answer",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.outcome), func(t *testing.T) {
@@ -627,10 +637,16 @@ func TestExploreFailsOnARefusal(t *testing.T) {
 		details map[string]any
 		failure string
 	}{
-		{"with a category", map[string]any{"type": "refusal", "category": "cyber", "explanation": "Declined."},
-			"Claude declined to continue (cyber)"},
-		{"without one", map[string]any{"type": "refusal", "category": nil, "explanation": nil},
-			"Claude declined to continue"},
+		{
+			"with a category",
+			map[string]any{"type": "refusal", "category": "cyber", "explanation": "Declined."},
+			"Claude declined to continue (cyber)",
+		},
+		{
+			"without one",
+			map[string]any{"type": "refusal", "category": nil, "explanation": nil},
+			"Claude declined to continue",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -726,7 +742,14 @@ func TestExploreSkipsTheRestOfABatchAfterAFailure(t *testing.T) {
 	if want := []string{"navigate", "left_click"}; !slices.Equal(h.x.members, want) {
 		t.Errorf("members run = %v, want %v", h.x.members, want)
 	}
-	if got, want := h.steps.texts(), []string{"Opened https://shop.example/", "Clicked ref_9", "Testing the recipe"}; !slices.Equal(got, want) {
+	if got, want := h.steps.texts(), []string{
+		"Opened https://shop.example/",
+		"Clicked ref_9",
+		"Testing the recipe",
+	}; !slices.Equal(
+		got,
+		want,
+	) {
 		t.Errorf("steps = %q, want %q", got, want)
 	}
 }
@@ -815,8 +838,11 @@ func TestNextInputTokens(t *testing.T) {
 	added := []anthropic.BetaMessageParam{
 		anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(text)),
 		toolResultsMessage([]anthropic.BetaToolResultBlockParam{
-			memberSuccess("toolu_1", []anthropic.BetaToolResultBlockParamContentUnion{textContent(text), pngContent(png)},
-				browserState("Shop", "https://shop.example/")),
+			memberSuccess(
+				"toolu_1",
+				[]anthropic.BetaToolResultBlockParamContentUnion{textContent(text), pngContent(png)},
+				browserState("Shop", "https://shop.example/"),
+			),
 		}),
 	}
 

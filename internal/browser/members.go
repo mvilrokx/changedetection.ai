@@ -12,6 +12,8 @@ import (
 	"time"
 	"unicode"
 
+	"changedetection/internal/policy"
+
 	"github.com/chromedp/cdproto/accessibility"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/dom"
@@ -20,8 +22,6 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
-
-	"changedetection/internal/policy"
 )
 
 // The members of the browser toolset that the agent enables. Their errors are shown to the model.
@@ -228,7 +228,10 @@ type axEntry struct {
 
 // list walks the subtree at root in document order and returns the nodes that include accepts. A node left out
 // doesn't count towards its children's depth, so they aren't indented under nothing.
-func (t axTree) list(root *accessibility.Node, include func(n *accessibility.Node, role, name, parentName string) bool) []axEntry {
+func (t axTree) list(
+	root *accessibility.Node,
+	include func(n *accessibility.Node, role, name, parentName string) bool,
+) []axEntry {
 	var entries []axEntry
 	var walk func(n *accessibility.Node, depth int, parentName string)
 	walk = func(n *accessibility.Node, depth int, parentName string) {

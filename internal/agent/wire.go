@@ -60,7 +60,8 @@ func pngContent(png []byte) anthropic.BetaToolResultBlockParamContentUnion {
 
 // memberSuccess is the result of a member call that worked.
 func memberSuccess(toolUseID string, content []anthropic.BetaToolResultBlockParamContentUnion,
-	state anthropic.BetaBrowserStateBlockParam) anthropic.BetaToolResultBlockParam {
+	state anthropic.BetaBrowserStateBlockParam,
+) anthropic.BetaToolResultBlockParam {
 	return anthropic.BetaToolResultBlockParam{
 		ToolUseID:   toolUseID,
 		ToolsetName: anthropic.String(toolsetName),

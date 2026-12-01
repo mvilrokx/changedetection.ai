@@ -108,7 +108,13 @@ func (h *harness) wantRecipeReplaced(m db.Monitor, checkID int64) {
 	}
 	old, cur := rs[0], rs[1]
 	if old.ID != m.CurrentRecipeID.Int64 || old.RetiredAt.String != ts(t0) {
-		h.t.Errorf("old recipe id=%d retired_at=%v, want id %d retired at %s", old.ID, old.RetiredAt, m.CurrentRecipeID.Int64, ts(t0))
+		h.t.Errorf(
+			"old recipe id=%d retired_at=%v, want id %d retired at %s",
+			old.ID,
+			old.RetiredAt,
+			m.CurrentRecipeID.Int64,
+			ts(t0),
+		)
 	}
 	if cur.Url != newRecipe.URL || cur.ExtractJs != newRecipe.ExtractJS || cur.CreatedByCheckID.Int64 != checkID ||
 		cur.CreatedAt != ts(t0) || cur.RetiredAt.Valid {
@@ -149,10 +155,18 @@ func TestRepairSuccessReplacesTheRecipeAndNotifies(t *testing.T) {
 	if statusDuring != "repairing" {
 		t.Errorf("status during the repair = %q, want repairing", statusDuring)
 	}
-	if c.Outcome.String != "succeeded" || c.Error.Valid || c.Answer.String != "It is in stock." || !c.ConditionMet.Bool ||
+	if c.Outcome.String != "succeeded" || c.Error.Valid || c.Answer.String != "It is in stock." ||
+		!c.ConditionMet.Bool ||
 		c.ScreenshotPath.String != screenshotPath {
-		t.Errorf("check outcome=%v error=%v answer=%v condition_met=%v screenshot_path=%v, want succeeded with the answer and %s",
-			c.Outcome, c.Error, c.Answer, c.ConditionMet, c.ScreenshotPath, screenshotPath)
+		t.Errorf(
+			"check outcome=%v error=%v answer=%v condition_met=%v screenshot_path=%v, want succeeded with the answer and %s",
+			c.Outcome,
+			c.Error,
+			c.Answer,
+			c.ConditionMet,
+			c.ScreenshotPath,
+			screenshotPath,
+		)
 	}
 	h.wantRecipeReplaced(m, c.ID)
 	got := h.monitor(m.ID)
@@ -161,9 +175,16 @@ func TestRepairSuccessReplacesTheRecipeAndNotifies(t *testing.T) {
 		t.Errorf("status=%q last_extract=%q last_answer=%q last_condition_met=%v, want active and the repair's answer",
 			got.Status, got.LastExtract.String, got.LastAnswer.String, got.LastConditionMet)
 	}
-	if got.ConsecutiveFailures != 0 || got.ConsecutiveRepairFailures != 0 || got.LastSuccessAt.String != ts(t0) || got.Stale {
-		t.Errorf("consecutive_failures=%d consecutive_repair_failures=%d last_success_at=%v stale=%v, want 0, 0, %s, false",
-			got.ConsecutiveFailures, got.ConsecutiveRepairFailures, got.LastSuccessAt, got.Stale, ts(t0))
+	if got.ConsecutiveFailures != 0 || got.ConsecutiveRepairFailures != 0 || got.LastSuccessAt.String != ts(t0) ||
+		got.Stale {
+		t.Errorf(
+			"consecutive_failures=%d consecutive_repair_failures=%d last_success_at=%v stale=%v, want 0, 0, %s, false",
+			got.ConsecutiveFailures,
+			got.ConsecutiveRepairFailures,
+			got.LastSuccessAt,
+			got.Stale,
+			ts(t0),
+		)
 	}
 	ns := h.notifications(m.ID)
 	if len(ns) != 1 || ns[0].Kind != "condition" || ns[0].Status != "pending" || ns[0].CheckID.Int64 != c.ID {
@@ -175,7 +196,9 @@ func TestTwoFailedRepairsInARowTurnTheMonitorBroken(t *testing.T) {
 	for name, muted := range map[string]bool{"notified": false, "muted": true} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t)
-			m := h.createMonitor(monitorSetup{muted: muted, lastExtract: "Sold out", lastAnswer: "It is sold out.", failures: 2})
+			m := h.createMonitor(
+				monitorSetup{muted: muted, lastExtract: "Sold out", lastAnswer: "It is sold out.", failures: 2},
+			)
 			h.explorer.runs = []exploration{
 				failedExploration("a bot check didn't clear"), failedExploration("reached the 25-turn limit"),
 			}
@@ -184,13 +207,21 @@ func TestTwoFailedRepairsInARowTurnTheMonitorBroken(t *testing.T) {
 
 			c := h.lastFinished(m.ID, "repair")
 			if c.Outcome.String != "failed" || c.Error.String != "a bot check didn't clear" || c.ScreenshotPath.Valid {
-				t.Errorf("first check outcome=%v error=%v screenshot_path=%v, want failed with the exploration's reason",
-					c.Outcome, c.Error, c.ScreenshotPath)
+				t.Errorf(
+					"first check outcome=%v error=%v screenshot_path=%v, want failed with the exploration's reason",
+					c.Outcome,
+					c.Error,
+					c.ScreenshotPath,
+				)
 			}
 			got := h.monitor(m.ID)
 			if got.Status != "active" || got.ConsecutiveRepairFailures != 1 || got.ConsecutiveFailures != 2 {
-				t.Errorf("after one failed repair: status=%q consecutive_repair_failures=%d consecutive_failures=%d, want active, 1, 2",
-					got.Status, got.ConsecutiveRepairFailures, got.ConsecutiveFailures)
+				t.Errorf(
+					"after one failed repair: status=%q consecutive_repair_failures=%d consecutive_failures=%d, want active, 1, 2",
+					got.Status,
+					got.ConsecutiveRepairFailures,
+					got.ConsecutiveFailures,
+				)
 			}
 			if ns := h.notifications(m.ID); len(ns) != 0 {
 				t.Errorf("notifications after one failed repair = %+v, want none", ns)
@@ -200,7 +231,11 @@ func TestTwoFailedRepairsInARowTurnTheMonitorBroken(t *testing.T) {
 
 			c = h.lastFinished(m.ID, "repair")
 			if c.Outcome.String != "failed" || c.Error.String != "reached the 25-turn limit" {
-				t.Errorf("second check outcome=%v error=%v, want failed with the exploration's reason", c.Outcome, c.Error)
+				t.Errorf(
+					"second check outcome=%v error=%v, want failed with the exploration's reason",
+					c.Outcome,
+					c.Error,
+				)
 			}
 			got = h.monitor(m.ID)
 			if got.Status != "broken" || got.ConsecutiveRepairFailures != 2 {
@@ -262,7 +297,11 @@ func TestRepairsOutsideTheWindowDontCount(t *testing.T) {
 	h.runExploration(repairJob(m.ID))
 
 	if got := h.monitor(m.ID).Status; len(h.explorer.reqs) != 1 || got != "active" {
-		t.Errorf("Explore called %d times and status = %q, want the repair run and the monitor active", len(h.explorer.reqs), got)
+		t.Errorf(
+			"Explore called %d times and status = %q, want the repair run and the monitor active",
+			len(h.explorer.reqs),
+			got,
+		)
 	}
 }
 
@@ -290,7 +329,11 @@ func TestReexploreSuccessReplacesTheRecipeAndRevivesABrokenMonitor(t *testing.T)
 		t.Run(tt.status, func(t *testing.T) {
 			h := newHarness(t)
 			m := h.createMonitor(monitorSetup{
-				status: tt.status, lastExtract: "Sold out", lastAnswer: "It is sold out.", failures: 3, repairFailures: 2,
+				status:         tt.status,
+				lastExtract:    "Sold out",
+				lastAnswer:     "It is sold out.",
+				failures:       3,
+				repairFailures: 2,
 			})
 			h.explorer.runs = []exploration{answered("It is in stock.", true, "In stock")}
 			var statusDuring string
@@ -305,16 +348,24 @@ func TestReexploreSuccessReplacesTheRecipeAndRevivesABrokenMonitor(t *testing.T)
 			}
 			if c.Outcome.String != "succeeded" || c.Error.Valid || c.Answer.String != "It is in stock." ||
 				c.ScreenshotPath.String != screenshotPath {
-				t.Errorf("check outcome=%v error=%v answer=%v screenshot_path=%v, want succeeded with the answer and %s",
-					c.Outcome, c.Error, c.Answer, c.ScreenshotPath, screenshotPath)
+				t.Errorf(
+					"check outcome=%v error=%v answer=%v screenshot_path=%v, want succeeded with the answer and %s",
+					c.Outcome,
+					c.Error,
+					c.Answer,
+					c.ScreenshotPath,
+					screenshotPath,
+				)
 			}
 			h.wantRecipeReplaced(m, c.ID)
 			got := h.monitor(m.ID)
-			if got.Status != tt.want || got.LastExtract.String != "In stock" || got.LastAnswer.String != "It is in stock." {
+			if got.Status != tt.want || got.LastExtract.String != "In stock" ||
+				got.LastAnswer.String != "It is in stock." {
 				t.Errorf("status=%q last_extract=%q last_answer=%q, want %s and the re-explore's answer",
 					got.Status, got.LastExtract.String, got.LastAnswer.String, tt.want)
 			}
-			if got.ConsecutiveFailures != 0 || got.ConsecutiveRepairFailures != 0 || got.LastSuccessAt.String != ts(t0) {
+			if got.ConsecutiveFailures != 0 || got.ConsecutiveRepairFailures != 0 ||
+				got.LastSuccessAt.String != ts(t0) {
 				t.Errorf("consecutive_failures=%d consecutive_repair_failures=%d last_success_at=%v, want 0, 0, %s",
 					got.ConsecutiveFailures, got.ConsecutiveRepairFailures, got.LastSuccessAt, ts(t0))
 			}
@@ -370,7 +421,9 @@ func TestExplorationErrorIsReturnedAndTheCheckFinished(t *testing.T) {
 // An error that isn't the page's doing, such as the API being down, doesn't count toward broken.
 func TestRepairErrorReturnsTheMonitorToActiveUncounted(t *testing.T) {
 	h := newHarness(t)
-	m := h.createMonitor(monitorSetup{lastExtract: "Sold out", lastAnswer: "It is sold out.", failures: 2, repairFailures: 1})
+	m := h.createMonitor(
+		monitorSetup{lastExtract: "Sold out", lastAnswer: "It is sold out.", failures: 2, repairFailures: 1},
+	)
 	boom := errors.New("agent: turn 3: 529 overloaded")
 	h.explorer.runs = []exploration{{err: boom}}
 
@@ -407,8 +460,13 @@ func TestEscalationConfirmingTheDisagreementReplacesTheRecipe(t *testing.T) {
 	got := h.monitor(m.ID)
 	if got.Status != "active" || got.LastExtract.String != "In stock" || got.LastAnswer.String != "It is in stock." ||
 		!got.LastConditionMet.Bool {
-		t.Errorf("status=%q last_extract=%q last_answer=%q last_condition_met=%v, want active and the escalation's answer",
-			got.Status, got.LastExtract.String, got.LastAnswer.String, got.LastConditionMet)
+		t.Errorf(
+			"status=%q last_extract=%q last_answer=%q last_condition_met=%v, want active and the escalation's answer",
+			got.Status,
+			got.LastExtract.String,
+			got.LastAnswer.String,
+			got.LastConditionMet,
+		)
 	}
 	if ns := h.notifications(m.ID); len(ns) != 1 || ns[0].Kind != "condition" || ns[0].CheckID.Int64 != c.ID {
 		t.Errorf("notifications = %+v, want one condition notification for check %d", ns, c.ID)

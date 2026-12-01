@@ -129,7 +129,11 @@ func (s *Service) RunExploration(ctx context.Context, job ExplorationJob) error 
 // firstExploration answers a new monitor's question. An answer is a proposal: it waits, with its recipe, condition and
 // interval, for the person to confirm it, so it isn't applied as an observation and notifies nobody. RunExploration
 // marks a failed one.
-func (s *Service) firstExploration(ctx context.Context, m db.Monitor, checkID int64) (outcome, reason string, err error) {
+func (s *Service) firstExploration(
+	ctx context.Context,
+	m db.Monitor,
+	checkID int64,
+) (outcome, reason string, err error) {
 	res, answered, err := s.explore(ctx, freshRequest(agent.KindExploration, m, checkID))
 	if err != nil {
 		return "", "", err
@@ -178,7 +182,12 @@ func (s *Service) refuseRepair(ctx context.Context, m db.Monitor) (bool, error) 
 	return true, s.markBroken(ctx, m, 0, message)
 }
 
-func (s *Service) repair(ctx context.Context, m db.Monitor, checkID int64, failureReason string) (outcome, reason string, err error) {
+func (s *Service) repair(
+	ctx context.Context,
+	m db.Monitor,
+	checkID int64,
+	failureReason string,
+) (outcome, reason string, err error) {
 	recipe, err := s.store.Q().GetCurrentRecipe(ctx, m.ID)
 	if err != nil {
 		return "", "", fmt.Errorf("get the current recipe: %w", err)
@@ -298,7 +307,10 @@ func freshRequest(kind agent.Kind, m db.Monitor, checkID int64) agent.ExploreReq
 
 // explore runs req and records an answered exploration's screenshot on its check. An exploration that ended without
 // an answer isn't an error: answered is false and res.Failure says why.
-func (s *Service) explore(ctx context.Context, req agent.ExploreRequest) (res agent.ExploreResult, answered bool, err error) {
+func (s *Service) explore(
+	ctx context.Context,
+	req agent.ExploreRequest,
+) (res agent.ExploreResult, answered bool, err error) {
 	res, err = s.explorer.Explore(ctx, req)
 	if errors.Is(err, agent.ErrExplorationFailed) {
 		return res, false, nil
@@ -326,11 +338,17 @@ func (s *Service) adoptRecipe(ctx context.Context, m db.Monitor, checkID int64, 
 		return fmt.Errorf("store the new recipe: %w", err)
 	}
 	if m.CurrentRecipeID.Valid {
-		if err := q.RetireRecipe(ctx, db.RetireRecipeParams{RetiredAt: nullString(now), ID: m.CurrentRecipeID.Int64}); err != nil {
+		if err := q.RetireRecipe(
+			ctx,
+			db.RetireRecipeParams{RetiredAt: nullString(now), ID: m.CurrentRecipeID.Int64},
+		); err != nil {
 			return fmt.Errorf("retire recipe %d: %w", m.CurrentRecipeID.Int64, err)
 		}
 	}
-	if err := q.SetMonitorRecipe(ctx, db.SetMonitorRecipeParams{CurrentRecipeID: optionalID(r.ID), ID: m.ID}); err != nil {
+	if err := q.SetMonitorRecipe(
+		ctx,
+		db.SetMonitorRecipeParams{CurrentRecipeID: optionalID(r.ID), ID: m.ID},
+	); err != nil {
 		return fmt.Errorf("make recipe %d current: %w", r.ID, err)
 	}
 	return nil
@@ -339,7 +357,13 @@ func (s *Service) adoptRecipe(ctx context.Context, m db.Monitor, checkID int64, 
 // applyExploration applies an answered exploration's observation, then makes the new recipe's extract the one routine
 // checks compare with. In that order, so that if applying fails, the next routine check sees a changed extract and
 // judges it.
-func (s *Service) applyExploration(ctx context.Context, m db.Monitor, checkID int64, res agent.ExploreResult, src Source) error {
+func (s *Service) applyExploration(
+	ctx context.Context,
+	m db.Monitor,
+	checkID int64,
+	res agent.ExploreResult,
+	src Source,
+) error {
 	if err := s.ApplyObservation(ctx, m, Observation{
 		Answer: res.Answer, ConditionMet: res.ConditionMet, CheckID: checkID,
 	}, src); err != nil {

@@ -7,11 +7,11 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/a-h/templ"
-	"github.com/starfederation/datastar-go/datastar"
-
 	"changedetection/internal/events"
 	"changedetection/internal/web/components"
+
+	"github.com/a-h/templ"
+	"github.com/starfederation/datastar-go/datastar"
 )
 
 // monitorStream keeps one open monitor page current. It sends the whole body first, then for each event about this
@@ -47,9 +47,15 @@ func (s *Server) monitorStream(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if e.MonitorID == id {
-				status, err = s.sendMonitorUpdate(ctx, sse, id, status, func(v components.MonitorView) []templ.Component {
-					return changedParts(v, e.Kind)
-				})
+				status, err = s.sendMonitorUpdate(
+					ctx,
+					sse,
+					id,
+					status,
+					func(v components.MonitorView) []templ.Component {
+						return changedParts(v, e.Kind)
+					},
+				)
 			}
 		case <-ticks:
 			status, err = s.sendMonitorUpdate(ctx, sse, id, status, s.timeParts)
@@ -76,7 +82,8 @@ func (s *Server) sendMonitor(ctx context.Context, sse *datastar.ServerSentEventG
 // sendMonitorUpdate re-reads the monitor and sends the pieces that pick chooses, or the whole body when the status is
 // no longer the one the stream last rendered. It returns the status it rendered.
 func (s *Server) sendMonitorUpdate(ctx context.Context, sse *datastar.ServerSentEventGenerator, id int64, status string,
-	pick func(components.MonitorView) []templ.Component) (string, error) {
+	pick func(components.MonitorView) []templ.Component,
+) (string, error) {
 	v, err := s.loadMonitorView(ctx, id)
 	if err != nil {
 		return status, err
@@ -100,16 +107,20 @@ func changedParts(v components.MonitorView, kind events.Kind) []templ.Component 
 	case v.Exploring != nil && kind == events.KindSpendChanged:
 		return []templ.Component{components.ExplorationCost(v.Exploring.Cost)}
 	case v.Exploring != nil:
-		return []templ.Component{components.Header(v.Header), components.FeedList(v.Exploring.Feed),
-			components.ExplorationCost(v.Exploring.Cost)}
+		return []templ.Component{
+			components.Header(v.Header), components.FeedList(v.Exploring.Feed),
+			components.ExplorationCost(v.Exploring.Cost),
+		}
 	case v.Monitoring != nil && kind == events.KindExplorationStep:
 		// A re-explore's steps show only in the timeline's entry once it ends.
 		return nil
 	case v.Monitoring != nil && kind == events.KindSpendChanged:
 		return []templ.Component{components.MonitorCost(v.Monitoring.Cost)}
 	case v.Monitoring != nil:
-		return []templ.Component{components.Header(v.Header), components.Timeline(v.Monitoring.Timeline),
-			components.LastCheckDetails(v.Monitoring.LastCheck), components.MonitorCost(v.Monitoring.Cost)}
+		return []templ.Component{
+			components.Header(v.Header), components.Timeline(v.Monitoring.Timeline),
+			components.LastCheckDetails(v.Monitoring.LastCheck), components.MonitorCost(v.Monitoring.Cost),
+		}
 	}
 	return []templ.Component{components.Header(v.Header)}
 }
@@ -118,7 +129,11 @@ func changedParts(v components.MonitorView, kind events.Kind) []templ.Component 
 func (s *Server) timeParts(v components.MonitorView) []templ.Component {
 	parts := []templ.Component{components.Banners(s.banners())}
 	if v.Monitoring != nil {
-		parts = append(parts, components.Timeline(v.Monitoring.Timeline), components.LastCheckDetails(v.Monitoring.LastCheck))
+		parts = append(
+			parts,
+			components.Timeline(v.Monitoring.Timeline),
+			components.LastCheckDetails(v.Monitoring.LastCheck),
+		)
 	}
 	return parts
 }

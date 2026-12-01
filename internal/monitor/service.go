@@ -82,7 +82,8 @@ type Service struct {
 }
 
 func New(st *store.Store, bus *events.Bus, runner Runner, j Judge, explorer Explorer, queue Queue, resolver Resolver,
-	clock Clock, jitter Jitter) *Service {
+	clock Clock, jitter Jitter,
+) *Service {
 	return &Service{
 		store: st, bus: bus, runner: runner, judge: j, explorer: explorer, queue: queue, resolver: resolver,
 		clock: clock, jitter: jitter,
@@ -109,7 +110,8 @@ const (
 )
 
 func (s *Service) setStatus(ctx context.Context, monitorID int64, status string) error {
-	if err := s.store.Q().UpdateMonitorStatus(ctx, db.UpdateMonitorStatusParams{Status: status, ID: monitorID}); err != nil {
+	if err := s.store.Q().
+		UpdateMonitorStatus(ctx, db.UpdateMonitorStatusParams{Status: status, ID: monitorID}); err != nil {
 		return fmt.Errorf("monitor %d: set the status to %s: %w", monitorID, status, err)
 	}
 	s.publish(events.KindStatusChanged, monitorID)
@@ -119,7 +121,8 @@ func (s *Service) setStatus(ctx context.Context, monitorID int64, status string)
 // settleStatus is setStatus for the end of a repair or re-explore. A monitor paused meanwhile stays paused, and
 // status becomes the one Resume restores.
 func (s *Service) settleStatus(ctx context.Context, monitorID int64, status string) error {
-	if err := s.store.Q().SettleMonitorStatus(ctx, db.SettleMonitorStatusParams{Status: status, ID: monitorID}); err != nil {
+	if err := s.store.Q().
+		SettleMonitorStatus(ctx, db.SettleMonitorStatusParams{Status: status, ID: monitorID}); err != nil {
 		return fmt.Errorf("monitor %d: settle the status at %s: %w", monitorID, status, err)
 	}
 	s.publish(events.KindStatusChanged, monitorID)
@@ -128,7 +131,8 @@ func (s *Service) settleStatus(ctx context.Context, monitorID int64, status stri
 
 // startCheck adds a running check of kind and announces it.
 func (s *Service) startCheck(ctx context.Context, monitorID int64, kind string) (int64, error) {
-	c, err := s.store.Q().InsertCheck(ctx, db.InsertCheckParams{MonitorID: monitorID, Kind: kind, StartedAt: ts(s.clock.Now())})
+	c, err := s.store.Q().
+		InsertCheck(ctx, db.InsertCheckParams{MonitorID: monitorID, Kind: kind, StartedAt: ts(s.clock.Now())})
 	if err != nil {
 		return 0, fmt.Errorf("monitor %d: start a %s check: %w", monitorID, kind, err)
 	}

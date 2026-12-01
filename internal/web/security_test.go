@@ -200,7 +200,12 @@ func TestStaticFilesAreServedFromTheEmbed(t *testing.T) {
 			t.Errorf("GET %s: Content-Type %q, want %s", path, ct, want.contentType)
 		}
 		if !strings.HasPrefix(rec.Body.String(), want.start) || rec.Body.Len() < 100 {
-			t.Errorf("GET %s: body starts %.40q (%d bytes), want the embedded file", path, rec.Body.String(), rec.Body.Len())
+			t.Errorf(
+				"GET %s: body starts %.40q (%d bytes), want the embedded file",
+				path,
+				rec.Body.String(),
+				rec.Body.Len(),
+			)
 		}
 	}
 	if rec := e.do(t, http.MethodGet, "/static/DATASTAR_VERSION", nil); rec.Code != http.StatusNotFound {

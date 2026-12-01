@@ -10,12 +10,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/anthropics/anthropic-sdk-go/v2"
-
 	"changedetection/internal/browser"
 	"changedetection/internal/events"
 	"changedetection/internal/policy"
 	"changedetection/internal/spend"
+
+	"github.com/anthropics/anthropic-sdk-go/v2"
 )
 
 // Limits per exploration. Hitting any of them fails it.
@@ -229,7 +229,13 @@ func interrupted(ctx, runCtx context.Context, res *ExploreResult, err error) err
 var timeLimitFailure = fmt.Sprintf("reached the %g-minute time limit", maxRunTime.Minutes())
 
 // loop runs the conversation until report_result is accepted, and returns the accepted report.
-func (e *Explorer) loop(ctx context.Context, x executor, req ExploreRequest, start time.Time, res *ExploreResult) (*accepted, error) {
+func (e *Explorer) loop(
+	ctx context.Context,
+	x executor,
+	req ExploreRequest,
+	start time.Time,
+	res *ExploreResult,
+) (*accepted, error) {
 	params := newParams(req)
 	inputTokens := firstInputTokens(req)
 	step := func(ctx context.Context, c toolCall) error { return e.step(ctx, req, c) }
@@ -263,7 +269,12 @@ func (e *Explorer) loop(ctx context.Context, x executor, req ExploreRequest, sta
 		if e.ledger != nil {
 			// The money is spent whether or not the exploration has been cancelled or run out of time, so the record
 			// must not be cut short with it.
-			if _, err := e.ledger.Record(context.WithoutCancel(ctx), optionalID(req.MonitorID), optionalID(req.CheckID), attempts); err != nil {
+			if _, err := e.ledger.Record(
+				context.WithoutCancel(ctx),
+				optionalID(req.MonitorID),
+				optionalID(req.CheckID),
+				attempts,
+			); err != nil {
 				return nil, fmt.Errorf("agent: turn %d: %w", res.Turns, err)
 			}
 		}
@@ -290,7 +301,10 @@ func (e *Explorer) loop(ctx context.Context, x executor, req ExploreRequest, sta
 				return nil, failed(res, "ended twice without calling report_result", nil)
 			}
 			nudged = true
-			params.Messages = append(params.Messages, anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(nudgeText)))
+			params.Messages = append(
+				params.Messages,
+				anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(nudgeText)),
+			)
 		case anthropic.BetaStopReasonRefusal:
 			reason := "Claude declined to continue"
 			if c := msg.StopDetails.Category; c != "" {

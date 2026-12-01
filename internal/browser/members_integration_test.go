@@ -134,7 +134,14 @@ func TestScrollRefusesAnAmountOver10(t *testing.T) {
 	s := newSession(t, connect(t))
 	navigate(t, s, "http://testpages/scroll.html")
 
-	if err := s.Scroll(t.Context(), 640, 360, "down", 11); err == nil || !strings.Contains(err.Error(), "between 1 and 10") {
+	if err := s.Scroll(
+		t.Context(),
+		640,
+		360,
+		"down",
+		11,
+	); err == nil ||
+		!strings.Contains(err.Error(), "between 1 and 10") {
 		t.Errorf("Scroll(down, 11) error = %v, want one saying the amount is between 1 and 10", err)
 	}
 	if got := eval(t, s, "window.scrollY"); got != 0.0 {
@@ -220,7 +227,12 @@ func TestReadPageDepthLimitsTheTree(t *testing.T) {
 	full := readPage(t, s, ReadPageOptions{Depth: DefaultReadPageDepth})
 	shallow := readPage(t, s, ReadPageOptions{Depth: 1})
 	if treeLines(shallow) >= treeLines(full) {
-		t.Errorf("depth 1 lists %d nodes and the default %d, want fewer:\n%s", treeLines(shallow), treeLines(full), shallow)
+		t.Errorf(
+			"depth 1 lists %d nodes and the default %d, want fewer:\n%s",
+			treeLines(shallow),
+			treeLines(full),
+			shallow,
+		)
 	}
 	if strings.Contains(shallow, "Alpha one") || !strings.Contains(shallow, "depth") {
 		t.Errorf("depth 1 = %q, want no links and a notice that deeper nodes were left out", shallow)

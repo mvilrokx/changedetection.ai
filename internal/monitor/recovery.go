@@ -29,7 +29,10 @@ func (s *Service) RecoverAfterRestart(ctx context.Context) error {
 		}
 		// An exploration that was still queued has no check, and the person needs one that says why it failed.
 		if open == 0 {
-			if _, err := q.InsertCheck(ctx, db.InsertCheckParams{MonitorID: m.ID, Kind: "exploration", StartedAt: now}); err != nil {
+			if _, err := q.InsertCheck(
+				ctx,
+				db.InsertCheckParams{MonitorID: m.ID, Kind: "exploration", StartedAt: now},
+			); err != nil {
 				return fmt.Errorf("monitor %d: recover: add the failed exploration's check: %w", m.ID, err)
 			}
 		}

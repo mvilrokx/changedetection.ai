@@ -16,11 +16,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/anthropics/anthropic-sdk-go/v2"
-
 	"changedetection/internal/agent"
 	"changedetection/internal/browser"
 	"changedetection/internal/policy"
+
+	"github.com/anthropics/anthropic-sdk-go/v2"
 )
 
 const (

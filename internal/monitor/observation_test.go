@@ -92,7 +92,13 @@ func TestApplyObservationBecomesTrueNotifies(t *testing.T) {
 	}
 	n := ns[0]
 	if n.Kind != "condition" || n.Status != "pending" || n.CheckID.Int64 != c.ID {
-		t.Errorf("notification kind=%q status=%q check_id=%v, want condition, pending, %d", n.Kind, n.Status, n.CheckID, c.ID)
+		t.Errorf(
+			"notification kind=%q status=%q check_id=%v, want condition, pending, %d",
+			n.Kind,
+			n.Status,
+			n.CheckID,
+			c.ID,
+		)
 	}
 	if n.Title != "✓ "+question {
 		t.Errorf("title = %q, want %q", n.Title, "✓ "+question)

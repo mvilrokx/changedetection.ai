@@ -10,17 +10,21 @@ import (
 	"strings"
 	"time"
 
-	"github.com/a-h/templ"
-
 	"changedetection/internal/store/db"
 	"changedetection/internal/web/components"
+
+	"github.com/a-h/templ"
 )
 
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	d, err := s.loadDashboard(r.Context())
 	if err != nil {
 		slog.Error("web: load the dashboard", "err", err)
-		http.Error(w, "The dashboard couldn't be loaded. The app's log has the details.", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"The dashboard couldn't be loaded. The app's log has the details.",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 	s.render(w, r, components.DashboardPage(s.page("Dashboard", components.NavDashboard), d))
@@ -113,7 +117,15 @@ var statusLabels = map[string]string{
 }
 
 // statusOrder is the order of the summary's counts.
-var statusOrder = []string{"active", "paused", "broken", "repairing", "exploring", "awaiting_confirmation", "exploration_failed"}
+var statusOrder = []string{
+	"active",
+	"paused",
+	"broken",
+	"repairing",
+	"exploring",
+	"awaiting_confirmation",
+	"exploration_failed",
+}
 
 var placeholders = map[string]string{
 	"exploring":             "Claude is exploring the page…",

@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"changedetection/internal/policy"
+
 	cdpbrowser "github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
-
-	"changedetection/internal/policy"
 )
 
 // The test stack's services, as seen from a container on the sandbox network.

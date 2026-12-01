@@ -12,9 +12,9 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/anthropics/anthropic-sdk-go/v2"
-
 	"changedetection/internal/spend"
+
+	"github.com/anthropics/anthropic-sdk-go/v2"
 )
 
 const (
@@ -97,8 +97,13 @@ var changeSchema = objectSchema(map[string]any{
 
 // JudgeChange judges a changed extract against the question, the condition and the previous answer.
 func (j *Judge) JudgeChange(ctx context.Context, in ChangeInput) (ChangeVerdict, error) {
-	user := fmt.Sprintf("Question: %s\nCondition: %s\n\nThe previous answer:\n%s\n\nThe new extract:\n%s",
-		in.Question, in.Condition, dataBlock("previous answer", in.PreviousAnswer), dataBlock("new extract", in.Extract))
+	user := fmt.Sprintf(
+		"Question: %s\nCondition: %s\n\nThe previous answer:\n%s\n\nThe new extract:\n%s",
+		in.Question,
+		in.Condition,
+		dataBlock("previous answer", in.PreviousAnswer),
+		dataBlock("new extract", in.Extract),
+	)
 	var out struct {
 		ConditionMet           bool   `json:"condition_met"`
 		Answer                 string `json:"answer"`
@@ -148,7 +153,16 @@ func (j *Judge) ConditionMet(ctx context.Context, in ConditionInput) (bool, stri
 		ConditionMet bool   `json:"condition_met"`
 		Answer       string `json:"answer"`
 	}
-	if err := j.ask(ctx, "condition", conditionSystem, user, conditionSchema, in.MonitorID, in.CheckID, &out); err != nil {
+	if err := j.ask(
+		ctx,
+		"condition",
+		conditionSystem,
+		user,
+		conditionSchema,
+		in.MonitorID,
+		in.CheckID,
+		&out,
+	); err != nil {
 		return false, "", err
 	}
 	return out.ConditionMet, out.Answer, nil
@@ -166,7 +180,11 @@ var differSchema = objectSchema(map[string]any{"answers_differ": boolType})
 
 // AnswersDiffer reports whether newAnswer means something different from oldAnswer for the question. Spend is
 // attributed to monitorID and checkID; a 0 is recorded as no ID.
-func (j *Judge) AnswersDiffer(ctx context.Context, oldAnswer, newAnswer, question string, monitorID, checkID int64) (bool, error) {
+func (j *Judge) AnswersDiffer(
+	ctx context.Context,
+	oldAnswer, newAnswer, question string,
+	monitorID, checkID int64,
+) (bool, error) {
 	user := fmt.Sprintf("Question: %s\n\nThe earlier answer:\n%s\n\nThe later answer:\n%s",
 		question, dataBlock("earlier answer", oldAnswer), dataBlock("later answer", newAnswer))
 	var out struct {
@@ -180,7 +198,13 @@ func (j *Judge) AnswersDiffer(ctx context.Context, oldAnswer, newAnswer, questio
 
 // ask sends one request whose reply must match schema, records its spend, and decodes the reply into out. call names
 // the request in errors.
-func (j *Judge) ask(ctx context.Context, call, system, user string, schema map[string]any, monitorID, checkID int64, out any) error {
+func (j *Judge) ask(
+	ctx context.Context,
+	call, system, user string,
+	schema map[string]any,
+	monitorID, checkID int64,
+	out any,
+) error {
 	estInput := int64(len(system)+len(user))/bytesPerToken + schemaTokens
 	if err := j.gate.Allow(ctx, spend.WorstCase(model, estInput, maxTokens)); err != nil {
 		return fmt.Errorf("judge: %s: %w", call, err)

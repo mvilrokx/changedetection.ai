@@ -16,10 +16,10 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"changedetection/internal/spend"
+
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
-
-	"changedetection/internal/spend"
 )
 
 // The judge's interfaces are what the spend package provides.
@@ -460,7 +460,14 @@ func TestAnswersDiffer(t *testing.T) {
 			h := newHarness(t, structured(t, map[string]any{"answers_differ": want}))
 			oldAnswer, newAnswer := "No. It is sold out.", "Yes. It is in stock."
 
-			got, err := h.j.AnswersDiffer(context.Background(), oldAnswer, newAnswer, "Can the switch be bought?", 7, 42)
+			got, err := h.j.AnswersDiffer(
+				context.Background(),
+				oldAnswer,
+				newAnswer,
+				"Can the switch be bought?",
+				7,
+				42,
+			)
 			if err != nil {
 				t.Fatalf("AnswersDiffer: %v", err)
 			}

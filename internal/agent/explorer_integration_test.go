@@ -15,15 +15,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anthropics/anthropic-sdk-go/v2"
-	"github.com/anthropics/anthropic-sdk-go/v2/option"
-
 	"changedetection/internal/browser"
 	"changedetection/internal/events"
 	"changedetection/internal/policy"
 	"changedetection/internal/spend"
 	"changedetection/internal/store"
 	"changedetection/internal/store/db"
+
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 )
 
 // The test stack's services, as seen from a container on the sandbox network.
@@ -105,9 +105,13 @@ func liveRequest(ls liveStore) ExploreRequest {
 
 func TestExploreAgainstAFakeClaude(t *testing.T) {
 	report := map[string]any{
-		"answer": "No. The Test Switch is sold out.", "condition": "The Test Switch can be bought", "condition_met": false,
+		"answer":           "No. The Test Switch is sold out.",
+		"condition":        "The Test Switch can be bought",
+		"condition_met":    false,
 		"recipe":           map[string]any{"url": productPage, "extract_js": recipeJS},
-		"interval_minutes": 60, "interval_reason": "Stock changes a few times a day at most.", "outcome": "answered",
+		"interval_minutes": 60,
+		"interval_reason":  "Stock changes a few times a day at most.",
+		"outcome":          "answered",
 	}
 	fake := &fakeClaude{t: t, responses: []string{
 		turn(t, 1, memberUse(1, "navigate", map[string]any{"url": productPage})),
@@ -166,7 +170,15 @@ func TestExploreAgainstAFakeClaude(t *testing.T) {
 	for _, st := range steps {
 		texts = append(texts, st.Text)
 	}
-	if want := []string{"Opened " + productPage, "Read the page", "Ran a script", "Testing the recipe"}; !slices.Equal(texts, want) {
+	if want := []string{
+		"Opened " + productPage,
+		"Read the page",
+		"Ran a script",
+		"Testing the recipe",
+	}; !slices.Equal(
+		texts,
+		want,
+	) {
 		t.Errorf("steps = %q, want %q", texts, want)
 	}
 	if n := len(published); n != len(steps) {
@@ -236,9 +248,13 @@ func TestExploreAgainstAFakeClaude(t *testing.T) {
 func TestExploreTellsClaudeWhyARecipeReturnedNothing(t *testing.T) {
 	report := func(js string) map[string]any {
 		return map[string]any{
-			"answer": "No. The Test Switch is sold out.", "condition": "The Test Switch can be bought", "condition_met": false,
+			"answer":           "No. The Test Switch is sold out.",
+			"condition":        "The Test Switch can be bought",
+			"condition_met":    false,
 			"recipe":           map[string]any{"url": productPage, "extract_js": js},
-			"interval_minutes": 60, "interval_reason": "Stock changes a few times a day at most.", "outcome": "answered",
+			"interval_minutes": 60,
+			"interval_reason":  "Stock changes a few times a day at most.",
+			"outcome":          "answered",
 		}
 	}
 	// An element the page doesn't have: the expression returns an empty string every time.

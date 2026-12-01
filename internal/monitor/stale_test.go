@@ -52,7 +52,9 @@ func TestStaleAfterNoSuccessForMaxOf24HoursAnd3Intervals(t *testing.T) {
 			h := newHarness(t)
 			lastSuccess := t0.Add(-tt.after + time.Second)
 			m := h.createMonitor(monitorSetup{
-				intervalMinutes: tt.intervalMinutes, activeSince: lastSuccess.Add(-72 * time.Hour), lastSuccessAt: lastSuccess,
+				intervalMinutes: tt.intervalMinutes,
+				activeSince:     lastSuccess.Add(-72 * time.Hour),
+				lastSuccessAt:   lastSuccess,
 			})
 
 			h.checkStale()
@@ -83,7 +85,9 @@ func TestStaleWithoutAnySuccessCountsFromActiveSince(t *testing.T) {
 
 func TestStaleTimerStartsAgainAtActiveSince(t *testing.T) {
 	h := newHarness(t)
-	m := h.createMonitor(monitorSetup{lastSuccessAt: t0.Add(-30 * 24 * time.Hour), activeSince: t0.Add(-23 * time.Hour)})
+	m := h.createMonitor(
+		monitorSetup{lastSuccessAt: t0.Add(-30 * 24 * time.Hour), activeSince: t0.Add(-23 * time.Hour)},
+	)
 
 	h.checkStale()
 	h.wantNotStale(m)

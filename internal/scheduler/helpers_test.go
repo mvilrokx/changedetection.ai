@@ -374,7 +374,10 @@ func (h *harness) setActiveSince(id int64, at time.Time) {
 
 func (h *harness) setLastCrosscheck(id int64, at time.Time) {
 	h.t.Helper()
-	if err := h.q.SetLastCrosscheckAt(h.ctx, db.SetLastCrosscheckAtParams{LastCrosscheckAt: nullTime(at), ID: id}); err != nil {
+	if err := h.q.SetLastCrosscheckAt(
+		h.ctx,
+		db.SetLastCrosscheckAtParams{LastCrosscheckAt: nullTime(at), ID: id},
+	); err != nil {
 		h.t.Fatalf("SetLastCrosscheckAt: %v", err)
 	}
 }

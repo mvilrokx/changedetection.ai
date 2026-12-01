@@ -13,12 +13,12 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/net/idna"
-
 	"changedetection/internal/events"
 	"changedetection/internal/judge"
 	"changedetection/internal/policy"
 	"changedetection/internal/store/db"
+
+	"golang.org/x/net/idna"
 )
 
 // The errors the person's actions return, for the web handlers to tell apart. Each is wrapped with the details.
@@ -299,7 +299,8 @@ func (s *Service) EditCondition(ctx context.Context, id int64, condition string)
 	if err != nil {
 		return err
 	}
-	if err := s.store.Q().SetCondition(ctx, db.SetConditionParams{Condition: nullString(condition), ID: m.ID}); err != nil {
+	if err := s.store.Q().
+		SetCondition(ctx, db.SetConditionParams{Condition: nullString(condition), ID: m.ID}); err != nil {
 		return fmt.Errorf("monitor %d: store the condition: %w", m.ID, err)
 	}
 	return s.ApplyObservation(ctx, m, baseline, SourceEditCondition)
@@ -308,7 +309,8 @@ func (s *Service) EditCondition(ctx context.Context, id int64, condition string)
 // UpdateSettings stores the interval and how to notify. overrideURLs holds one notification URL per line; empty means
 // the default URLs. A new interval counts from now.
 func (s *Service) UpdateSettings(ctx context.Context, id int64, intervalMinutes int, notifyRule string, muted bool,
-	overrideURLs string) error {
+	overrideURLs string,
+) error {
 	if intervalMinutes < minIntervalMinutes {
 		return fmt.Errorf("%w: %d minutes", ErrIntervalTooShort, intervalMinutes)
 	}

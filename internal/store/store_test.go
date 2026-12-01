@@ -270,7 +270,10 @@ func TestDeleteMonitorCascadesAndKeepsSpend(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InsertSpend: %v", err)
 	}
-	if _, err := q.InsertCheck(ctx, db.InsertCheckParams{MonitorID: other.ID, Kind: "routine", StartedAt: now}); err != nil {
+	if _, err := q.InsertCheck(
+		ctx,
+		db.InsertCheckParams{MonitorID: other.ID, Kind: "routine", StartedAt: now},
+	); err != nil {
 		t.Fatalf("InsertCheck(other): %v", err)
 	}
 
@@ -294,7 +297,12 @@ func TestDeleteMonitorCascadesAndKeepsSpend(t *testing.T) {
 		t.Fatalf("read spend row: %v", err)
 	}
 	if monitorID.Valid || checkID.Valid || cost != 0.12 {
-		t.Errorf("spend row after delete: monitor_id=%v check_id=%v cost=%v, want NULL, NULL, 0.12", monitorID, checkID, cost)
+		t.Errorf(
+			"spend row after delete: monitor_id=%v check_id=%v cost=%v, want NULL, NULL, 0.12",
+			monitorID,
+			checkID,
+			cost,
+		)
 	}
 }
 
@@ -396,7 +404,10 @@ func TestListDueMonitors(t *testing.T) {
 		t.Fatalf("ListDueMonitors: %v", err)
 	}
 	if len(due) != 2 {
-		t.Errorf("ListDueMonitors after the requested checks ran returned %d monitors, want the 2 scheduled ones", len(due))
+		t.Errorf(
+			"ListDueMonitors after the requested checks ran returned %d monitors, want the 2 scheduled ones",
+			len(due),
+		)
 	}
 }
 
@@ -498,7 +509,14 @@ func TestTimelineQueriesSplitUnchangedRoutineChecksFromTheRest(t *testing.T) {
 	t0 := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	add := func(monitorID int64, kind, outcome string, minute int) int64 {
 		t.Helper()
-		c, err := q.InsertCheck(ctx, db.InsertCheckParams{MonitorID: monitorID, Kind: kind, StartedAt: ts(t0.Add(time.Duration(minute) * time.Minute))})
+		c, err := q.InsertCheck(
+			ctx,
+			db.InsertCheckParams{
+				MonitorID: monitorID,
+				Kind:      kind,
+				StartedAt: ts(t0.Add(time.Duration(minute) * time.Minute)),
+			},
+		)
 		if err != nil {
 			t.Fatalf("InsertCheck: %v", err)
 		}
@@ -531,10 +549,18 @@ func TestTimelineQueriesSplitUnchangedRoutineChecksFromTheRest(t *testing.T) {
 		ids = append(ids, c.ID)
 	}
 	if want := []int64{running, failed, changed}; !slices.Equal(ids, want) {
-		t.Errorf("ListNotableChecks(limit 3) = %v, want %v (newest first, explored %d is past the limit)", ids, want, explored)
+		t.Errorf(
+			"ListNotableChecks(limit 3) = %v, want %v (newest first, explored %d is past the limit)",
+			ids,
+			want,
+			explored,
+		)
 	}
 
-	times, err := q.ListUnchangedCheckTimes(ctx, db.ListUnchangedCheckTimesParams{MonitorID: m.ID, Since: ts(t0.Add(2 * time.Minute))})
+	times, err := q.ListUnchangedCheckTimes(
+		ctx,
+		db.ListUnchangedCheckTimesParams{MonitorID: m.ID, Since: ts(t0.Add(2 * time.Minute))},
+	)
 	if err != nil {
 		t.Fatalf("ListUnchangedCheckTimes: %v", err)
 	}

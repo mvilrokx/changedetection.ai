@@ -15,9 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anthropics/anthropic-sdk-go/v2"
-	"github.com/anthropics/anthropic-sdk-go/v2/option"
-
 	"changedetection/internal/agent"
 	"changedetection/internal/browser"
 	"changedetection/internal/events"
@@ -28,6 +25,9 @@ import (
 	"changedetection/internal/spend"
 	"changedetection/internal/store"
 	"changedetection/internal/store/db"
+
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 )
 
 // The production stack's browser, as seen from a container on the sandbox network.
@@ -39,7 +39,9 @@ const perMonitorTimeout = 10 * time.Minute
 func TestLiveAcceptance(t *testing.T) {
 	apiKey := os.Getenv("ANTHROPIC_API_KEY")
 	if apiKey == "" {
-		t.Skip("ANTHROPIC_API_KEY is empty. This test calls the real Claude API (about $0.30 a run); run it with make acceptance.")
+		t.Skip(
+			"ANTHROPIC_API_KEY is empty. This test calls the real Claude API (about $0.30 a run); run it with make acceptance.",
+		)
 	}
 	h := newHarness(t, apiKey)
 
@@ -76,9 +78,15 @@ func TestLiveAcceptance(t *testing.T) {
 			m := getMonitor(t, q, id)
 			if m.Status != "awaiting_confirmation" || !m.CurrentRecipeID.Valid {
 				c := latestCheck(t, q, id)
-				t.Fatalf("after the exploration the monitor is %s (current recipe set: %v), want awaiting_confirmation "+
-					"with a recipe. The %s check ended %s: %s",
-					m.Status, m.CurrentRecipeID.Valid, c.Kind, c.Outcome.String, c.Error.String)
+				t.Fatalf(
+					"after the exploration the monitor is %s (current recipe set: %v), want awaiting_confirmation "+
+						"with a recipe. The %s check ended %s: %s",
+					m.Status,
+					m.CurrentRecipeID.Valid,
+					c.Kind,
+					c.Outcome.String,
+					c.Error.String,
+				)
 			}
 			recipe, err := q.GetCurrentRecipe(ctx, id)
 			if err != nil {
@@ -314,7 +322,11 @@ func checkConditionWording(condition string) error {
 	c := strings.ToLower(condition)
 	for _, neg := range []string{"not ", "n't", "cannot", "sold out", "out of stock", "unavailable", "no longer"} {
 		if strings.Contains(c, neg) {
-			return fmt.Errorf("the condition %q contains %q, so it may mean the product can't be bought", condition, neg)
+			return fmt.Errorf(
+				"the condition %q contains %q, so it may mean the product can't be bought",
+				condition,
+				neg,
+			)
 		}
 	}
 	for _, pos := range []string{"bought", "buy", "purchas", "available", "in stock", "order"} {

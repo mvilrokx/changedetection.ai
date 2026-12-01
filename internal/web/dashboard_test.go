@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/net/html"
-
 	"changedetection/internal/spend"
 	"changedetection/internal/store"
+
+	"golang.org/x/net/html"
 )
 
 // seedDashboard adds one monitor in each state the dashboard tells apart, and returns their IDs.
@@ -126,14 +126,26 @@ func TestDashboardRowShowsTheMonitor(t *testing.T) {
 		attention string
 		status    string
 	}{
-		{met, []string{"Is the Gold Pro in stock?", "firewalla.com", "In stock, ships in 2 days", "Condition met",
-			"Active", "checked 40s ago", "every 30 min"}, []string{"Check now", "Pause", "Delete"}, "false", "active"},
-		{notMet, []string{"Are there parking spots on Saturday?", "example.org", "Sold out", "Not met", "Active",
-			"Notification failed", "checked 3m ago", "every 2 hours"}, []string{"Check now", "Pause", "Delete"}, "true", "active"},
-		{broken, []string{"What does the Switch X cost?", "Broken", "Stale", "checked 26h ago", "every hour"},
-			[]string{"Check now", "Pause", "Delete"}, "true", "broken"},
-		{paused, []string{"Is the concert on?", "Paused", "checked 5d ago", "every day"},
-			[]string{"Check now", "Resume", "Delete"}, "false", "paused"},
+		{met, []string{
+			"Is the Gold Pro in stock?", "firewalla.com", "In stock, ships in 2 days", "Condition met",
+			"Active", "checked 40s ago", "every 30 min",
+		}, []string{"Check now", "Pause", "Delete"}, "false", "active"},
+		{notMet, []string{
+			"Are there parking spots on Saturday?", "example.org", "Sold out", "Not met", "Active",
+			"Notification failed", "checked 3m ago", "every 2 hours",
+		}, []string{"Check now", "Pause", "Delete"}, "true", "active"},
+		{
+			broken,
+			[]string{"What does the Switch X cost?", "Broken", "Stale", "checked 26h ago", "every hour"},
+			[]string{"Check now", "Pause", "Delete"},
+			"true", "broken",
+		},
+		{
+			paused,
+			[]string{"Is the concert on?", "Paused", "checked 5d ago", "every day"},
+			[]string{"Check now", "Resume", "Delete"},
+			"false", "paused",
+		},
 	} {
 		row := element(doc, "monitor-"+itoa(tt.id))
 		if row == nil {
@@ -172,7 +184,9 @@ func TestDashboardButtonsPostTheirActions(t *testing.T) {
 	want := map[string]string{
 		"Check now": "@post('/monitors/" + itoa(paused) + "/check')",
 		"Resume":    "@post('/monitors/" + itoa(paused) + "/resume')",
-		"Delete":    "confirm('Delete this monitor and its history?') && @post('/monitors/" + itoa(paused) + "/delete')",
+		"Delete": "confirm('Delete this monitor and its history?') && @post('/monitors/" + itoa(
+			paused,
+		) + "/delete')",
 	}
 	for _, b := range elements(row, func(n *html.Node) bool { return n.Data == "button" }) {
 		if got := attr(b, "data-on:click"); got != want[text(b)] {
@@ -184,7 +198,12 @@ func TestDashboardButtonsPostTheirActions(t *testing.T) {
 func TestDashboardSummary(t *testing.T) {
 	e := newEnv(t)
 	seedDashboard(t, e)
-	if _, err := e.ledger.Record(t.Context(), nil, nil, []spend.Attempt{{Model: "claude-haiku-5-5", CostUSD: 0.42}}); err != nil {
+	if _, err := e.ledger.Record(
+		t.Context(),
+		nil,
+		nil,
+		[]spend.Attempt{{Model: "claude-haiku-5-5", CostUSD: 0.42}},
+	); err != nil {
 		t.Fatal(err)
 	}
 	summary := element(dashboardDoc(t, e), "summary")
@@ -192,8 +211,10 @@ func TestDashboardSummary(t *testing.T) {
 		t.Fatal("no summary")
 	}
 	got := text(summary)
-	for _, w := range []string{"4 monitors", "2 active", "1 paused", "1 broken", "2 need attention",
-		"$0.42 of $10.00", "Connected", "in 4m"} {
+	for _, w := range []string{
+		"4 monitors", "2 active", "1 paused", "1 broken", "2 need attention",
+		"$0.42 of $10.00", "Connected", "in 4m",
+	} {
 		if !strings.Contains(got, w) {
 			t.Errorf("summary %q lacks %q", got, w)
 		}
@@ -234,7 +255,11 @@ func TestFiltersCompareOnlyOurOwnValues(t *testing.T) {
 	}
 	for _, row := range elements(doc, func(n *html.Node) bool { return attr(n, "class") == "monitor" }) {
 		if !showExpr.MatchString(attr(row, "data-show")) {
-			t.Errorf("row %s: data-show %q isn't one of the filter expressions", attr(row, "id"), attr(row, "data-show"))
+			t.Errorf(
+				"row %s: data-show %q isn't one of the filter expressions",
+				attr(row, "id"),
+				attr(row, "data-show"),
+			)
 		}
 	}
 
@@ -292,7 +317,11 @@ func checkEscaped(t *testing.T, where, page string) {
 
 func TestPageDerivedTextIsOnlyEverEscapedElementContent(t *testing.T) {
 	e := newEnv(t)
-	seed(t, e.store, seedMonitor{question: xssQuestion, status: "active", answer: xssAnswer, met: ptr(true), interval: 30})
+	seed(
+		t,
+		e.store,
+		seedMonitor{question: xssQuestion, status: "active", answer: xssAnswer, met: ptr(true), interval: 30},
+	)
 	checkEscaped(t, "GET /", e.do(t, http.MethodGet, "/", nil).Body.String())
 
 	stream := e.openStream(t)

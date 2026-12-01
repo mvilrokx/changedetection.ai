@@ -10,10 +10,10 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/anthropics/anthropic-sdk-go/v2"
-
 	"changedetection/internal/browser"
 	"changedetection/internal/policy"
+
+	"github.com/anthropics/anthropic-sdk-go/v2"
 )
 
 // fakePNG stands in for a screenshot.
@@ -31,7 +31,11 @@ type fakeExecutor struct {
 	closed  int
 }
 
-func (f *fakeExecutor) Member(_ context.Context, name string, _ json.RawMessage) ([]anthropic.BetaToolResultBlockParamContentUnion, error) {
+func (f *fakeExecutor) Member(
+	_ context.Context,
+	name string,
+	_ json.RawMessage,
+) ([]anthropic.BetaToolResultBlockParamContentUnion, error) {
 	f.members = append(f.members, name)
 	if f.onMember != nil {
 		f.onMember(name)
@@ -80,7 +84,11 @@ func reportCall(t *testing.T, id string) toolCall {
 
 // dispatchFake dispatches calls to x and returns the results, the accepted report and the IDs of the calls the step
 // function heard about.
-func dispatchFake(t *testing.T, x *fakeExecutor, calls ...toolCall) ([]anthropic.BetaToolResultBlockParam, *accepted, []string) {
+func dispatchFake(
+	t *testing.T,
+	x *fakeExecutor,
+	calls ...toolCall,
+) ([]anthropic.BetaToolResultBlockParam, *accepted, []string) {
 	t.Helper()
 	var stepped []string
 	step := func(_ context.Context, c toolCall) error {

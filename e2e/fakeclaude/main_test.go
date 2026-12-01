@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/anthropics/anthropic-sdk-go/v2"
-
 	"changedetection/internal/spend"
+
+	"github.com/anthropics/anthropic-sdk-go/v2"
 )
 
 const testStartURL = "http://shop.e2e.test/e2e-product.html"
@@ -49,7 +49,12 @@ func explorationStart() anthropic.BetaMessageNewParams {
 }
 
 // answerWith appends msg and a result for its one tool call, as the explorer does.
-func answerWith(t *testing.T, params *anthropic.BetaMessageNewParams, msg anthropic.BetaMessage, result anthropic.BetaToolResultBlockParam) {
+func answerWith(
+	t *testing.T,
+	params *anthropic.BetaMessageNewParams,
+	msg anthropic.BetaMessage,
+	result anthropic.BetaToolResultBlockParam,
+) {
 	t.Helper()
 	if len(msg.Content) != 1 || msg.Content[0].Type != "tool_use" {
 		t.Fatalf("reply content = %+v, want one tool_use", msg.Content)
@@ -79,7 +84,14 @@ func wantToolUse(t *testing.T, msg anthropic.BetaMessage, name, toolset string) 
 	}
 	b := msg.Content[0]
 	if b.Type != "tool_use" || b.Name != name || b.ToolsetName != toolset {
-		t.Fatalf("reply block = %s %q in toolset %q, want tool_use %q in %q", b.Type, b.Name, b.ToolsetName, name, toolset)
+		t.Fatalf(
+			"reply block = %s %q in toolset %q, want tool_use %q in %q",
+			b.Type,
+			b.Name,
+			b.ToolsetName,
+			name,
+			toolset,
+		)
 	}
 	var input map[string]any
 	if err := json.Unmarshal(b.Input, &input); err != nil {
@@ -176,26 +188,35 @@ func dataBlock(name, text string) string {
 
 func TestJudgeAnswersFromTheLastPageData(t *testing.T) {
 	change := "Question: Is the e2e product in stock?\nCondition: the product is in stock\n\nThe previous answer:\n" +
-		dataBlock("previous answer", `No. The page says "Sold out".`) + "\n\nThe new extract:\n" + dataBlock("new extract", "In stock")
+		dataBlock(
+			"previous answer",
+			`No. The page says "Sold out".`,
+		) + "\n\nThe new extract:\n" + dataBlock("new extract", "In stock")
 	for _, tt := range []struct {
 		name string
 		req  anthropic.BetaMessageNewParams
 		want map[string]any
 	}{
-		{"a change to In stock",
+		{
+			"a change to In stock",
 			judgeRequest(change, "condition_met", "answer", "answer_changed", "message", "extract_answers_question"),
 			map[string]any{
 				"condition_met": true, "answer": `Yes. The page says "In stock".`, "answer_changed": true,
 				"message": `Yes. The page says "In stock".`, "extract_answers_question": true,
-			}},
-		{"a condition on page text that says Sold out",
+			},
+		},
+		{
+			"a condition on page text that says Sold out",
 			judgeRequest("Question: q\nCondition: c\n\nThe page text:\n"+dataBlock("page text", "E2E product\nSold out"),
 				"condition_met", "answer"),
-			map[string]any{"condition_met": false, "answer": `No. The page says "Sold out".`}},
-		{"two answers that mean the same",
+			map[string]any{"condition_met": false, "answer": `No. The page says "Sold out".`},
+		},
+		{
+			"two answers that mean the same",
 			judgeRequest("Question: q\n\n"+dataBlock("earlier answer", "Sold out")+"\n\n"+dataBlock("later answer", "Still sold out"),
 				"answers_differ"),
-			map[string]any{"answers_differ": false}},
+			map[string]any{"answers_differ": false},
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			msg := send(t, tt.req)
@@ -222,8 +243,10 @@ func TestJudgeRefusesWhatItHasNoScriptFor(t *testing.T) {
 	for name, params := range map[string]anthropic.BetaMessageNewParams{
 		"an unknown output property": judgeRequest(dataBlock("page text", "In stock"), "price"),
 		"no page data":               judgeRequest("Question: q", "condition_met"),
-		"an unknown model": {Model: "claude-sonnet-5-5", MaxTokens: 10,
-			Messages: []anthropic.BetaMessageParam{anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock("hi"))}},
+		"an unknown model": {
+			Model: "claude-sonnet-5-5", MaxTokens: 10,
+			Messages: []anthropic.BetaMessageParam{anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock("hi"))},
+		},
 	} {
 		body, err := json.Marshal(params)
 		if err != nil {

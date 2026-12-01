@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"golang.org/x/net/html"
-
 	"changedetection/internal/spend"
 	"changedetection/internal/store/db"
+
+	"golang.org/x/net/html"
 )
 
 const (
@@ -49,7 +49,12 @@ func settingsDoc(t *testing.T, e *testEnv) *html.Node {
 func TestSettingsPageShowsTheURLsTheBudgetAndTheSpend(t *testing.T) {
 	e := newEnv(t)
 	e.saveSettings(t, ntfyURL+"\n"+secretURL, 25)
-	if _, err := e.ledger.Record(t.Context(), nil, nil, []spend.Attempt{{Model: "claude-haiku-5-5", CostUSD: 0.37}}); err != nil {
+	if _, err := e.ledger.Record(
+		t.Context(),
+		nil,
+		nil,
+		[]spend.Attempt{{Model: "claude-haiku-5-5", CostUSD: 0.37}},
+	); err != nil {
 		t.Fatal(err)
 	}
 	doc := settingsDoc(t, e)
@@ -89,14 +94,22 @@ func TestSettingsPageShowsTheURLsTheBudgetAndTheSpend(t *testing.T) {
 func TestSettingsRefusesAnInvalidURLAndSavesValidOnes(t *testing.T) {
 	e := newEnv(t)
 	code, got := e.postForm(t, "/settings", url.Values{"default_urls": {ntfyURL + "\nnope://x"}, "budget": {"10"}})
-	if msg := element(parse(t, got), "app-settings-message"); code != http.StatusOK || msg == nil || !strings.Contains(text(msg), "Line 2") {
+	if msg := element(
+		parse(t, got),
+		"app-settings-message",
+	); code != http.StatusOK || msg == nil ||
+		!strings.Contains(text(msg), "Line 2") {
 		t.Errorf("an invalid URL: status %d, patched %q; want a message naming line 2", code, got)
 	}
 	if s := e.settings(t); s.DefaultNotifyUrls != "" {
 		t.Errorf("an invalid URL was saved: %q", s.DefaultNotifyUrls)
 	}
 
-	_, got = e.postForm(t, "/settings", url.Values{"default_urls": {" " + ntfyURL + "\r\n\r\n" + secretURL + "\r\n"}, "budget": {"12.5"}})
+	_, got = e.postForm(
+		t,
+		"/settings",
+		url.Values{"default_urls": {" " + ntfyURL + "\r\n\r\n" + secretURL + "\r\n"}, "budget": {"12.5"}},
+	)
 	doc := parse(t, got)
 	if msg := element(doc, "app-settings-message"); msg == nil || !strings.Contains(text(msg), "Saved.") {
 		t.Errorf("valid settings: patched %q, want Saved.", got)
@@ -114,7 +127,11 @@ func TestSettingsValidatesTheBudget(t *testing.T) {
 	e := newEnv(t)
 	for _, budget := range []string{"0", "-5", "ten", "", "NaN", "Inf"} {
 		_, got := e.postForm(t, "/settings", url.Values{"default_urls": {""}, "budget": {budget}})
-		if msg := element(parse(t, got), "app-settings-message"); msg == nil || !strings.Contains(text(msg), "Enter a monthly budget above $0") {
+		if msg := element(
+			parse(t, got),
+			"app-settings-message",
+		); msg == nil ||
+			!strings.Contains(text(msg), "Enter a monthly budget above $0") {
 			t.Errorf("budget %q: patched %q, want the budget message", budget, got)
 		}
 	}
@@ -132,7 +149,9 @@ func TestSendTestShowsSentOrTheRedactedError(t *testing.T) {
 		t.Errorf("a test that went through: patched %q, want Sent. in #test-result-0", got)
 	}
 
-	e.sender.err = errors.New(`Post "https://hooks.example.com/services/T000/SECRETTOKEN123": dial tcp: connection refused`)
+	e.sender.err = errors.New(
+		`Post "https://hooks.example.com/services/T000/SECRETTOKEN123": dial tcp: connection refused`,
+	)
 	_, got = e.postForm(t, "/settings/test", url.Values{"index": {"1"}})
 	msg := element(parse(t, got), "test-result-1")
 	if msg == nil || !strings.Contains(text(msg), "Failed:") || !strings.Contains(text(msg), "connection refused") {
@@ -146,7 +165,11 @@ func TestSendTestShowsSentOrTheRedactedError(t *testing.T) {
 	}
 
 	_, got = e.postForm(t, "/settings/test", url.Values{"index": {"2"}})
-	if msg := element(parse(t, got), "test-result-2"); msg == nil || !strings.Contains(text(msg), "isn't saved any more") {
+	if msg := element(
+		parse(t, got),
+		"test-result-2",
+	); msg == nil ||
+		!strings.Contains(text(msg), "isn't saved any more") {
 		t.Errorf("a test of a URL that isn't saved: patched %q", got)
 	}
 	if code, _ := e.postForm(t, "/settings/test", url.Values{"index": {"x"}}); code != http.StatusBadRequest {
@@ -165,5 +188,11 @@ func TestSettingsPageSaysWhetherTheAPIKeyIsSetButNeverShowsIt(t *testing.T) {
 	wantText(t, "the API key", element(parse(t, rec.Body.String()), "api-key"), "Set")
 
 	e.health.aiEnabled = false
-	wantText(t, "the API key", element(settingsDoc(t, e), "api-key"), "Missing", "Add ANTHROPIC_API_KEY to .env and run make up")
+	wantText(
+		t,
+		"the API key",
+		element(settingsDoc(t, e), "api-key"),
+		"Missing",
+		"Add ANTHROPIC_API_KEY to .env and run make up",
+	)
 }

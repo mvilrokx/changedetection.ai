@@ -175,7 +175,11 @@ func TestCreateStoresTheSiteAndQueuesTheExploration(t *testing.T) {
 	m := h.monitor(id)
 	if m.Question != question || m.StartUrl != url || m.Site != "firewalla.com" || m.Status != "exploring" ||
 		m.CreatedAt != ts(t0) {
-		t.Errorf("monitor = %+v, want the trimmed question and URL, site firewalla.com, exploring, created at %s", m, ts(t0))
+		t.Errorf(
+			"monitor = %+v, want the trimmed question and URL, site firewalla.com, exploring, created at %s",
+			m,
+			ts(t0),
+		)
 	}
 	if !slices.Equal(h.resolver.hosts, []string{"www.firewalla.com"}) {
 		t.Errorf("resolved %q, want the normalised host only", h.resolver.hosts)
@@ -202,16 +206,30 @@ func TestExploreJobThatAnswersAwaitsConfirmation(t *testing.T) {
 	h.wantRequests(wantFreshRequest(agent.KindExploration, id, c.ID))
 	if c.Outcome.String != "succeeded" || c.Error.Valid || c.Answer.String != "It is sold out." ||
 		c.ConditionMet != nullBool(false) || c.ScreenshotPath.String != screenshotPath {
-		t.Errorf("check outcome=%v error=%v answer=%v condition_met=%v screenshot_path=%v, want succeeded with the answer and %s",
-			c.Outcome, c.Error, c.Answer, c.ConditionMet, c.ScreenshotPath, screenshotPath)
+		t.Errorf(
+			"check outcome=%v error=%v answer=%v condition_met=%v screenshot_path=%v, want succeeded with the answer and %s",
+			c.Outcome,
+			c.Error,
+			c.Answer,
+			c.ConditionMet,
+			c.ScreenshotPath,
+			screenshotPath,
+		)
 	}
 	m := h.monitor(id)
-	if m.Status != "awaiting_confirmation" || m.Condition.String != proposedCondition || m.IntervalMinutes.Int64 != 30 ||
+	if m.Status != "awaiting_confirmation" || m.Condition.String != proposedCondition ||
+		m.IntervalMinutes.Int64 != 30 ||
 		m.IntervalReason.String != intervalReason {
-		t.Errorf("status=%q condition=%v interval_minutes=%v interval_reason=%v, want awaiting_confirmation and the proposals",
-			m.Status, m.Condition, m.IntervalMinutes, m.IntervalReason)
+		t.Errorf(
+			"status=%q condition=%v interval_minutes=%v interval_reason=%v, want awaiting_confirmation and the proposals",
+			m.Status,
+			m.Condition,
+			m.IntervalMinutes,
+			m.IntervalReason,
+		)
 	}
-	if m.LastExtract.String != "Sold out" || m.LastAnswer.String != "It is sold out." || m.LastConditionMet != nullBool(false) {
+	if m.LastExtract.String != "Sold out" || m.LastAnswer.String != "It is sold out." ||
+		m.LastConditionMet != nullBool(false) {
 		t.Errorf("last_extract=%v last_answer=%v last_condition_met=%v, want the trimmed extract and the answer",
 			m.LastExtract, m.LastAnswer, m.LastConditionMet)
 	}
@@ -230,16 +248,27 @@ func TestExploreJobThatCantAnswerFailsTheMonitor(t *testing.T) {
 	h := newHarness(t)
 	id := h.created()
 	const reason = "the answer is only shown after signing in, and monitors can't sign in"
-	h.explorer.runs = []exploration{{
-		res: agent.ExploreResult{Outcome: agent.OutcomeNeedsLogin, Answer: "The page asks to sign in.", Failure: reason},
-		err: fmt.Errorf("%w: %s", agent.ErrExplorationFailed, reason),
-	}}
+	h.explorer.runs = []exploration{
+		{
+			res: agent.ExploreResult{
+				Outcome: agent.OutcomeNeedsLogin,
+				Answer:  "The page asks to sign in.",
+				Failure: reason,
+			},
+			err: fmt.Errorf("%w: %s", agent.ErrExplorationFailed, reason),
+		},
+	}
 
 	h.runExploration(exploreJob(id))
 
 	c := h.lastFinished(id, "exploration")
 	if c.Outcome.String != "failed" || c.Error.String != reason || c.ScreenshotPath.Valid {
-		t.Errorf("check outcome=%v error=%v screenshot_path=%v, want failed with the reason", c.Outcome, c.Error, c.ScreenshotPath)
+		t.Errorf(
+			"check outcome=%v error=%v screenshot_path=%v, want failed with the reason",
+			c.Outcome,
+			c.Error,
+			c.ScreenshotPath,
+		)
 	}
 	m := h.monitor(id)
 	if m.Status != "exploration_failed" || m.CurrentRecipeID.Valid || m.LastAnswer.Valid || m.Condition.Valid {
@@ -302,7 +331,12 @@ func TestConfirmWithTheProposedConditionStartsMonitoringWithoutTheJudge(t *testi
 	}
 
 	if len(h.judge.conditionCalls) != 0 || len(h.judge.differCalls) != 0 || len(h.judge.changeCalls) != 0 {
-		t.Errorf("judge called: %+v %+v %+v, want no calls", h.judge.conditionCalls, h.judge.differCalls, h.judge.changeCalls)
+		t.Errorf(
+			"judge called: %+v %+v %+v, want no calls",
+			h.judge.conditionCalls,
+			h.judge.differCalls,
+			h.judge.changeCalls,
+		)
 	}
 	got := h.monitor(m.ID)
 	wantNext := ts(t0.Add(45*time.Minute + 45*time.Minute/20))
@@ -330,7 +364,9 @@ func TestConfirmWithAnEditedConditionJudgesTheBaseline(t *testing.T) {
 		t.Fatalf("Confirm: %v", err)
 	}
 
-	want := []judge.ConditionInput{{Question: question, Condition: "it is sold out", PageText: "Sold out", MonitorID: m.ID}}
+	want := []judge.ConditionInput{
+		{Question: question, Condition: "it is sold out", PageText: "Sold out", MonitorID: m.ID},
+	}
 	if !slices.Equal(h.judge.conditionCalls, want) {
 		t.Errorf("ConditionMet calls = %+v, want %+v", h.judge.conditionCalls, want)
 	}
@@ -498,7 +534,12 @@ func TestCheckNowMakesTheMonitorDueUntilItsCheckRuns(t *testing.T) {
 			h.routineCheck(m)
 			got := h.monitor(m.ID)
 			if got.CheckRequested != 0 || got.Status != status {
-				t.Errorf("check_requested=%d status=%q after the check, want 0, %s", got.CheckRequested, got.Status, status)
+				t.Errorf(
+					"check_requested=%d status=%q after the check, want 0, %s",
+					got.CheckRequested,
+					got.Status,
+					status,
+				)
 			}
 			if due := h.due(); len(due) != 0 {
 				t.Errorf("due after the check = %v, want none", due)
@@ -731,7 +772,14 @@ func TestUpdateSettingsStoresThemAndReschedulesANewInterval(t *testing.T) {
 	h.setNextCheckAt(m.ID, t0.Add(3*time.Minute))
 	h.clock.t = t0.Add(time.Minute)
 
-	if err := h.svc.UpdateSettings(context.Background(), m.ID, 60, "any_change", true, " ntfy://ntfy.sh/stock\n"); err != nil {
+	if err := h.svc.UpdateSettings(
+		context.Background(),
+		m.ID,
+		60,
+		"any_change",
+		true,
+		" ntfy://ntfy.sh/stock\n",
+	); err != nil {
 		t.Fatalf("UpdateSettings: %v", err)
 	}
 
@@ -752,7 +800,8 @@ func TestUpdateSettingsStoresThemAndReschedulesANewInterval(t *testing.T) {
 		t.Fatalf("UpdateSettings: %v", err)
 	}
 	got = h.monitor(m.ID)
-	if got.NextCheckAt.String != wantNext || got.NotifyOverrideUrls.Valid || got.NotifyRule != "becomes_true" || got.Muted {
+	if got.NextCheckAt.String != wantNext || got.NotifyOverrideUrls.Valid || got.NotifyRule != "becomes_true" ||
+		got.Muted {
 		t.Errorf("next_check_at=%v notify_override_urls=%v notify_rule=%q muted=%v, want the schedule kept, no "+
 			"override, becomes_true, not muted", got.NextCheckAt, got.NotifyOverrideUrls, got.NotifyRule, got.Muted)
 	}
@@ -852,24 +901,44 @@ var controls = []struct {
 	run     func(s *Service, id int64) error
 	allowed []string
 }{
-	{"Confirm", func(s *Service, id int64) error { return s.Confirm(context.Background(), id, proposedCondition, 30) },
-		[]string{"awaiting_confirmation"}},
-	{"Discard", func(s *Service, id int64) error { return s.Discard(context.Background(), id) },
-		[]string{"awaiting_confirmation", "exploration_failed"}},
-	{"RetryExploration", func(s *Service, id int64) error { return s.RetryExploration(context.Background(), id) },
-		[]string{"exploration_failed"}},
-	{"CancelExploration", func(s *Service, id int64) error { return s.CancelExploration(context.Background(), id) },
-		[]string{"exploring"}},
-	{"Pause", func(s *Service, id int64) error { return s.Pause(context.Background(), id) },
-		[]string{"active", "broken", "repairing"}},
-	{"Resume", func(s *Service, id int64) error { return s.Resume(context.Background(), id) },
-		[]string{"paused"}},
-	{"CheckNow", func(s *Service, id int64) error { return s.CheckNow(context.Background(), id) },
-		[]string{"active", "paused", "broken"}},
-	{"ReExplore", func(s *Service, id int64) error { return s.ReExplore(context.Background(), id) },
-		[]string{"active", "paused", "broken"}},
-	{"EditCondition", func(s *Service, id int64) error { return s.EditCondition(context.Background(), id, "it is sold out") },
-		[]string{"active", "paused", "repairing", "broken"}},
+	{
+		"Confirm",
+		func(s *Service, id int64) error { return s.Confirm(context.Background(), id, proposedCondition, 30) },
+		[]string{"awaiting_confirmation"},
+	},
+	{
+		"Discard", func(s *Service, id int64) error { return s.Discard(context.Background(), id) },
+		[]string{"awaiting_confirmation", "exploration_failed"},
+	},
+	{
+		"RetryExploration", func(s *Service, id int64) error { return s.RetryExploration(context.Background(), id) },
+		[]string{"exploration_failed"},
+	},
+	{
+		"CancelExploration", func(s *Service, id int64) error { return s.CancelExploration(context.Background(), id) },
+		[]string{"exploring"},
+	},
+	{
+		"Pause", func(s *Service, id int64) error { return s.Pause(context.Background(), id) },
+		[]string{"active", "broken", "repairing"},
+	},
+	{
+		"Resume", func(s *Service, id int64) error { return s.Resume(context.Background(), id) },
+		[]string{"paused"},
+	},
+	{
+		"CheckNow", func(s *Service, id int64) error { return s.CheckNow(context.Background(), id) },
+		[]string{"active", "paused", "broken"},
+	},
+	{
+		"ReExplore", func(s *Service, id int64) error { return s.ReExplore(context.Background(), id) },
+		[]string{"active", "paused", "broken"},
+	},
+	{
+		"EditCondition",
+		func(s *Service, id int64) error { return s.EditCondition(context.Background(), id, "it is sold out") },
+		[]string{"active", "paused", "repairing", "broken"},
+	},
 	{"UpdateSettings", func(s *Service, id int64) error {
 		return s.UpdateSettings(context.Background(), id, 30, "becomes_true", false, "")
 	}, []string{"active", "paused", "repairing", "broken"}},

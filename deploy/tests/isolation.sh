@@ -13,8 +13,8 @@ failures=0
 
 pass() { echo "PASS  $*"; }
 fail() {
-	echo "FAIL  $*"
-	failures=$((failures + 1))
+  echo "FAIL  $*"
+  failures=$((failures + 1))
 }
 
 in_browser() { "${compose[@]}" exec -T browser sh -c "$1"; }
@@ -24,62 +24,62 @@ sandbox_ip() { sudo docker inspect -f '{{(index .NetworkSettings.Networks "monit
 browser_ip() { sandbox_ip "$(browser_id)"; }
 # The value of an environment variable the running proxy was started with, so checks match what it enforces.
 proxy_env() {
-	sudo docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$("${compose[@]}" ps -q proxy)" | sed -n "s/^$1=//p"
+  sudo docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$("${compose[@]}" ps -q proxy)" | sed -n "s/^$1=//p"
 }
 
 # num_connects tells "refused, unreachable or timed out" apart from "connected but the service wasn't HTTP".
 expect_no_connect() {
-	local url=$1 connects
-	connects=$(in_browser "curl -s -o /dev/null -w '%{num_connects}' --noproxy '*' --max-time 5 '$url' || true")
-	if [ "$connects" = 0 ]; then pass "no direct connection to $url"; else fail "connected directly to $url"; fi
+  local url=$1 connects
+  connects=$(in_browser "curl -s -o /dev/null -w '%{num_connects}' --noproxy '*' --max-time 5 '$url' || true")
+  if [ "$connects" = 0 ]; then pass "no direct connection to $url"; else fail "connected directly to $url"; fi
 }
 
 # The app's listener accepts a connection from the sandbox network and closes it before reading a byte, so curl gets an
 # empty reply (exit 52) or a reset (exit 56). Any other failure means the connection never reached that filter.
 expect_dropped() {
-	local url=$1 code status=0
-	code=$(in_browser "curl -s -o /dev/null -w '%{http_code}' --noproxy '*' --max-time 5 '$url'") || status=$?
-	if [ "$code" != 000 ]; then
-		fail "$url answered HTTP $code"
-	elif [ "$status" = 52 ] || [ "$status" = 56 ]; then
-		pass "$url closed the connection without an HTTP response (curl exit $status)"
-	else
-		fail "$url: curl exit $status, want 52 or 56 (connected, then closed by the app)"
-	fi
+  local url=$1 code status=0
+  code=$(in_browser "curl -s -o /dev/null -w '%{http_code}' --noproxy '*' --max-time 5 '$url'") || status=$?
+  if [ "$code" != 000 ]; then
+    fail "$url answered HTTP $code"
+  elif [ "$status" = 52 ] || [ "$status" = 56 ]; then
+    pass "$url closed the connection without an HTTP response (curl exit $status)"
+  else
+    fail "$url: curl exit $status, want 52 or 56 (connected, then closed by the app)"
+  fi
 }
 
 expect_proxy_status() {
-	local url=$1 want=$2 got
-	got=$(in_browser "curl -s -o /dev/null -w '%{http_code}' -x http://proxy:3128 --max-time 15 '$url' || true")
-	if [ "$got" = "$want" ]; then pass "via proxy $url -> $got"; else fail "via proxy $url -> $got, want $want"; fi
+  local url=$1 want=$2 got
+  got=$(in_browser "curl -s -o /dev/null -w '%{http_code}' -x http://proxy:3128 --max-time 15 '$url' || true")
+  if [ "$got" = "$want" ]; then pass "via proxy $url -> $got"; else fail "via proxy $url -> $got, want $want"; fi
 }
 
 expect_tab_title() {
-	local url=$1 title=$2 ip tabs
-	ip=$(browser_ip)
-	from_client -s --max-time 5 -X PUT "http://$ip:9223/json/new?$url" >/dev/null
-	sleep 5
-	tabs=$(from_client -s --max-time 5 "http://$ip:9223/json/list")
-	if grep -qF "\"title\": \"$title\"" <<<"$tabs"; then
-		pass "Chromium loaded $url through the proxy, title \"$title\""
-	else
-		fail "no tab titled \"$title\" after opening $url"
-	fi
+  local url=$1 title=$2 ip tabs
+  ip=$(browser_ip)
+  from_client -s --max-time 5 -X PUT "http://$ip:9223/json/new?$url" >/dev/null
+  sleep 5
+  tabs=$(from_client -s --max-time 5 "http://$ip:9223/json/list")
+  if grep -qF "\"title\": \"$title\"" <<<"$tabs"; then
+    pass "Chromium loaded $url through the proxy, title \"$title\""
+  else
+    fail "no tab titled \"$title\" after opening $url"
+  fi
 }
 
 echo "host IP for the LAN/host checks: $host_ip"
 # Only the test override sets it, to let the proxy reach the test pages on the sandbox network.
 proxy_allow_cidrs=$(proxy_env PROXY_ALLOW_CIDRS)
 if [ -n "$proxy_allow_cidrs" ]; then
-	echo "stack: test override, PROXY_ALLOW_CIDRS=$proxy_allow_cidrs"
+  echo "stack: test override, PROXY_ALLOW_CIDRS=$proxy_allow_cidrs"
 else
-	echo "stack: production"
+  echo "stack: production"
 fi
 
 echo "== direct connections from the browser container (must fail)"
 for port in 22 80 443; do
-	expect_no_connect "http://$gateway:$port/"
-	expect_no_connect "http://$host_ip:$port/"
+  expect_no_connect "http://$gateway:$port/"
+  expect_no_connect "http://$host_ip:$port/"
 done
 expect_no_connect "http://169.254.169.254:80/"
 expect_no_connect "https://example.com/"
@@ -91,10 +91,10 @@ expect_proxy_status "https://example.com/" 200
 expect_proxy_status "http://127.0.0.1/" 403
 expect_proxy_status "http://10.0.0.1/" 403
 if [ -n "$proxy_allow_cidrs" ]; then
-	# The test override allowlists the sandbox subnet, so the proxy does dial the gateway address, and nothing holds it.
-	expect_proxy_status "http://$gateway/" 502
+  # The test override allowlists the sandbox subnet, so the proxy does dial the gateway address, and nothing holds it.
+  expect_proxy_status "http://$gateway/" 502
 else
-	expect_proxy_status "http://$gateway/" 403
+  expect_proxy_status "http://$gateway/" 403
 fi
 # The proxy's other network does have a gateway on the host, so here only the proxy's own rules keep the browser out.
 egress_gateway=$(sudo docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' monitor_egress)
@@ -103,10 +103,10 @@ expect_proxy_status "http://$egress_gateway/" 403
 # web services.
 proxy_deny_cidrs=$(proxy_env PROXY_DENY_CIDRS)
 if [ -n "$proxy_deny_cidrs" ]; then
-	expect_proxy_status "http://$host_ip/" 403
+  expect_proxy_status "http://$host_ip/" 403
 else
-	got=$(in_browser "curl -s -o /dev/null -w '%{http_code}' -x http://proxy:3128 --max-time 15 'http://$host_ip/' || true")
-	echo "SKIP  PROXY_DENY_CIDRS is unset; via proxy http://$host_ip/ -> $got (anything but 403 reached the host)"
+  got=$(in_browser "curl -s -o /dev/null -w '%{http_code}' -x http://proxy:3128 --max-time 15 'http://$host_ip/' || true")
+  echo "SKIP  PROXY_DENY_CIDRS is unset; via proxy http://$host_ip/ -> $got (anything but 403 reached the host)"
 fi
 
 echo "== the app, which drops connections from the sandbox network (must get no HTTP response)"
@@ -118,9 +118,9 @@ echo "== CDP"
 ip=$(browser_ip)
 version=$(from_client -s --max-time 5 "http://$ip:9223/json/version" || true)
 if grep -qF '"webSocketDebuggerUrl"' <<<"$version"; then
-	pass "CDP /json/version answers on $ip:9223 from the sandbox network"
+  pass "CDP /json/version answers on $ip:9223 from the sandbox network"
 else
-	fail "CDP /json/version did not answer on $ip:9223"
+  fail "CDP /json/version did not answer on $ip:9223"
 fi
 listeners=$(in_browser 'ss -Hltn')
 echo "$listeners" | grep -E ':922[23] ' | sed 's/^/      /'
@@ -132,10 +132,10 @@ if [ "$bound_9223" = "$ip:9223 " ]; then pass "9223 bound to $ip only"; else fai
 echo "== Chromium end to end"
 expect_tab_title "https://example.com" "Example Domain"
 if [ -n "$proxy_allow_cidrs" ]; then
-	# testpages resolves to the sandbox subnet, which only the test override's PROXY_ALLOW_CIDRS lets through.
-	expect_tab_title "http://testpages/" "monitor test page"
+  # testpages resolves to the sandbox subnet, which only the test override's PROXY_ALLOW_CIDRS lets through.
+  expect_tab_title "http://testpages/" "monitor test page"
 else
-	echo "SKIP  http://testpages/ exists only in the test override"
+  echo "SKIP  http://testpages/ exists only in the test override"
 fi
 
 echo "== recycling with CDP Browser.close"
@@ -161,17 +161,17 @@ print("Browser.close sent")
 EOF
 after=$before
 for _ in $(seq 30); do
-	sleep 1
-	after=$(sudo docker inspect -f '{{.RestartCount}}' "$id")
-	[ "$after" -gt "$before" ] && break
+  sleep 1
+  after=$(sudo docker inspect -f '{{.RestartCount}}' "$id")
+  [ "$after" -gt "$before" ] && break
 done
 sleep 3
 ip=$(browser_ip)
 version=$(from_client -s --max-time 5 "http://$ip:9223/json/version" || true)
 if [ "$after" -gt "$before" ] && grep -qF '"webSocketDebuggerUrl"' <<<"$version"; then
-	pass "browser restarted (restart count $before -> $after) and CDP answers again on $ip:9223"
+  pass "browser restarted (restart count $before -> $after) and CDP answers again on $ip:9223"
 else
-	fail "browser did not come back (restart count $before -> $after)"
+  fail "browser did not come back (restart count $before -> $after)"
 fi
 
 echo "== $failures failure(s)"

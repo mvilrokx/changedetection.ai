@@ -9,12 +9,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/starfederation/datastar-go/datastar"
-
 	"changedetection/internal/monitor"
 	"changedetection/internal/notify"
 	"changedetection/internal/spend"
 	"changedetection/internal/web/components"
+
+	"github.com/starfederation/datastar-go/datastar"
 )
 
 const aiDisabledMessage = "AI features are off because ANTHROPIC_API_KEY isn't set. Add it to .env and run make up."
@@ -195,12 +195,24 @@ var refusals = []struct {
 }{
 	{monitor.ErrNotFound, http.StatusNotFound, noSuchMonitor},
 	{monitor.ErrWrongStatus, http.StatusConflict, "That isn't possible in the monitor's current status."},
-	{spend.ErrBudgetExhausted, http.StatusConflict, "This month's AI budget is used up. Raise it in Settings, or wait for next month."},
+	{
+		spend.ErrBudgetExhausted,
+		http.StatusConflict,
+		"This month's AI budget is used up. Raise it in Settings, or wait for next month.",
+	},
 	{monitor.ErrEmptyQuestion, http.StatusBadRequest, "Enter a question."},
 	{monitor.ErrEmptyCondition, http.StatusBadRequest, "Enter a condition."},
-	{monitor.ErrInvalidURL, http.StatusBadRequest, "That URL can't be monitored. Use an http or https address with a domain name."},
+	{
+		monitor.ErrInvalidURL,
+		http.StatusBadRequest,
+		"That URL can't be monitored. Use an http or https address with a domain name.",
+	},
 	{monitor.ErrUnresolvableHost, http.StatusBadRequest, "That URL's host name doesn't resolve."},
-	{monitor.ErrNonPublicHost, http.StatusBadRequest, "That URL's host has a private or local address, which monitors can't visit."},
+	{
+		monitor.ErrNonPublicHost,
+		http.StatusBadRequest,
+		"That URL's host has a private or local address, which monitors can't visit.",
+	},
 	{monitor.ErrIntervalTooShort, http.StatusBadRequest, "The interval must be at least 5 minutes."},
 	{monitor.ErrInvalidNotifyRule, http.StatusBadRequest, "Unknown notify rule."},
 }

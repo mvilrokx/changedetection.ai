@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/anthropics/anthropic-sdk-go/v2"
-
 	"changedetection/internal/browser"
 	"changedetection/internal/policy"
+
+	"github.com/anthropics/anthropic-sdk-go/v2"
 )
 
 const reportToolName = "report_result"
@@ -25,7 +25,11 @@ type toolCall struct {
 // executor carries out the model's tool calls in the exploration's browser session.
 type executor interface {
 	// Member runs a browser toolset member. An error is reported to the model.
-	Member(ctx context.Context, name string, input json.RawMessage) ([]anthropic.BetaToolResultBlockParamContentUnion, error)
+	Member(
+		ctx context.Context,
+		name string,
+		input json.RawMessage,
+	) ([]anthropic.BetaToolResultBlockParamContentUnion, error)
 	// Tab returns the tab's title and URL for browser_state. An error ends the exploration.
 	Tab(ctx context.Context) (title, url string, err error)
 	// RunRecipe runs a recipe in a fresh session, as a routine check will, and returns its extract. A rejection says
@@ -41,7 +45,8 @@ type executor interface {
 // hears about each call just before it runs; a skipped call did nothing, so it isn't one. dispatch returns the
 // accepted report when a report_result call was accepted, which ends the exploration, so no later call runs.
 func dispatch(ctx context.Context, x executor, site policy.Site, calls []toolCall,
-	step func(context.Context, toolCall) error, out io.Writer) ([]anthropic.BetaToolResultBlockParam, *accepted, error) {
+	step func(context.Context, toolCall) error, out io.Writer,
+) ([]anthropic.BetaToolResultBlockParam, *accepted, error) {
 	var results []anthropic.BetaToolResultBlockParam
 	failed := false
 	fail := func(r anthropic.BetaToolResultBlockParam, text string) {

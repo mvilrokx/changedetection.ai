@@ -15,12 +15,12 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/net/html"
-
 	"changedetection/internal/events"
 	"changedetection/internal/monitor"
 	"changedetection/internal/spend"
 	"changedetection/internal/store/db"
+
+	"golang.org/x/net/html"
 )
 
 // parseSSE splits a response body into its events.
@@ -155,9 +155,15 @@ func (noQueue) CancelExploration(int64) bool   { return false }
 func TestCreateRefusesAURLWhoseHostHasAPrivateAddress(t *testing.T) {
 	e := newEnv(t)
 	svc := monitor.New(e.store, events.New(), nil, nil, nil, noQueue{}, privateResolver{}, e.clock, nil)
-	h := New(Options{PublicPort: 9999, Store: e.store.Q(), Spend: e.ledger, Actions: svc, Bus: e.bus, Health: e.health,
-		Clock: e.clock, ScreenshotDir: e.screenshots}).Handler()
-	req := newRequest(http.MethodPost, "/monitors", strings.NewReader(`{"question":"Is it up?","url":"https://intranet.example.com/"}`))
+	h := New(Options{
+		PublicPort: 9999, Store: e.store.Q(), Spend: e.ledger, Actions: svc, Bus: e.bus, Health: e.health,
+		Clock: e.clock, ScreenshotDir: e.screenshots,
+	}).Handler()
+	req := newRequest(
+		http.MethodPost,
+		"/monitors",
+		strings.NewReader(`{"question":"Is it up?","url":"https://intranet.example.com/"}`),
+	)
 	req.Host = testHost
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
 	rec := record(h, req)
@@ -233,11 +239,18 @@ func TestExploringPageShowsTheFeedTheCostAndCancel(t *testing.T) {
 		"Exploring")
 	wantText(t, "the feed", element(doc, "feed"), stepOpened, stepRead, stepScript, "0:02", "0:28")
 	wantText(t, "the cost", element(doc, "exploration-cost"), "$0.08")
-	if got := buttons(element(doc, "monitor-body"))["Cancel"]; got != "confirm('Stop this exploration?') && @post('/monitors/"+itoa(id)+"/cancel')" {
+	if got := buttons(element(doc, "monitor-body"))["Cancel"]; got != "confirm('Stop this exploration?') && @post('/monitors/"+itoa(
+		id,
+	)+"/cancel')" {
 		t.Errorf("Cancel: data-on:click %q", got)
 	}
 	shell := element(doc, "monitor-page")
-	if want := "@get('/stream/monitors/" + itoa(id) + "', {retry: 'always', retryMaxCount: Infinity})"; attr(shell, "data-init") != want {
+	if want := "@get('/stream/monitors/" + itoa(
+		id,
+	) + "', {retry: 'always', retryMaxCount: Infinity})"; attr(
+		shell,
+		"data-init",
+	) != want {
 		t.Errorf("the page opens %q, want %q", attr(shell, "data-init"), want)
 	}
 }
@@ -246,7 +259,13 @@ func TestExploringPageSaysWhenTheExplorationIsQueued(t *testing.T) {
 	e := newEnv(t)
 	// A retried exploration waits in the queue: its monitor's latest check is the failed one before.
 	id := seedAt(t, e.store, t0, seedMonitor{question: "q", status: "exploring"})
-	addCheck(t, e.store, t0, id, seedCheck{kind: "exploration", outcome: "failed", ago: time.Hour, err: "a bot check didn't clear"})
+	addCheck(
+		t,
+		e.store,
+		t0,
+		id,
+		seedCheck{kind: "exploration", outcome: "failed", ago: time.Hour, err: "a bot check didn't clear"},
+	)
 	doc := monitorDoc(t, e, id)
 
 	wantText(t, "the feed", element(doc, "feed"), "Waiting for its turn")
@@ -262,15 +281,24 @@ func TestProposalPageShowsWhatToConfirm(t *testing.T) {
 		[]string{"feed", "timeline", "settings-form"})
 	wantText(t, "the answer", element(doc, "proposal"), "12 spots are free on Saturday", "Condition met", intervalWhy)
 	form := element(doc, "confirm-form")
-	if got, want := attr(form, "data-on:submit"), "@post('/monitors/"+itoa(id)+"/confirm', {contentType: 'form'})"; got != want {
+	if got, want := attr(
+		form,
+		"data-on:submit",
+	), "@post('/monitors/"+itoa(
+		id,
+	)+"/confirm', {contentType: 'form'})"; got != want {
 		t.Errorf("the confirm form's data-on:submit = %q, want %q", got, want)
 	}
-	condition := elements(form, func(n *html.Node) bool { return n.Data == "textarea" && attr(n, "name") == "condition" })
+	condition := elements(
+		form,
+		func(n *html.Node) bool { return n.Data == "textarea" && attr(n, "name") == "condition" },
+	)
 	if len(condition) != 1 || text(condition[0]) != "at least one spot is free on Saturday" {
 		t.Errorf("no condition textarea holding the proposed condition")
 	}
 	interval := elements(form, func(n *html.Node) bool { return attr(n, "name") == "interval" })
-	if len(interval) != 1 || attr(interval[0], "type") != "number" || attr(interval[0], "min") != "5" || attr(interval[0], "value") != "30" {
+	if len(interval) != 1 || attr(interval[0], "type") != "number" || attr(interval[0], "min") != "5" ||
+		attr(interval[0], "value") != "30" {
 		t.Errorf("no number input for the interval, minimum 5, holding 30")
 	}
 	b := buttons(element(doc, "monitor-body"))
@@ -302,7 +330,13 @@ func TestFailedPageSaysWhyAndOffersRetryAndDiscard(t *testing.T) {
 	id := seedFailedAt(t, e.store, t0)
 	doc := monitorDoc(t, e, id)
 
-	wantIDs(t, "exploration failed", doc, []string{"monitor-header", "failure"}, []string{"feed", "confirm-form", "timeline"})
+	wantIDs(
+		t,
+		"exploration failed",
+		doc,
+		[]string{"monitor-header", "failure"},
+		[]string{"feed", "confirm-form", "timeline"},
+	)
 	wantText(t, "the failure", element(doc, "failure"),
 		"Claude couldn't answer the question: the answer is only shown after signing in, and monitors can't sign in.")
 	b := buttons(element(doc, "monitor-body"))
@@ -331,8 +365,10 @@ func TestActivePageShowsTheMonitorItsTimelineAndItsSettings(t *testing.T) {
 	id := seedActiveAt(t, e.store, t0)
 	doc := monitorDoc(t, e, id)
 
-	wantIDs(t, "active", doc, []string{"monitor-header", "timeline", "last-check", "monitor-cost", "settings-form",
-		"settings-message", "condition-form", "condition-message"}, []string{"feed", "confirm-form", "failure"})
+	wantIDs(t, "active", doc, []string{
+		"monitor-header", "timeline", "last-check", "monitor-cost", "settings-form",
+		"settings-message", "condition-form", "condition-message",
+	}, []string{"feed", "confirm-form", "failure"})
 	wantText(t, "the header", element(doc, "monitor-header"), "Is the Gold Pro in stock?", "Active", "Condition met",
 		"In stock, ships in 2 days", "it is in stock")
 	wantText(t, "the last check", element(doc, "last-check"), "Routine check", "3m ago", "took 4s", "No change",
@@ -345,7 +381,9 @@ func TestActivePageShowsTheMonitorItsTimelineAndItsSettings(t *testing.T) {
 			t.Errorf("%s: data-on:click %q, want %q", label, b[label], want)
 		}
 	}
-	if want := "confirm('Delete this monitor and its history?') && @post('/monitors/" + itoa(id) + "/delete')"; b["Delete"] != want {
+	if want := "confirm('Delete this monitor and its history?') && @post('/monitors/" + itoa(
+		id,
+	) + "/delete')"; b["Delete"] != want {
 		t.Errorf("Delete: data-on:click %q, want %q", b["Delete"], want)
 	}
 	if _, ok := b["Resume"]; ok {
@@ -353,7 +391,12 @@ func TestActivePageShowsTheMonitorItsTimelineAndItsSettings(t *testing.T) {
 	}
 
 	settings := element(doc, "settings-form")
-	if got, want := attr(settings, "data-on:submit"), "@post('/monitors/"+itoa(id)+"/settings', {contentType: 'form'})"; got != want {
+	if got, want := attr(
+		settings,
+		"data-on:submit",
+	), "@post('/monitors/"+itoa(
+		id,
+	)+"/settings', {contentType: 'form'})"; got != want {
 		t.Errorf("the settings form's data-on:submit = %q, want %q", got, want)
 	}
 	names := map[string]*html.Node{}
@@ -365,7 +408,12 @@ func TestActivePageShowsTheMonitorItsTimelineAndItsSettings(t *testing.T) {
 			t.Errorf("the settings form has no field %s; it has %v", field, slices.Collect(mapKeys(names)))
 		}
 	}
-	if got, want := attr(element(doc, "condition-form"), "data-on:submit"), "@post('/monitors/"+itoa(id)+"/condition', {contentType: 'form'})"; got != want {
+	if got, want := attr(
+		element(doc, "condition-form"),
+		"data-on:submit",
+	), "@post('/monitors/"+itoa(
+		id,
+	)+"/condition', {contentType: 'form'})"; got != want {
 		t.Errorf("the condition form's data-on:submit = %q, want %q", got, want)
 	}
 }
@@ -434,9 +482,17 @@ func TestTimelineKeepsAboutFiftyEntries(t *testing.T) {
 	e := newEnv(t)
 	id := seed(t, e.store, seedMonitor{question: "q", status: "active", answer: "a", met: ptr(false), interval: 5})
 	for i := range 80 {
-		addCheck(t, e.store, t0, id, seedCheck{kind: "routine", outcome: "changed", ago: time.Duration(80-i) * time.Hour,
-			answer: fmt.Sprintf("answer %d", i), met: ptr(false)})
-		addCheck(t, e.store, t0, id, seedCheck{kind: "routine", outcome: "unchanged", ago: time.Duration(80-i)*time.Hour - time.Minute})
+		addCheck(t, e.store, t0, id, seedCheck{
+			kind: "routine", outcome: "changed", ago: time.Duration(80-i) * time.Hour,
+			answer: fmt.Sprintf("answer %d", i), met: ptr(false),
+		})
+		addCheck(
+			t,
+			e.store,
+			t0,
+			id,
+			seedCheck{kind: "routine", outcome: "unchanged", ago: time.Duration(80-i)*time.Hour - time.Minute},
+		)
 	}
 	got := timelineTexts(t, monitorDoc(t, e, id))
 	if len(got) < 45 || len(got) > 55 {
@@ -449,7 +505,11 @@ func TestTimelineKeepsAboutFiftyEntries(t *testing.T) {
 
 func TestPausedAndBrokenPagesShowTheirStatusAndControls(t *testing.T) {
 	e := newEnv(t)
-	paused := seed(t, e.store, seedMonitor{question: "Is the concert on?", status: "paused", answer: "Yes", met: ptr(true), interval: 60})
+	paused := seed(
+		t,
+		e.store,
+		seedMonitor{question: "Is the concert on?", status: "paused", answer: "Yes", met: ptr(true), interval: 60},
+	)
 	broken := seedBrokenAt(t, e.store, t0)
 
 	doc := monitorDoc(t, e, paused)
@@ -530,17 +590,40 @@ func checkOnlyEscaped(t *testing.T, where, page string, values ...string) {
 
 func TestMonitorPagesShowPageDerivedTextOnlyEscaped(t *testing.T) {
 	e := newEnv(t)
-	proposal := seed(t, e.store, seedMonitor{question: xssQuestion, status: "awaiting_confirmation", answer: xssAnswer,
-		met: ptr(true), interval: 30, condition: xssCondition, intervalReason: xssAnswer})
-	c := addCheck(t, e.store, t0, proposal, seedCheck{kind: "exploration", outcome: "succeeded", ago: time.Minute, answer: xssAnswer})
+	proposal := seed(t, e.store, seedMonitor{
+		question: xssQuestion, status: "awaiting_confirmation", answer: xssAnswer,
+		met: ptr(true), interval: 30, condition: xssCondition, intervalReason: xssAnswer,
+	})
+	c := addCheck(
+		t,
+		e.store,
+		t0,
+		proposal,
+		seedCheck{kind: "exploration", outcome: "succeeded", ago: time.Minute, answer: xssAnswer},
+	)
 	addRecipe(t, e.store, t0, proposal, c, "https://shop.example.com/item?q=\"><script>alert(6)</script>", xssJS)
-	checkOnlyEscaped(t, "awaiting confirmation", e.do(t, http.MethodGet, "/monitors/"+itoa(proposal), nil).Body.String(),
-		xssQuestion, xssAnswer, xssCondition, xssJS)
+	checkOnlyEscaped(
+		t,
+		"awaiting confirmation",
+		e.do(t, http.MethodGet, "/monitors/"+itoa(proposal), nil).Body.String(),
+		xssQuestion,
+		xssAnswer,
+		xssCondition,
+		xssJS,
+	)
 
-	active := seed(t, e.store, seedMonitor{question: xssQuestion, status: "active", answer: xssAnswer, met: ptr(true),
-		interval: 30, condition: xssCondition})
+	active := seed(t, e.store, seedMonitor{
+		question: xssQuestion, status: "active", answer: xssAnswer, met: ptr(true),
+		interval: 30, condition: xssCondition,
+	})
 	addCheck(t, e.store, t0, active, seedCheck{kind: "routine", outcome: "recipe_failure", ago: time.Hour, err: xssJS})
-	addCheck(t, e.store, t0, active, seedCheck{kind: "routine", outcome: "changed", ago: time.Minute, answer: xssAnswer})
+	addCheck(
+		t,
+		e.store,
+		t0,
+		active,
+		seedCheck{kind: "routine", outcome: "changed", ago: time.Minute, answer: xssAnswer},
+	)
 	checkOnlyEscaped(t, "active", e.do(t, http.MethodGet, "/monitors/"+itoa(active), nil).Body.String(),
 		xssQuestion, xssAnswer, xssCondition, xssJS)
 
@@ -575,8 +658,10 @@ func TestConfirmShowsItsRefusalsInline(t *testing.T) {
 		want     string
 	}{
 		{"interval under 5", fmt.Errorf("%w: 3 minutes", monitor.ErrIntervalTooShort), "3", "The interval must be at least 5 minutes."},
-		{"budget used up", fmt.Errorf("monitor 5: judge the condition: %w", spend.ErrBudgetExhausted), "30",
-			"This month's AI budget is used up."},
+		{
+			"budget used up", fmt.Errorf("monitor 5: judge the condition: %w", spend.ErrBudgetExhausted), "30",
+			"This month's AI budget is used up.",
+		},
 		{"empty condition", monitor.ErrEmptyCondition, "30", "Enter a condition."},
 		{"not a number", nil, "half an hour", "Enter the interval in whole minutes."},
 	} {
@@ -623,8 +708,10 @@ func TestDiscardRetryAndCancelCallTheService(t *testing.T) {
 
 func TestMonitorSettingsAreValidatedAndSaved(t *testing.T) {
 	e := newEnv(t)
-	form := url.Values{"interval": {"60"}, "notify_rule": {"any_change"}, "muted": {"on"},
-		"override_urls": {"ntfy://ntfy.sh/topic\r\n\r\n generic+https://example.com/hook \r\n"}}
+	form := url.Values{
+		"interval": {"60"}, "notify_rule": {"any_change"}, "muted": {"on"},
+		"override_urls": {"ntfy://ntfy.sh/topic\r\n\r\n generic+https://example.com/hook \r\n"},
+	}
 	code, got := e.postForm(t, "/monitors/5/settings", form)
 	if code != http.StatusOK || !strings.Contains(text(element(parse(t, got), "settings-message")), "Saved.") {
 		t.Errorf("valid settings: status %d, patched %q; want Saved.", code, got)
@@ -652,8 +739,11 @@ func TestMonitorSettingsAreValidatedAndSaved(t *testing.T) {
 		want string
 	}{
 		{nil, url.Values{"interval": {"soon"}, "notify_rule": {"becomes_true"}}, "Enter the interval in whole minutes."},
-		{fmt.Errorf("%w: 2", monitor.ErrIntervalTooShort), url.Values{"interval": {"2"}, "notify_rule": {"becomes_true"}},
-			"at least 5 minutes"},
+		{
+			fmt.Errorf("%w: 2", monitor.ErrIntervalTooShort),
+			url.Values{"interval": {"2"}, "notify_rule": {"becomes_true"}},
+			"at least 5 minutes",
+		},
 	} {
 		e.actions.err = tt.err
 		_, got := e.postForm(t, "/monitors/5/settings", tt.form)
@@ -666,12 +756,20 @@ func TestMonitorSettingsAreValidatedAndSaved(t *testing.T) {
 func TestEditConditionShowsItsResultInline(t *testing.T) {
 	e := newEnv(t)
 	code, got := e.postForm(t, "/monitors/5/condition", url.Values{"condition": {"in stock"}})
-	if msg := element(parse(t, got), "condition-message"); code != http.StatusOK || msg == nil || !strings.Contains(text(msg), "Saved.") {
+	if msg := element(
+		parse(t, got),
+		"condition-message",
+	); code != http.StatusOK || msg == nil ||
+		!strings.Contains(text(msg), "Saved.") {
 		t.Errorf("an edited condition: status %d, patched %q; want Saved.", code, got)
 	}
 	e.actions.err = fmt.Errorf("monitor 5: judge the condition: %w", spend.ErrBudgetExhausted)
 	_, got = e.postForm(t, "/monitors/5/condition", url.Values{"condition": {"in stock"}})
-	if msg := element(parse(t, got), "condition-message"); msg == nil || !strings.Contains(text(msg), "budget is used up") {
+	if msg := element(
+		parse(t, got),
+		"condition-message",
+	); msg == nil ||
+		!strings.Contains(text(msg), "budget is used up") {
 		t.Errorf("a refused condition: patched %q, want the budget message", got)
 	}
 }
@@ -745,8 +843,14 @@ func TestMonitorStreamSendsTheBodyWhenTheStatusChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := q.RecordProposal(t.Context(), db.RecordProposalParams{
-		Condition: ns("it is in stock"), IntervalMinutes: sql.NullInt64{Int64: 30, Valid: true}, IntervalReason: ns("r"), LastExtract: ns("x"),
-		LastAnswer: ns("In stock"), ID: id,
+		Condition: ns(
+			"it is in stock",
+		),
+		IntervalMinutes: sql.NullInt64{Int64: 30, Valid: true},
+		IntervalReason:  ns("r"),
+		LastExtract:     ns("x"),
+		LastAnswer:      ns("In stock"),
+		ID:              id,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -764,8 +868,10 @@ func TestMonitorStreamUpdatesTheTimelineOnACheck(t *testing.T) {
 	stream := e.openMonitorStream(t, id)
 	stream.next(t)
 
-	addCheck(t, e.store, t0, id, seedCheck{kind: "routine", outcome: "changed", ago: 10 * time.Second,
-		answer: "Sold out again", met: ptr(false)})
+	addCheck(t, e.store, t0, id, seedCheck{
+		kind: "routine", outcome: "changed", ago: 10 * time.Second,
+		answer: "Sold out again", met: ptr(false),
+	})
 	e.bus.Publish(events.Event{Kind: events.KindCheckFinished, MonitorID: id, At: t0})
 
 	ev := stream.next(t)
@@ -845,7 +951,13 @@ func TestScreenshotServesOnlyThisMonitorsFilesInTheScreenshotDirectory(t *testin
 	id, good := seedProposalAt(t, e.store, t0, inside)
 	_, otherCheck := seedProposalAt(t, e.store, t0, inside)
 	shot := func(path string) int64 {
-		return addCheck(t, e.store, t0, id, seedCheck{kind: "exploration", outcome: "succeeded", ago: time.Minute, screenshot: path})
+		return addCheck(
+			t,
+			e.store,
+			t0,
+			id,
+			seedCheck{kind: "exploration", outcome: "succeeded", ago: time.Minute, screenshot: path},
+		)
 	}
 	dotdot := shot(filepath.Join(e.screenshots, "..", "secret.png"))
 	relative := shot("../secret.png")
@@ -854,7 +966,8 @@ func TestScreenshotServesOnlyThisMonitorsFilesInTheScreenshotDirectory(t *testin
 	none := addCheck(t, e.store, t0, id, seedCheck{kind: "routine", outcome: "unchanged", ago: time.Minute})
 
 	rec := e.do(t, http.MethodGet, screenshotURL(id, good), nil)
-	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/png" || rec.Body.String() != string(png) {
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/png" ||
+		rec.Body.String() != string(png) {
 		t.Errorf("a screenshot in the directory: status %d, type %q, %d bytes; want the PNG", rec.Code,
 			rec.Header().Get("Content-Type"), rec.Body.Len())
 	}

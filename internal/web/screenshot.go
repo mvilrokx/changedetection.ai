@@ -27,7 +27,11 @@ func (s *Server) screenshot(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		slog.Error("web: read a screenshot's check", "check", checkID, "err", err)
-		http.Error(w, "The screenshot couldn't be loaded. The app's log has the details.", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"The screenshot couldn't be loaded. The app's log has the details.",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 	f, err := s.openScreenshot(c.ScreenshotPath.String)
@@ -40,7 +44,11 @@ func (s *Server) screenshot(w http.ResponseWriter, r *http.Request) {
 	info, err := f.Stat()
 	if err != nil {
 		slog.Error("web: read a screenshot", "check", checkID, "err", err)
-		http.Error(w, "The screenshot couldn't be loaded. The app's log has the details.", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"The screenshot couldn't be loaded. The app's log has the details.",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 	w.Header().Set("Content-Type", "image/png")

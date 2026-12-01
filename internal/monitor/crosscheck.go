@@ -66,7 +66,11 @@ func (s *Service) crossCheck(ctx context.Context, m db.Monitor, checkID int64) (
 		MonitorID: m.ID,
 		Kind:      JobCrosscheckEscalation,
 		Priority:  PriorityCrosscheckEscalation,
-		Reason:    fmt.Sprintf("the weekly cross-check found condition_met %t, the last check %t", met, m.LastConditionMet.Bool),
+		Reason: fmt.Sprintf(
+			"the weekly cross-check found condition_met %t, the last check %t",
+			met,
+			m.LastConditionMet.Bool,
+		),
 	})
 	return outcomeSucceeded, "disagreed, escalated", nil
 }

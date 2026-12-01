@@ -34,7 +34,12 @@ func TestSeedForVisualCheck(t *testing.T) {
 	now := time.Now()
 	seedDashboardAt(t, st, now)
 	ledger := spend.NewLedger(st, time.Now, events.New())
-	if _, err := ledger.Record(t.Context(), nil, nil, []spend.Attempt{{Model: "claude-haiku-5-5", CostUSD: 0.37}}); err != nil {
+	if _, err := ledger.Record(
+		t.Context(),
+		nil,
+		nil,
+		[]spend.Attempt{{Model: "claude-haiku-5-5", CostUSD: 0.37}},
+	); err != nil {
 		t.Fatal(err)
 	}
 

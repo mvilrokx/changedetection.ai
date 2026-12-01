@@ -61,14 +61,29 @@ func TestRecordWritesOneRowPerAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateMonitor: %v", err)
 	}
-	c, err := s.Q().InsertCheck(ctx, db.InsertCheckParams{MonitorID: m.ID, Kind: "exploration", StartedAt: at.Format(time.RFC3339)})
+	c, err := s.Q().
+		InsertCheck(ctx, db.InsertCheckParams{MonitorID: m.ID, Kind: "exploration", StartedAt: at.Format(time.RFC3339)})
 	if err != nil {
 		t.Fatalf("InsertCheck: %v", err)
 	}
 	l := NewLedger(s, (&clock{at}).now, events.New())
 	attempts := []Attempt{
-		{Model: "claude-opus-5-5", InputTokens: 1, CacheWriteTokens: 2, CacheReadTokens: 3, OutputTokens: 4, CostUSD: 0.25},
-		{Model: "claude-opus-5", InputTokens: 5, CacheWriteTokens: 6, CacheReadTokens: 7, OutputTokens: 8, CostUSD: 0.5},
+		{
+			Model:            "claude-opus-5-5",
+			InputTokens:      1,
+			CacheWriteTokens: 2,
+			CacheReadTokens:  3,
+			OutputTokens:     4,
+			CostUSD:          0.25,
+		},
+		{
+			Model:            "claude-opus-5",
+			InputTokens:      5,
+			CacheWriteTokens: 6,
+			CacheReadTokens:  7,
+			OutputTokens:     8,
+			CostUSD:          0.5,
+		},
 		{Model: "claude-haiku-5-5", InputTokens: 9, OutputTokens: 10, CostUSD: 0.125},
 	}
 
@@ -205,7 +220,8 @@ func TestMonitorAndCheckSpend(t *testing.T) {
 	}
 	newCheck := func(monitorID int64) int64 {
 		t.Helper()
-		c, err := s.Q().InsertCheck(ctx, db.InsertCheckParams{MonitorID: monitorID, Kind: "exploration", StartedAt: at.Format(time.RFC3339)})
+		c, err := s.Q().
+			InsertCheck(ctx, db.InsertCheckParams{MonitorID: monitorID, Kind: "exploration", StartedAt: at.Format(time.RFC3339)})
 		if err != nil {
 			t.Fatalf("InsertCheck: %v", err)
 		}
@@ -217,7 +233,12 @@ func TestMonitorAndCheckSpend(t *testing.T) {
 	l := NewLedger(s, c.now, events.New())
 	spend := func(monitorID, checkID *int64, cost float64) {
 		t.Helper()
-		if _, err := l.Record(ctx, monitorID, checkID, []Attempt{{Model: "claude-opus-5-5", CostUSD: cost}}); err != nil {
+		if _, err := l.Record(
+			ctx,
+			monitorID,
+			checkID,
+			[]Attempt{{Model: "claude-opus-5-5", CostUSD: cost}},
+		); err != nil {
 			t.Fatalf("Record: %v", err)
 		}
 	}

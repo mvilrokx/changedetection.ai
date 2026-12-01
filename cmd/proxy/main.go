@@ -36,7 +36,9 @@ func run(logger *slog.Logger) error {
 	}
 	// Not fatal: behind NAT, as on a laptop, the host has no public address to deny.
 	if len(deny) == 0 {
-		logger.Warn("PROXY_DENY_CIDRS is empty: if this host has a public IP, set it, or the browser can reach this host's services through the proxy")
+		logger.Warn(
+			"PROXY_DENY_CIDRS is empty: if this host has a public IP, set it, or the browser can reach this host's services through the proxy",
+		)
 	}
 
 	srv := &http.Server{

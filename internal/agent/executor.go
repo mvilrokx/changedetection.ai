@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/anthropics/anthropic-sdk-go/v2"
-
 	"changedetection/internal/browser"
 	"changedetection/internal/policy"
+
+	"github.com/anthropics/anthropic-sdk-go/v2"
 )
 
 // browserExecutor runs the model's calls against the exploration's tab, and report_result's recipe in a fresh
@@ -30,7 +30,11 @@ func openBrowserExecutor(ctx context.Context, b *browser.Browser, site policy.Si
 	return &browserExecutor{browser: b, session: s, site: site}, nil
 }
 
-func (x *browserExecutor) Member(ctx context.Context, name string, input json.RawMessage) ([]anthropic.BetaToolResultBlockParamContentUnion, error) {
+func (x *browserExecutor) Member(
+	ctx context.Context,
+	name string,
+	input json.RawMessage,
+) ([]anthropic.BetaToolResultBlockParamContentUnion, error) {
 	content, err := x.member(ctx, name, input)
 	// Even a failed action can have moved the page, so the site lock runs after every member.
 	if siteErr := x.session.CheckSite(ctx); siteErr != nil {
@@ -50,7 +54,11 @@ func (x *browserExecutor) Member(ctx context.Context, name string, input json.Ra
 	return content, nil
 }
 
-func (x *browserExecutor) member(ctx context.Context, name string, input json.RawMessage) ([]anthropic.BetaToolResultBlockParamContentUnion, error) {
+func (x *browserExecutor) member(
+	ctx context.Context,
+	name string,
+	input json.RawMessage,
+) ([]anthropic.BetaToolResultBlockParamContentUnion, error) {
 	var common struct {
 		TabID string `json:"tab_id"`
 	}
@@ -84,7 +92,10 @@ func (x *browserExecutor) member(ctx context.Context, name string, input json.Ra
 		if !in.JSON.Depth.Valid() {
 			depth = browser.DefaultReadPageDepth
 		}
-		out, err := x.session.ReadPage(ctx, browser.ReadPageOptions{Filter: string(in.Filter), Depth: depth, Ref: in.Ref})
+		out, err := x.session.ReadPage(
+			ctx,
+			browser.ReadPageOptions{Filter: string(in.Filter), Depth: depth, Ref: in.Ref},
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -149,7 +160,13 @@ func (x *browserExecutor) member(ctx context.Context, name string, input json.Ra
 		if !in.JSON.ScrollAmount.Valid() {
 			amount = browser.DefaultScrollAmount
 		}
-		if err := x.session.Scroll(ctx, float64(in.Target.X), float64(in.Target.Y), string(in.ScrollDirection), amount); err != nil {
+		if err := x.session.Scroll(
+			ctx,
+			float64(in.Target.X),
+			float64(in.Target.Y),
+			string(in.ScrollDirection),
+			amount,
+		); err != nil {
 			return nil, err
 		}
 		return text(fmt.Sprintf("Scrolled %s by %d.", in.ScrollDirection, amount)), nil

@@ -14,10 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/anthropics/anthropic-sdk-go/v2"
-	"github.com/anthropics/anthropic-sdk-go/v2/option"
-	"golang.org/x/sync/errgroup"
-
 	"changedetection/internal/agent"
 	"changedetection/internal/browser"
 	"changedetection/internal/events"
@@ -28,6 +24,10 @@ import (
 	"changedetection/internal/spend"
 	"changedetection/internal/store"
 	"changedetection/internal/web"
+
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
+	"golang.org/x/sync/errgroup"
 )
 
 // How often to deliver due notifications, and how the browser is watched. Tests shorten the browser's.

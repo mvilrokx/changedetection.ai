@@ -10,10 +10,10 @@ import (
 	"io/fs"
 	"net/url"
 
+	"changedetection/internal/store/db"
+
 	"github.com/pressly/goose/v3"
 	_ "modernc.org/sqlite"
-
-	"changedetection/internal/store/db"
 )
 
 //go:embed migrations/*.sql

@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"changedetection/internal/policy"
+
 	"github.com/chromedp/cdproto"
 	cdpbrowser "github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
@@ -16,8 +18,6 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
-
-	"changedetection/internal/policy"
 )
 
 const (

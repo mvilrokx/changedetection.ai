@@ -29,7 +29,14 @@ type Actions interface {
 	Resume(ctx context.Context, id int64) error
 	ReExplore(ctx context.Context, id int64) error
 	EditCondition(ctx context.Context, id int64, condition string) error
-	UpdateSettings(ctx context.Context, id int64, intervalMinutes int, notifyRule string, muted bool, overrideURLs string) error
+	UpdateSettings(
+		ctx context.Context,
+		id int64,
+		intervalMinutes int,
+		notifyRule string,
+		muted bool,
+		overrideURLs string,
+	) error
 	Delete(ctx context.Context, id int64) error
 }
 

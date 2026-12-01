@@ -64,7 +64,12 @@ func runRecipe(t *testing.T, handler http.Handler, path, js string) (RecipeOutco
 	return runRecipeCtx(t, t.Context(), handler, path, js)
 }
 
-func runRecipeCtx(t *testing.T, ctx context.Context, handler http.Handler, path, js string) (RecipeOutcome, time.Duration) {
+func runRecipeCtx(
+	t *testing.T,
+	ctx context.Context,
+	handler http.Handler,
+	path, js string,
+) (RecipeOutcome, time.Duration) {
 	t.Helper()
 	base := serve(t, handler)
 	s, err := connect(t).NewSession(t.Context(), inttestSite)

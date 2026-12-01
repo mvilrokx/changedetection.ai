@@ -106,30 +106,42 @@ func (f *fakeActions) called() []string {
 }
 
 func (f *fakeActions) CheckNow(_ context.Context, id int64) error { return f.record("CheckNow %d", id) }
-func (f *fakeActions) Pause(_ context.Context, id int64) error    { return f.record("Pause %d", id) }
-func (f *fakeActions) Resume(_ context.Context, id int64) error   { return f.record("Resume %d", id) }
-func (f *fakeActions) Delete(_ context.Context, id int64) error   { return f.record("Delete %d", id) }
+
+func (f *fakeActions) Pause(_ context.Context, id int64) error { return f.record("Pause %d", id) }
+
+func (f *fakeActions) Resume(_ context.Context, id int64) error { return f.record("Resume %d", id) }
+
+func (f *fakeActions) Delete(_ context.Context, id int64) error { return f.record("Delete %d", id) }
+
 func (f *fakeActions) ReExplore(_ context.Context, id int64) error {
 	return f.record("ReExplore %d", id)
 }
+
 func (f *fakeActions) EditCondition(_ context.Context, id int64, condition string) error {
 	return f.record("EditCondition %d %q", id, condition)
 }
+
 func (f *fakeActions) Create(_ context.Context, question, rawURL string) (int64, error) {
 	return f.newID, f.record("Create %q %q", question, rawURL)
 }
+
 func (f *fakeActions) Confirm(_ context.Context, id int64, condition string, intervalMinutes int) error {
 	return f.record("Confirm %d %q %d", id, condition, intervalMinutes)
 }
+
 func (f *fakeActions) Discard(_ context.Context, id int64) error { return f.record("Discard %d", id) }
+
 func (f *fakeActions) RetryExploration(_ context.Context, id int64) error {
 	return f.record("RetryExploration %d", id)
 }
+
 func (f *fakeActions) CancelExploration(_ context.Context, id int64) error {
 	return f.record("CancelExploration %d", id)
 }
+
 func (f *fakeActions) UpdateSettings(_ context.Context, id int64, intervalMinutes int, notifyRule string, muted bool,
-	overrideURLs string) error {
+	overrideURLs string,
+) error {
 	return f.record("UpdateSettings %d %d %q %t %q", id, intervalMinutes, notifyRule, muted, overrideURLs)
 }
 
@@ -351,7 +363,10 @@ func seedAt(t *testing.T, st *store.Store, now time.Time, m seedMonitor) int64 {
 	}
 	if m.checkedAgo != 0 {
 		at := now.Add(-m.checkedAgo)
-		c, err := q.InsertCheck(ctx, db.InsertCheckParams{MonitorID: mon.ID, Kind: "routine", StartedAt: ts(at.Add(-5 * time.Second))})
+		c, err := q.InsertCheck(
+			ctx,
+			db.InsertCheckParams{MonitorID: mon.ID, Kind: "routine", StartedAt: ts(at.Add(-5 * time.Second))},
+		)
 		must(err)
 		must(q.FinishCheckOutcome(ctx, db.FinishCheckOutcomeParams{
 			FinishedAt: ns(ts(at)), Outcome: ns("unchanged"), ID: c.ID,

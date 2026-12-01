@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/a-h/templ"
-	"github.com/starfederation/datastar-go/datastar"
-
 	"changedetection/internal/events"
 	"changedetection/internal/web/components"
+
+	"github.com/a-h/templ"
+	"github.com/starfederation/datastar-go/datastar"
 )
 
 // timesEvery is how often a stream re-renders relative times such as "checked 40s ago".
@@ -85,7 +85,12 @@ func (s *Server) sendDashboard(ctx context.Context, sse *datastar.ServerSentEven
 
 // sendChange re-renders the summary and monitorID's row. A monitor that is new to this stream, or gone, changes the
 // list itself, so the whole list is sent and known updated.
-func (s *Server) sendChange(ctx context.Context, sse *datastar.ServerSentEventGenerator, monitorID int64, known map[int64]bool) error {
+func (s *Server) sendChange(
+	ctx context.Context,
+	sse *datastar.ServerSentEventGenerator,
+	monitorID int64,
+	known map[int64]bool,
+) error {
 	set, err := s.loadMonitors(ctx)
 	if err != nil {
 		return err

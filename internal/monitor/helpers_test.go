@@ -93,7 +93,11 @@ func (j *fakeJudge) JudgeChange(_ context.Context, in judge.ChangeInput) (judge.
 	return j.verdict, j.changeErr
 }
 
-func (j *fakeJudge) AnswersDiffer(_ context.Context, oldAnswer, newAnswer, question string, monitorID, checkID int64) (bool, error) {
+func (j *fakeJudge) AnswersDiffer(
+	_ context.Context,
+	oldAnswer, newAnswer, question string,
+	monitorID, checkID int64,
+) (bool, error) {
 	j.differCalls = append(j.differCalls, differCall{oldAnswer, newAnswer, question, monitorID, checkID})
 	return j.differ, j.differErr
 }
@@ -280,7 +284,10 @@ func (h *harness) createMonitor(s monitorSetup) db.Monitor {
 			h.t.Fatalf("PauseMonitor: %v", err)
 		}
 	}
-	if err := q.SetActiveSince(ctx, db.SetActiveSinceParams{ActiveSince: nullString(ts(s.activeSince)), ID: m.ID}); err != nil {
+	if err := q.SetActiveSince(
+		ctx,
+		db.SetActiveSinceParams{ActiveSince: nullString(ts(s.activeSince)), ID: m.ID},
+	); err != nil {
 		h.t.Fatalf("SetActiveSince: %v", err)
 	}
 	r, err := q.CreateRecipe(ctx, db.CreateRecipeParams{
@@ -342,7 +349,8 @@ func (h *harness) insertCheckAt(monitorID int64, kind string, at time.Time) db.C
 
 func (h *harness) checks(monitorID int64) []db.Check {
 	h.t.Helper()
-	cs, err := h.store.Q().ListRecentChecks(context.Background(), db.ListRecentChecksParams{MonitorID: monitorID, Limit: 100})
+	cs, err := h.store.Q().
+		ListRecentChecks(context.Background(), db.ListRecentChecksParams{MonitorID: monitorID, Limit: 100})
 	if err != nil {
 		h.t.Fatalf("ListRecentChecks: %v", err)
 	}

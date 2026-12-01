@@ -59,13 +59,20 @@ func addCheck(t *testing.T, st *store.Store, now time.Time, monitorID int64, c s
 func addUnchanged(t *testing.T, st *store.Store, now time.Time, monitorID int64, n int, newest, gap time.Duration) {
 	t.Helper()
 	for i := range n {
-		addCheck(t, st, now, monitorID, seedCheck{kind: "routine", outcome: "unchanged", ago: newest + time.Duration(i)*gap})
+		addCheck(
+			t,
+			st,
+			now,
+			monitorID,
+			seedCheck{kind: "routine", outcome: "unchanged", ago: newest + time.Duration(i)*gap},
+		)
 	}
 }
 
 func addStep(t *testing.T, st *store.Store, checkID int64, at time.Time, text string) {
 	t.Helper()
-	if _, err := st.Q().InsertStep(context.Background(), db.InsertStepParams{CheckID: checkID, At: ts(at), Text: text}); err != nil {
+	if _, err := st.Q().
+		InsertStep(context.Background(), db.InsertStepParams{CheckID: checkID, At: ts(at), Text: text}); err != nil {
 		t.Fatalf("InsertStep: %v", err)
 	}
 }
@@ -88,7 +95,8 @@ func addRecipe(t *testing.T, st *store.Store, now time.Time, monitorID, checkID 
 	if err != nil {
 		t.Fatalf("CreateRecipe: %v", err)
 	}
-	if err := st.Q().SetMonitorRecipe(ctx, db.SetMonitorRecipeParams{CurrentRecipeID: nullID(r.ID), ID: monitorID}); err != nil {
+	if err := st.Q().
+		SetMonitorRecipe(ctx, db.SetMonitorRecipeParams{CurrentRecipeID: nullID(r.ID), ID: monitorID}); err != nil {
 		t.Fatalf("SetMonitorRecipe: %v", err)
 	}
 }
@@ -180,8 +188,14 @@ func seedFailedAt(t *testing.T, st *store.Store, now time.Time) int64 {
 func seedActiveAt(t *testing.T, st *store.Store, now time.Time) int64 {
 	t.Helper()
 	id := seedAt(t, st, now, seedMonitor{
-		question: "Is the Gold Pro in stock?", url: "https://firewalla.com/products/gold-pro", site: "firewalla.com",
-		status: "active", answer: "In stock, ships in 2 days", met: ptr(true), interval: 30, condition: "it is in stock",
+		question:    "Is the Gold Pro in stock?",
+		url:         "https://firewalla.com/products/gold-pro",
+		site:        "firewalla.com",
+		status:      "active",
+		answer:      "In stock, ships in 2 days",
+		met:         ptr(true),
+		interval:    30,
+		condition:   "it is in stock",
 		nextCheckIn: 12 * time.Minute,
 	})
 	explored := addCheck(t, st, now, id, seedCheck{
@@ -191,31 +205,49 @@ func seedActiveAt(t *testing.T, st *store.Store, now time.Time) int64 {
 		"document.querySelector('.stock-status').innerText")
 	addUnchanged(t, st, now, id, 20, 60*time.Hour+30*time.Minute, 30*time.Minute)
 	for _, ago := range []time.Duration{60 * time.Hour, 59*time.Hour + 30*time.Minute} {
-		addCheck(t, st, now, id, seedCheck{kind: "routine", outcome: "transient_error", ago: ago,
-			err: "net::ERR_CONNECTION_TIMED_OUT loading https://firewalla.com/products/gold-pro"})
+		addCheck(t, st, now, id, seedCheck{
+			kind: "routine", outcome: "transient_error", ago: ago,
+			err: "net::ERR_CONNECTION_TIMED_OUT loading https://firewalla.com/products/gold-pro",
+		})
 	}
 	for _, ago := range []time.Duration{59 * time.Hour, 58*time.Hour + 30*time.Minute} {
-		addCheck(t, st, now, id, seedCheck{kind: "routine", outcome: "recipe_failure", ago: ago,
-			err: "the extract was empty after 15 s"})
+		addCheck(t, st, now, id, seedCheck{
+			kind: "routine", outcome: "recipe_failure", ago: ago,
+			err: "the extract was empty after 15 s",
+		})
 	}
-	addCheck(t, st, now, id, seedCheck{kind: "repair", outcome: "succeeded", ago: 58 * time.Hour, answer: "Sold out",
-		met: ptr(false)})
+	addCheck(t, st, now, id, seedCheck{
+		kind: "repair", outcome: "succeeded", ago: 58 * time.Hour, answer: "Sold out",
+		met: ptr(false),
+	})
 	addUnchanged(t, st, now, id, 40, 26*time.Hour+30*time.Minute, 30*time.Minute)
-	first := addCheck(t, st, now, id, seedCheck{kind: "routine", outcome: "changed", ago: 26 * time.Hour,
-		answer: "In stock", met: ptr(true)})
-	addNotification(t, st, now, id, first, seedNotification{status: "failed", title: "✓ Is the Gold Pro in stock?",
+	first := addCheck(t, st, now, id, seedCheck{
+		kind: "routine", outcome: "changed", ago: 26 * time.Hour,
+		answer: "In stock", met: ptr(true),
+	})
+	addNotification(t, st, now, id, first, seedNotification{
+		status: "failed", title: "✓ Is the Gold Pro in stock?",
 		message: "In stock — https://firewalla.com/products/gold-pro", lastErr: slackErr, attempts: 5,
-		ago: 26*time.Hour - 10*time.Second})
+		ago: 26*time.Hour - 10*time.Second,
+	})
 	addUnchanged(t, st, now, id, 40, 5*time.Hour+30*time.Minute, 30*time.Minute)
-	second := addCheck(t, st, now, id, seedCheck{kind: "routine", outcome: "changed", ago: 5 * time.Hour,
-		answer: "In stock, ships in 2 days", met: ptr(true)})
-	addNotification(t, st, now, id, second, seedNotification{status: "sent", title: "✓ Is the Gold Pro in stock?",
+	second := addCheck(t, st, now, id, seedCheck{
+		kind: "routine", outcome: "changed", ago: 5 * time.Hour,
+		answer: "In stock, ships in 2 days", met: ptr(true),
+	})
+	addNotification(t, st, now, id, second, seedNotification{
+		status: "sent", title: "✓ Is the Gold Pro in stock?",
 		message: "In stock, ships in 2 days — https://firewalla.com/products/gold-pro", attempts: 1,
-		ago: 5*time.Hour - 10*time.Second})
-	cross := addCheck(t, st, now, id, seedCheck{kind: "crosscheck", outcome: "succeeded", ago: 2 * time.Hour,
-		answer: "In stock", met: ptr(true), err: "cross-check OK"})
-	addNotification(t, st, now, id, 0, seedNotification{kind: "stale", status: "muted", title: "⚠ Is the Gold Pro in stock?",
-		message: "No check has succeeded for a day.", ago: 90 * time.Minute})
+		ago: 5*time.Hour - 10*time.Second,
+	})
+	cross := addCheck(t, st, now, id, seedCheck{
+		kind: "crosscheck", outcome: "succeeded", ago: 2 * time.Hour,
+		answer: "In stock", met: ptr(true), err: "cross-check OK",
+	})
+	addNotification(t, st, now, id, 0, seedNotification{
+		kind: "stale", status: "muted", title: "⚠ Is the Gold Pro in stock?",
+		message: "No check has succeeded for a day.", ago: 90 * time.Minute,
+	})
 	addUnchanged(t, st, now, id, 3, 3*time.Minute, 30*time.Minute)
 	addSpend(t, st, id, cross, now.Add(-time.Hour), 0.40)
 	addSpend(t, st, id, second, now.Add(-30*time.Minute), 0.02)
@@ -229,24 +261,38 @@ func seedBrokenAt(t *testing.T, st *store.Store, now time.Time) int64 {
 		question: "What does the Switch X cost?", url: "https://store.example.com/switch-x", site: "example.com",
 		status: "broken", answer: "$199", met: ptr(false), interval: 60, stale: true, condition: "it costs under $150",
 	})
-	explored := addCheck(t, st, now, id, seedCheck{kind: "exploration", outcome: "succeeded", ago: 80 * time.Hour,
-		answer: "$199", met: ptr(false)})
+	explored := addCheck(t, st, now, id, seedCheck{
+		kind: "exploration", outcome: "succeeded", ago: 80 * time.Hour,
+		answer: "$199", met: ptr(false),
+	})
 	addRecipe(t, st, now.Add(-80*time.Hour), id, explored, "https://store.example.com/switch-x",
 		"document.querySelector('.price').textContent")
 	addUnchanged(t, st, now, id, 30, 28*time.Hour, time.Hour)
-	addCheck(t, st, now, id, seedCheck{kind: "routine", outcome: "recipe_failure", ago: 27 * time.Hour,
-		err: "HTTP 404 on the recipe URL"})
-	addCheck(t, st, now, id, seedCheck{kind: "routine", outcome: "recipe_failure", ago: 26 * time.Hour,
-		err: "HTTP 404 on the recipe URL"})
-	addCheck(t, st, now, id, seedCheck{kind: "repair", outcome: "failed", ago: 26*time.Hour - time.Minute,
-		err: "the page doesn't contain what the question asks about"})
-	addCheck(t, st, now, id, seedCheck{kind: "routine", outcome: "recipe_failure", ago: 25 * time.Hour,
-		err: "HTTP 404 on the recipe URL"})
-	repair := addCheck(t, st, now, id, seedCheck{kind: "repair", outcome: "failed", ago: 25*time.Hour - time.Minute,
-		err: "the page doesn't contain what the question asks about"})
-	addNotification(t, st, now, id, repair, seedNotification{kind: "broken", status: "sent",
+	addCheck(t, st, now, id, seedCheck{
+		kind: "routine", outcome: "recipe_failure", ago: 27 * time.Hour,
+		err: "HTTP 404 on the recipe URL",
+	})
+	addCheck(t, st, now, id, seedCheck{
+		kind: "routine", outcome: "recipe_failure", ago: 26 * time.Hour,
+		err: "HTTP 404 on the recipe URL",
+	})
+	addCheck(t, st, now, id, seedCheck{
+		kind: "repair", outcome: "failed", ago: 26*time.Hour - time.Minute,
+		err: "the page doesn't contain what the question asks about",
+	})
+	addCheck(t, st, now, id, seedCheck{
+		kind: "routine", outcome: "recipe_failure", ago: 25 * time.Hour,
+		err: "HTTP 404 on the recipe URL",
+	})
+	repair := addCheck(t, st, now, id, seedCheck{
+		kind: "repair", outcome: "failed", ago: 25*time.Hour - time.Minute,
+		err: "the page doesn't contain what the question asks about",
+	})
+	addNotification(t, st, now, id, repair, seedNotification{
+		kind: "broken", status: "sent",
 		title: "✗ What does the Switch X cost?", attempts: 1, ago: 25*time.Hour - 2*time.Minute,
-		message: "Its recipe stopped working and 2 repairs in a row failed. Re-explore it or delete it in the app."})
+		message: "Its recipe stopped working and 2 repairs in a row failed. Re-explore it or delete it in the app.",
+	})
 	return id
 }
 
