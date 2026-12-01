@@ -95,3 +95,30 @@ func TestToolErrorHasNoToolsetName(t *testing.T) {
 		"content": [{"type": "text", "text": "rejected"}]
 	}`)
 }
+
+func TestBrowserStateLeavesOutStateChanges(t *testing.T) {
+	state := wireJSON(t, browserState("Shop", "https://shop.example/")).(map[string]any)
+	if _, ok := state["state_changes"]; ok {
+		t.Errorf("browser_state = %v, want no state_changes: the API rejects an empty list", state)
+	}
+}
+
+func TestWithoutLocalPaths(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"open /tmp/chromedp-runner1/shot.png: no such file or directory", "open <path>: no such file or directory"},
+		{"write /data/monitor.db failed", "write <path> failed"},
+		{"/src/internal/browser/members.go:12: boom", "<path>:12: boom"},
+		{`"/home/yolo/x" and (/root/.cache) and /go/pkg/mod/a@v1/b.go`, `"<path>" and (<path>) and <path>`},
+		{"/tmp", "<path>"},
+		{"see /tmp/a /data/b", "see <path> <path>"},
+		// A page's URL is the model's own business, even when its path looks like a local one.
+		{"navigate to https://shop.example/tmp/data failed", "navigate to https://shop.example/tmp/data failed"},
+		{"http://testpages/home/index.html", "http://testpages/home/index.html"},
+		{"/tmpfiles and /usr/lib/x are not under the roots", "/tmpfiles and /usr/lib/x are not under the roots"},
+	}
+	for _, tt := range tests {
+		if got := withoutLocalPaths(tt.in); got != tt.want {
+			t.Errorf("withoutLocalPaths(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}

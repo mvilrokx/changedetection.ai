@@ -4,6 +4,7 @@ package agent
 
 import (
 	"encoding/base64"
+	"regexp"
 	"strings"
 	"unicode"
 
@@ -79,6 +80,16 @@ func toolError(toolUseID, text string) anthropic.BetaToolResultBlockParam {
 	return anthropic.BetaToolResultBlockParam{
 		ToolUseID: toolUseID,
 		IsError:   anthropic.Bool(true),
-		Content:   []anthropic.BetaToolResultBlockParamContentUnion{textContent(text)},
+		Content:   []anthropic.BetaToolResultBlockParamContentUnion{textContent(withoutLocalPaths(text))},
 	}
+}
+
+// localPath matches an absolute path under the roots where this app's files live, but not a URL's path, which
+// follows a letter, digit, dot or slash.
+var localPath = regexp.MustCompile(`(^|[^\w./])/(?:tmp|data|src|home|root|go)(?:/[^\s"'()<>\[\]{},;:]*|\b)`)
+
+// withoutLocalPaths keeps the app's file layout out of what the model sees, since errors from Go and chromedp name
+// the files they touched.
+func withoutLocalPaths(text string) string {
+	return localPath.ReplaceAllString(text, "${1}<path>")
 }

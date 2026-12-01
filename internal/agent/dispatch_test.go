@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"reflect"
 	"testing"
 
@@ -143,5 +145,16 @@ func TestDispatchReportsARejectionAndSkipsLaterMembers(t *testing.T) {
 			"content": [{"type": "text", "text": "interval_minutes must be at least 5"}]},
 		{"type": "tool_result", "tool_use_id": "b", "toolset_name": "browser", "is_error": true,
 			"content": [{"type": "text", "text": "Not executed: an earlier action in this turn failed."}]}
+	]`)
+}
+
+func TestDispatchKeepsLocalPathsOutOfErrorResults(t *testing.T) {
+	cause := &fs.PathError{Op: "open", Path: "/tmp/chromedp-runner1/shot.png", Err: fs.ErrNotExist}
+	x := &fakeExecutor{fail: map[string]string{"screenshot": fmt.Errorf("browser: screenshot: %w", cause).Error()}}
+	results, _ := dispatchFake(t, x, member("a", "screenshot"))
+
+	assertWire(t, results, `[
+		{"type": "tool_result", "tool_use_id": "a", "toolset_name": "browser", "is_error": true,
+			"content": [{"type": "text", "text": "browser: screenshot: open <path>: file does not exist"}]}
 	]`)
 }
