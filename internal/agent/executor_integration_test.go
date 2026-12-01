@@ -166,7 +166,7 @@ func TestReportRejectsARecipeThatDoesNotRun(t *testing.T) {
 			input, err := json.Marshal(map[string]any{
 				"answer": "Yes, 3 are left.", "condition": "Any are left", "condition_met": true,
 				"recipe":           map[string]any{"url": "http://inttest/stock", "extract_js": tt.js},
-				"interval_minutes": 60, "interval_reason": "Stock changes daily.", "blocked": false,
+				"interval_minutes": 60, "interval_reason": "Stock changes daily.", "outcome": "answered",
 			})
 			if err != nil {
 				t.Fatal(err)

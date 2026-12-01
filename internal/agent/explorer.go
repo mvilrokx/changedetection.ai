@@ -36,9 +36,10 @@ type ExploreRequest struct {
 	MonitorID, CheckID *int64
 }
 
-// ExploreResult is what an exploration produced and spent. Failure is empty when report_result was accepted.
+// ExploreResult is what an exploration produced and spent. Failure is empty when an answered report_result was
+// accepted.
 type ExploreResult struct {
-	Outcome
+	Accepted
 	Failure  string
 	Turns    int
 	Attempts []spend.Attempt
@@ -81,8 +82,8 @@ func NewExplorer(client anthropic.Client, b *browser.Browser, gate Gate, ledger 
 	return &Explorer{client: client, browser: b, gate: gate, ledger: ledger, out: out}
 }
 
-// Explore runs one exploration. A blocked report, a limit or a refusal is a result with Failure set. An error means
-// the exploration couldn't run to an end; the result still holds what it spent.
+// Explore runs one exploration. A report with an outcome other than answered, a limit or a refusal is a result with
+// Failure set. An error means the exploration couldn't run to an end; the result still holds what it spent.
 func (e *Explorer) Explore(ctx context.Context, req ExploreRequest) (res ExploreResult, err error) {
 	if !req.Site.Allows(req.StartURL) {
 		return res, fmt.Errorf("agent: the start URL %s is not on %s", req.StartURL, req.Site.Domain)
@@ -145,14 +146,14 @@ func (e *Explorer) loop(ctx context.Context, x executor, req ExploreRequest, res
 		}
 		switch msg.StopReason {
 		case anthropic.BetaStopReasonToolUse:
-			results, outcome, err := dispatch(ctx, x, toolCalls(msg), e.out)
+			results, accepted, err := dispatch(ctx, x, toolCalls(msg), e.out)
 			if err != nil {
 				return "", err
 			}
-			if outcome != nil {
-				res.Outcome = *outcome
-				if outcome.Report.Blocked {
-					return "blocked", nil
+			if accepted != nil {
+				res.Accepted = *accepted
+				if o := accepted.Report.Outcome; o != OutcomeAnswered {
+					return string(o), nil
 				}
 				return "", nil
 			}

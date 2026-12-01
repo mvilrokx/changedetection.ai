@@ -187,23 +187,23 @@ func (x *browserExecutor) Tab(ctx context.Context) (string, string, error) {
 	return x.session.Tab(ctx)
 }
 
-// Report checks a report_result call and, unless it is blocked, runs its recipe the way a routine check will.
-func (x *browserExecutor) Report(ctx context.Context, input json.RawMessage) (Outcome, string, error) {
+// Report checks a report_result call and, when it is answered, runs its recipe the way a routine check will.
+func (x *browserExecutor) Report(ctx context.Context, input json.RawMessage) (Accepted, string, error) {
 	var r Report
 	if err := json.Unmarshal(input, &r); err != nil {
-		return Outcome{}, fmt.Sprintf("report_result: bad input: %v", err), nil
+		return Accepted{}, fmt.Sprintf("report_result: bad input: %v", err), nil
 	}
 	if rejection := checkReport(x.site, r); rejection != "" {
-		return Outcome{}, rejection, nil
+		return Accepted{}, rejection, nil
 	}
-	if r.Blocked {
-		return Outcome{Report: r}, "", nil
+	if r.Outcome != OutcomeAnswered {
+		return Accepted{Report: r}, "", nil
 	}
 	extract, rejection, err := x.runRecipe(ctx, *r.Recipe)
 	if err != nil || rejection != "" {
-		return Outcome{}, rejection, err
+		return Accepted{}, rejection, err
 	}
-	return Outcome{Report: r, Extract: extract}, "", nil
+	return Accepted{Report: r, Extract: extract}, "", nil
 }
 
 // runRecipe runs the recipe in a fresh session, as a routine check will. It returns the extract, or why the recipe is

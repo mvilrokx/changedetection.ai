@@ -26,12 +26,13 @@ type executor interface {
 	// Tab returns the tab's title and URL for browser_state. An error ends the exploration.
 	Tab(ctx context.Context) (title, url string, err error)
 	// Report checks a report_result call. A rejection is reported to the model; an error ends the exploration.
-	Report(ctx context.Context, input json.RawMessage) (outcome Outcome, rejection string, err error)
+	Report(ctx context.Context, input json.RawMessage) (accepted Accepted, rejection string, err error)
 }
 
 // dispatch runs one turn's calls in order and stops at the first failure: every later call gets the skip text. It
-// returns the outcome when a report_result call was accepted, which ends the exploration, so no later call runs.
-func dispatch(ctx context.Context, x executor, calls []toolCall, out io.Writer) ([]anthropic.BetaToolResultBlockParam, *Outcome, error) {
+// returns the accepted report when a report_result call was accepted, which ends the exploration, so no later call
+// runs.
+func dispatch(ctx context.Context, x executor, calls []toolCall, out io.Writer) ([]anthropic.BetaToolResultBlockParam, *Accepted, error) {
 	var results []anthropic.BetaToolResultBlockParam
 	failed := false
 	fail := func(r anthropic.BetaToolResultBlockParam, text string) {
@@ -63,7 +64,7 @@ func dispatch(ctx context.Context, x executor, calls []toolCall, out io.Writer) 
 			}
 			results = append(results, memberSuccess(c.ID, content, browserState(title, url)))
 		case c.ToolsetName == "" && c.Name == reportToolName:
-			outcome, rejection, err := x.Report(ctx, c.Input)
+			accepted, rejection, err := x.Report(ctx, c.Input)
 			if err != nil {
 				return nil, nil, fmt.Errorf("agent: check report_result: %w", err)
 			}
@@ -71,7 +72,7 @@ func dispatch(ctx context.Context, x executor, calls []toolCall, out io.Writer) 
 				fail(toolError(c.ID, rejection), rejection)
 				continue
 			}
-			return results, &outcome, nil
+			return results, &accepted, nil
 		default:
 			text := fmt.Sprintf("There is no tool named %s outside the browser toolset.", c.Name)
 			fail(toolError(c.ID, text), text)

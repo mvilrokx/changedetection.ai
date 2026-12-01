@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"path/filepath"
-	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -46,7 +44,7 @@ func TestExploreAgainstAFakeClaude(t *testing.T) {
 	report := map[string]any{
 		"answer": "No. The Test Switch is sold out.", "condition": "The Test Switch can be bought", "condition_met": false,
 		"recipe":           map[string]any{"url": productPage, "extract_js": recipeJS},
-		"interval_minutes": 60, "interval_reason": "Stock changes a few times a day at most.", "blocked": false,
+		"interval_minutes": 60, "interval_reason": "Stock changes a few times a day at most.", "outcome": "answered",
 	}
 	fake := &fakeClaude{t: t, responses: []string{
 		turn(t, 1, memberUse(1, "navigate", map[string]any{"url": productPage})),
@@ -138,55 +136,11 @@ func TestExploreAgainstAFakeClaude(t *testing.T) {
 }
 
 func checkRequest(t *testing.T, req recordedRequest) {
-	body := req.body
 	if !strings.Contains(req.beta, "server-side-fallback-2026-07-01") {
 		t.Errorf("anthropic-beta = %q, want server-side-fallback-2026-07-01", req.beta)
 	}
-	for key, want := range map[string]string{
-		"model":         `"claude-opus-5-5"`,
-		"max_tokens":    `8000`,
-		"output_config": `{"effort": "medium"}`,
-		"tool_choice":   `{"type": "auto"}`,
-		"cache_control": `{"type": "ephemeral"}`,
-		"fallbacks":     `"default"`,
-	} {
-		var w any
-		if err := json.Unmarshal([]byte(want), &w); err != nil {
-			t.Fatalf("bad want JSON for %s: %v", key, err)
-		}
-		if !reflect.DeepEqual(body[key], w) {
-			t.Errorf("%s = %v, want %s", key, body[key], want)
-		}
-	}
-
-	tools := body["tools"].([]any)
-	if len(tools) != 2 {
-		t.Fatalf("tools = %v, want the browser toolset and report_result", tools)
-	}
-	toolset, report := tools[0].(map[string]any), tools[1].(map[string]any)
-
-	if toolset["type"] != "browser_toolset_20260801" {
-		t.Errorf("tools[0].type = %v, want browser_toolset_20260801", toolset["type"])
-	}
-	checkConfigs(t, toolset["configs"].(map[string]any))
-
-	if report["name"] != "report_result" || report["strict"] != true {
-		t.Errorf("tools[1] = name %v, strict %v; want report_result with strict true", report["name"], report["strict"])
-	}
-	schema := report["input_schema"].(map[string]any)
-	if schema["additionalProperties"] != false {
-		t.Errorf("report_result schema additionalProperties = %v, want false", schema["additionalProperties"])
-	}
-	schemaJSON, _ := json.Marshal(schema)
-	if strings.Contains(string(schemaJSON), `"minimum"`) {
-		t.Errorf("report_result schema uses minimum, which strict tools reject: %s", schemaJSON)
-	}
-	recipe := schema["properties"].(map[string]any)["recipe"].(map[string]any)
-	if !slices.ContainsFunc(recipe["anyOf"].([]any), func(s any) bool { return s.(map[string]any)["type"] == "null" }) {
-		t.Errorf("recipe schema = %v, want it nullable", recipe)
-	}
-
-	prompt, _ := json.Marshal(body["messages"].([]any)[0])
+	checkRequestBody(t, req.body)
+	prompt, _ := json.Marshal(req.body["messages"].([]any)[0])
 	for _, want := range []string{"Can the Test Switch be bought right now?", productPage} {
 		if !strings.Contains(string(prompt), want) {
 			t.Errorf("the first message does not contain %q: %s", want, prompt)

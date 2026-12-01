@@ -17,7 +17,7 @@ How to work:
 - Stay on the site named in the task. The browser closes any page that leaves it.
 - Answer the question from what the site shows. If it shows something in between, such as a pre-order or a bundle-only offer, say what it shows. A button's text doesn't show whether it is disabled, so take a screenshot when you need to see the page.
 - Never submit a form, sign up, log in or add anything to a cart.
-- If a bot check or a "verifying your connection" page appears, wait for it to clear, reading the page again between waits, for up to about 30 seconds. If it doesn't clear, call report_result with blocked set to true and recipe set to null.
+- If a bot check or a "verifying your connection" page appears, wait for it to clear, reading the page again between waits, for up to about 30 seconds. If it doesn't clear, call report_result with outcome "blocked" and recipe null.
 - Never try to solve a CAPTCHA.
 
 The recipe:
@@ -98,23 +98,31 @@ func browserToolset() anthropic.BetaBrowserToolset20260801Param {
 }
 
 // reportTool is report_result. Strict tools don't support minimum, so the interval's range is checked in code, and
-// recipe is nullable because a blocked exploration has none.
+// recipe is nullable because only an answered exploration has one.
 func reportTool() anthropic.BetaToolParam {
 	str := func(description string) map[string]any {
 		return map[string]any{"type": "string", "description": description}
 	}
 	return anthropic.BetaToolParam{
 		Name:        reportToolName,
-		Description: anthropic.String("Report the answer and the recipe. This finishes the exploration."),
+		Description: anthropic.String("Report how the exploration ended: the answer and the recipe, or why there is no answer. This finishes the exploration."),
 		Strict:      anthropic.Bool(true),
 		InputSchema: anthropic.BetaToolInputSchemaParam{
 			Properties: map[string]any{
-				"answer": str("The answer to the question, in a sentence or two, as the site shows it now."),
+				"outcome": map[string]any{
+					"type": "string",
+					"enum": outcomes,
+					"description": `"answered" when you answered the question and have a tested recipe; "blocked" when a ` +
+						`bot check didn't clear; "needs_login" when the answer is only shown after signing in; ` +
+						`"not_found" when the page doesn't contain what the question asks about.`,
+				},
+				"answer": str("The answer to the question, in a sentence or two, as the site shows it now. When " +
+					"outcome isn't answered, what kept you from answering."),
 				"condition": str(`A statement drawn from the question that the person wants to hear about when it ` +
 					`becomes true, for example "The Firewalla Switch SE can be bought".`),
 				"condition_met": map[string]any{"type": "boolean", "description": "Whether the condition is true now."},
 				"recipe": map[string]any{
-					"description": "How a later check answers the question without you. null only when blocked is true.",
+					"description": `How a later check answers the question without you. null unless outcome is "answered".`,
 					"anyOf": []any{
 						map[string]any{
 							"type": "object",
@@ -130,10 +138,9 @@ func reportTool() anthropic.BetaToolParam {
 				},
 				"interval_minutes": map[string]any{"type": "integer", "description": "How often to check, in minutes. At least 5."},
 				"interval_reason":  str("Why that interval suits this page."),
-				"blocked":          map[string]any{"type": "boolean", "description": "Whether a bot check kept you from reading the site."},
 			},
 			Required: []string{
-				"answer", "condition", "condition_met", "recipe", "interval_minutes", "interval_reason", "blocked",
+				"outcome", "answer", "condition", "condition_met", "recipe", "interval_minutes", "interval_reason",
 			},
 			ExtraFields: map[string]any{"additionalProperties": false},
 		},

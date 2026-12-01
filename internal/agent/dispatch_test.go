@@ -33,12 +33,12 @@ func (f *fakeExecutor) Tab(context.Context) (string, string, error) {
 	return "Shop", "https://shop.example/", nil
 }
 
-func (f *fakeExecutor) Report(_ context.Context, _ json.RawMessage) (Outcome, string, error) {
+func (f *fakeExecutor) Report(_ context.Context, _ json.RawMessage) (Accepted, string, error) {
 	f.reports++
 	if f.reject != "" {
-		return Outcome{}, f.reject, nil
+		return Accepted{}, f.reject, nil
 	}
-	return Outcome{Extract: "sold out"}, "", nil
+	return Accepted{Report: Report{Outcome: OutcomeAnswered}, Extract: "sold out"}, "", nil
 }
 
 func member(id, name string) toolCall {
@@ -49,7 +49,7 @@ func reportCall(id string) toolCall {
 	return toolCall{ID: id, Name: "report_result", Input: json.RawMessage(`{}`)}
 }
 
-func dispatchFake(t *testing.T, x *fakeExecutor, calls ...toolCall) ([]anthropic.BetaToolResultBlockParam, *Outcome) {
+func dispatchFake(t *testing.T, x *fakeExecutor, calls ...toolCall) ([]anthropic.BetaToolResultBlockParam, *Accepted) {
 	t.Helper()
 	results, outcome, err := dispatch(t.Context(), x, calls, io.Discard)
 	if err != nil {

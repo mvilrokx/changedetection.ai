@@ -12,6 +12,22 @@ const (
 	maxExtractChars    = 2000
 )
 
+// Outcome is how an exploration ended, as report_result reports it. Only OutcomeAnswered can become a monitor.
+type Outcome string
+
+const (
+	OutcomeAnswered Outcome = "answered"
+	// OutcomeBlocked means a bot check didn't clear.
+	OutcomeBlocked Outcome = "blocked"
+	// OutcomeNeedsLogin means the answer is only shown after signing in, which monitors never do.
+	OutcomeNeedsLogin Outcome = "needs_login"
+	// OutcomeNotFound means the page doesn't contain what the question asks about.
+	OutcomeNotFound Outcome = "not_found"
+)
+
+// outcomes are the values of report_result's outcome enum, in the schema's order.
+var outcomes = []Outcome{OutcomeAnswered, OutcomeBlocked, OutcomeNeedsLogin, OutcomeNotFound}
+
 // Report is the input of report_result.
 type Report struct {
 	Answer          string  `json:"answer"`
@@ -20,7 +36,7 @@ type Report struct {
 	Recipe          *Recipe `json:"recipe"`
 	IntervalMinutes int     `json:"interval_minutes"`
 	IntervalReason  string  `json:"interval_reason"`
-	Blocked         bool    `json:"blocked"`
+	Outcome         Outcome `json:"outcome"`
 }
 
 // Recipe answers the question again without a model: load URL, then evaluate ExtractJS for a short string.
@@ -29,21 +45,29 @@ type Recipe struct {
 	ExtractJS string `json:"extract_js"`
 }
 
-// Outcome is an accepted report_result. Extract is what the app got by running the recipe itself; it is empty for a
-// blocked report.
-type Outcome struct {
+// Accepted is an accepted report_result. Extract is what the app got by running the recipe itself; it is empty unless
+// the outcome is answered.
+type Accepted struct {
 	Report  Report
 	Extract string
 }
 
-// checkReport returns why a report must be rejected, or "" if the app can go on to run its recipe. The schema is
-// strict but can't express the range and site rules, so they are checked here.
+// checkReport returns why a report must be rejected, or "" if it is accepted, which for an answered report means the
+// app goes on to run its recipe. The schema is strict but can't express the range and site rules, so they are checked
+// here. A report with any other outcome fails the exploration, and its recipe and interval are never used, so they
+// aren't checked.
 func checkReport(site policy.Site, r Report) string {
-	if r.Blocked {
+	switch r.Outcome {
+	case OutcomeAnswered:
+	case OutcomeBlocked, OutcomeNeedsLogin, OutcomeNotFound:
 		return ""
+	default:
+		// The strict schema rules this out; the input still comes from outside the app.
+		return `outcome must be one of "answered", "blocked", "needs_login" or "not_found".`
 	}
 	if r.Recipe == nil {
-		return "recipe is required unless blocked is true."
+		return `outcome "answered" needs a recipe: a URL on the site and the extract_js that answers the question ` +
+			`there. Test it with javascript_exec, then call report_result again.`
 	}
 	if r.IntervalMinutes < minIntervalMinutes {
 		return fmt.Sprintf("interval_minutes must be at least %d.", minIntervalMinutes)
