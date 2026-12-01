@@ -1,0 +1,73 @@
+package agent
+
+import (
+	"log/slog"
+
+	"github.com/anthropics/anthropic-sdk-go/v2"
+)
+
+// price is in dollars per million tokens. A cache write is the 5-minute kind, which top-level cache_control uses.
+type price struct {
+	input, cacheWrite, cacheRead, output float64
+}
+
+// prices lists every model that can appear in usage.iterations. Known as of 2026-11.
+var prices = map[string]price{
+	"claude-opus-5-5": {input: 4, cacheWrite: 5, cacheRead: 0.20, output: 20},
+}
+
+// Attempt is one sampling attempt of a response and what it cost.
+type Attempt struct {
+	Model            string
+	InputTokens      int64
+	CacheWriteTokens int64
+	CacheReadTokens  int64
+	OutputTokens     int64
+	CostUSD          float64
+}
+
+// attempts prices a response per attempt. With a refusal fallback the top-level usage covers only the attempt that
+// produced the message, and the fallback model may cost more, so each entry of usage.iterations is priced at its own
+// model.
+func attempts(m anthropic.BetaMessage) []Attempt {
+	u := m.Usage
+	// Without iterations the response had a single attempt, which the top-level usage describes.
+	if len(u.Iterations) == 0 {
+		return []Attempt{newAttempt(string(m.Model), u.InputTokens, u.CacheCreationInputTokens,
+			u.CacheReadInputTokens, u.OutputTokens)}
+	}
+	var out []Attempt
+	for _, it := range u.Iterations {
+		out = append(out, newAttempt(string(it.Model), it.InputTokens, it.CacheCreationInputTokens,
+			it.CacheReadInputTokens, it.OutputTokens))
+	}
+	return out
+}
+
+func newAttempt(model string, input, cacheWrite, cacheRead, output int64) Attempt {
+	p, ok := prices[model]
+	if !ok {
+		slog.Error("agent: no price for this model; it is priced at the highest rates", "model", model)
+		p = highestPrice()
+	}
+	return Attempt{
+		Model:            model,
+		InputTokens:      input,
+		CacheWriteTokens: cacheWrite,
+		CacheReadTokens:  cacheRead,
+		OutputTokens:     output,
+		CostUSD: (float64(input)*p.input + float64(cacheWrite)*p.cacheWrite + float64(cacheRead)*p.cacheRead +
+			float64(output)*p.output) / 1e6,
+	}
+}
+
+func highestPrice() price {
+	var h price
+	for _, p := range prices {
+		h.input = max(h.input, p.input)
+		h.cacheWrite = max(h.cacheWrite, p.cacheWrite)
+		h.cacheRead = max(h.cacheRead, p.cacheRead)
+		h.output = max(h.output, p.output)
+	}
+	return h
+}
