@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/chromedp/cdproto"
+	cdpbrowser "github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/page"
@@ -23,6 +25,8 @@ const (
 	viewportHeight  = 720
 	navigateTimeout = 30 * time.Second
 	disposeTimeout  = 10 * time.Second
+	// hygieneTimeout bounds closing a tab the page opened and dismissing a dialog.
+	hygieneTimeout = 10 * time.Second
 )
 
 // Session is one tab in a browser context of its own, so it starts with no cookies or storage.
@@ -40,12 +44,18 @@ type Session struct {
 	refOf      map[cdp.BackendNodeID]string
 	refsLoader cdp.LoaderID
 
+	// mu guards what the session did on its own since TakeNotes last ran.
+	mu       sync.Mutex
+	notes    []string
+	notesErr error
+
 	closeOnce sync.Once
 	closeErr  error
 }
 
 // NewSession opens a tab in a new browser context, with a 1280×720 viewport. ctx bounds the opening only; the
-// session lasts until Close.
+// session lasts until Close. While it lasts, the session closes any other tab its page opens, denies downloads and
+// dismisses dialogs, and TakeNotes reports what it did.
 func (b *Browser) NewSession(ctx context.Context, site policy.Site) (*Session, error) {
 	// Raw CDP, because chromedp's WithNewBrowserContext fails against this browser.
 	contextID, err := target.CreateBrowserContext().Do(b.onBrowser(ctx))
@@ -60,7 +70,15 @@ func (b *Browser) NewSession(ctx context.Context, site policy.Site) (*Session, e
 }
 
 func (s *Session) openTab(ctx context.Context) error {
-	var err error
+	// With events on, Chromium reports a denied download as one that begins and is cancelled at once, which is how
+	// tests see the denial.
+	err := cdpbrowser.SetDownloadBehavior(cdpbrowser.SetDownloadBehaviorBehaviorDeny).
+		WithBrowserContextID(s.contextID).
+		WithEventsEnabled(true).
+		Do(s.browser.onBrowser(ctx))
+	if err != nil {
+		return fmt.Errorf("browser: deny downloads: %w", err)
+	}
 	s.targetID, err = target.CreateTarget("about:blank").
 		WithBrowserContextID(s.contextID).
 		WithNewWindow(true).
@@ -69,6 +87,8 @@ func (s *Session) openTab(ctx context.Context) error {
 		return fmt.Errorf("browser: create tab: %w", err)
 	}
 	s.tabCtx, s.cancelTab = chromedp.NewContext(s.browser.ctx, chromedp.WithTargetID(s.targetID))
+	// Before the first Run, which attaches to the tab, so that no event is missed.
+	chromedp.ListenTarget(s.tabCtx, s.onTabEvent)
 
 	// The first Run attaches to the tab, and the tab's event loop lasts as long as that Run's context, so it runs on
 	// the tab's own context. ctx can still cut the attach short.
@@ -104,6 +124,73 @@ func (s *Session) close() error {
 		errs = append(errs, fmt.Errorf("browser: dispose browser context: %w", err))
 	}
 	return errors.Join(errs...)
+}
+
+// onTabEvent closes the other tabs the page opens and dismisses its dialogs. chromedp calls it on the tab's event
+// loop, which also delivers the responses to CDP commands, so the commands it sends run in goroutines.
+func (s *Session) onTabEvent(ev any) {
+	switch ev := ev.(type) {
+	case *target.EventTargetCreated:
+		// The tab hears of every target in the browser: other sessions' tabs, and the browser_ui targets that come
+		// with a new window, are not this session's to close.
+		info := ev.TargetInfo
+		if info.BrowserContextID == s.contextID && info.Type == "page" && info.TargetID != s.targetID {
+			go s.closeExtraTab(info.TargetID)
+		}
+	case *page.EventJavascriptDialogOpening:
+		go s.dismissDialog(ev.Type)
+	}
+}
+
+func (s *Session) closeExtraTab(id target.ID) {
+	ctx, cancel := context.WithTimeout(s.browser.ctx, hygieneTimeout)
+	defer cancel()
+	err := target.CloseTarget(id).Do(s.browser.onBrowser(ctx))
+	var cdpErr *cdproto.Error
+	if errors.As(err, &cdpErr) && cdpErr.Message == "No target with given id found" {
+		// The page closed it first, as scripts that test for a popup blocker do.
+		return
+	}
+	if err != nil {
+		s.noteErr(fmt.Errorf("browser: close a tab the page opened: %w", err))
+		return
+	}
+	s.note("A new tab the page opened was closed. Use navigate to open a page in this tab.")
+}
+
+func (s *Session) dismissDialog(kind page.DialogType) {
+	ctx, cancel := context.WithTimeout(s.tabCtx, hygieneTimeout)
+	defer cancel()
+	// beforeunload is accepted: dismissing it cancels the navigation, so a page could keep the tab, even off the site
+	// when the site lock sends it to about:blank.
+	accept := kind == page.DialogTypeBeforeunload
+	if err := page.HandleJavaScriptDialog(accept).Do(s.onTab(ctx)); err != nil {
+		s.noteErr(fmt.Errorf("browser: dismiss a %s dialog: %w", kind, err))
+		return
+	}
+	s.note("A dialog was dismissed: " + string(kind))
+}
+
+func (s *Session) note(text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.notes = append(s.notes, text)
+}
+
+func (s *Session) noteErr(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.notesErr = errors.Join(s.notesErr, err)
+}
+
+// TakeNotes returns, and forgets, what the session did on its own since the last call, as sentences for the model,
+// and any error from doing it.
+func (s *Session) TakeNotes() ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	notes, err := s.notes, s.notesErr
+	s.notes, s.notesErr = nil, nil
+	return notes, err
 }
 
 // Navigate loads url in the tab and waits for its load event, for up to 30 seconds.

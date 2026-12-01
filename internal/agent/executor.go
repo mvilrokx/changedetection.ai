@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
@@ -33,7 +34,18 @@ func (x *browserExecutor) Member(ctx context.Context, name string, input json.Ra
 	if siteErr := x.session.CheckSite(ctx); siteErr != nil {
 		return nil, siteErr
 	}
-	return content, err
+	if err != nil {
+		return nil, err
+	}
+	// Notes wait for a successful result, since an error result carries only the error.
+	notes, err := x.session.TakeNotes()
+	if err != nil {
+		return nil, err
+	}
+	if len(notes) > 0 {
+		content = append(content, textContent(strings.Join(notes, "\n")))
+	}
+	return content, nil
 }
 
 func (x *browserExecutor) member(ctx context.Context, name string, input json.RawMessage) ([]anthropic.BetaToolResultBlockParamContentUnion, error) {

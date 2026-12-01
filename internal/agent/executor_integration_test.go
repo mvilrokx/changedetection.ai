@@ -5,6 +5,7 @@ package agent
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -79,5 +80,45 @@ func TestExecutorRoutesMembersWithTheirInputs(t *testing.T) {
 	}
 	if _, err := run("scroll", "{"+at+`, "scroll_amount": 11}`); err == nil {
 		t.Error("scroll with scroll_amount 11 succeeded, want an error")
+	}
+}
+
+func TestExecutorAddsADismissedDialogToTheNextResult(t *testing.T) {
+	b := connectBrowser(t)
+	site := policy.Site{Domain: "testpages"}
+	s, err := b.NewSession(t.Context(), site)
+	if err != nil {
+		t.Fatalf("NewSession: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	})
+	x := &browserExecutor{browser: b, session: s, site: site}
+	run := func(name, input string) []string {
+		t.Helper()
+		content, err := x.Member(t.Context(), name, json.RawMessage(input))
+		if err != nil {
+			t.Fatalf("%s %s: %v", name, input, err)
+		}
+		var texts []string
+		for _, c := range content {
+			texts = append(texts, c.OfText.Text)
+		}
+		return texts
+	}
+
+	run("navigate", `{"url": "http://testpages/dialog.html"}`)
+	m := regexp.MustCompile(`button "Say hi" \[(ref_\d+)\]`).FindStringSubmatch(run("find", `{"query": "say hi"}`)[0])
+	if m == nil {
+		t.Fatal("find(say hi) lists no button with a ref")
+	}
+	want := []string{"Clicked.", "A dialog was dismissed: alert"}
+	if got := run("left_click", `{"target": {"type": "ref", "ref": "`+m[1]+`"}}`); !slices.Equal(got, want) {
+		t.Errorf("left_click on the button that calls alert() = %q, want %q", got, want)
+	}
+	if got := run("get_page_text", `{}`); len(got) != 1 || strings.Contains(got[0], "dialog") {
+		t.Errorf("the result after that = %q, want the page text alone", got)
 	}
 }

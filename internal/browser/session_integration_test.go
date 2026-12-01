@@ -7,11 +7,16 @@ import (
 	"context"
 	"image"
 	"image/png"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	cdpbrowser "github.com/chromedp/cdproto/browser"
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/target"
+	"github.com/chromedp/chromedp"
 
 	"changedetection/internal/policy"
 )
@@ -173,5 +178,234 @@ func TestEvalReturnsAnExceptionAsAnError(t *testing.T) {
 	_, err := s.Eval(t.Context(), `throw new Error("boom")`)
 	if err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Errorf("Eval(throw) error = %v, want one containing %q", err, "boom")
+	}
+}
+
+func clickOn(t *testing.T, s *Session, query, line string) {
+	t.Helper()
+	ref := refOn(t, find(t, s, query), line)
+	if err := s.ClickRef(t.Context(), ref); err != nil {
+		t.Fatalf("ClickRef(%s) on %s: %v", ref, line, err)
+	}
+}
+
+func takeNotes(t *testing.T, s *Session) []string {
+	t.Helper()
+	notes, err := s.TakeNotes()
+	if err != nil {
+		t.Fatalf("TakeNotes: %v", err)
+	}
+	return notes
+}
+
+// tabWatch records the tabs that open in a session's browser context besides its own, and which of them have closed.
+type tabWatch struct {
+	mu     sync.Mutex
+	opened map[target.ID]bool
+	closed map[target.ID]bool
+}
+
+func watchTabs(t *testing.T, s *Session) *tabWatch {
+	w := &tabWatch{opened: map[target.ID]bool{}, closed: map[target.ID]bool{}}
+	ctx, cancel := context.WithCancel(s.tabCtx)
+	t.Cleanup(cancel)
+	chromedp.ListenTarget(ctx, func(ev any) {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		switch ev := ev.(type) {
+		case *target.EventTargetCreated:
+			info := ev.TargetInfo
+			if info.BrowserContextID == s.contextID && info.Type == "page" && info.TargetID != s.targetID {
+				w.opened[info.TargetID] = true
+			}
+		case *target.EventTargetDestroyed:
+			w.closed[ev.TargetID] = true
+		}
+	})
+	return w
+}
+
+// waitAllClosed waits until at least one tab has opened and every tab that opened has closed again.
+func (w *tabWatch) waitAllClosed(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		w.mu.Lock()
+		opened, open := len(w.opened), 0
+		for id := range w.opened {
+			if !w.closed[id] {
+				open++
+			}
+		}
+		w.mu.Unlock()
+		if opened > 0 && open == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after 5 s, %d tabs had opened and %d were still open; want at least one opened and none open",
+				opened, open)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// pageTargets lists the page targets in the session's browser context.
+func pageTargets(t *testing.T, b *Browser, s *Session) []target.ID {
+	t.Helper()
+	infos, err := target.GetTargets().Do(b.onBrowser(t.Context()))
+	if err != nil {
+		t.Fatalf("Target.getTargets: %v", err)
+	}
+	var ids []target.ID
+	for _, info := range infos {
+		if info.BrowserContextID == s.contextID && info.Type == "page" {
+			ids = append(ids, info.TargetID)
+		}
+	}
+	return ids
+}
+
+func assertOnlyItsTab(t *testing.T, b *Browser, s *Session) {
+	t.Helper()
+	if got := pageTargets(t, b, s); !slices.Equal(got, []target.ID{s.targetID}) {
+		t.Errorf("page targets in the session's context = %v, want only its tab %s", got, s.targetID)
+	}
+}
+
+const popupClosedNote = "A new tab the page opened was closed. Use navigate to open a page in this tab."
+
+func TestWindowOpenFromAClickIsClosed(t *testing.T) {
+	b := connect(t)
+	s := newSession(t, b)
+	navigate(t, s, "http://testpages/popup.html")
+	tabs := watchTabs(t, s)
+
+	clickOn(t, s, "open a window", `button "Open a window"`)
+	tabs.waitAllClosed(t)
+	assertOnlyItsTab(t, b, s)
+	if notes := takeNotes(t, s); !slices.Contains(notes, popupClosedNote) {
+		t.Errorf("notes = %q, want %q", notes, popupClosedNote)
+	}
+}
+
+func TestTargetBlankLinkIsClosed(t *testing.T) {
+	b := connect(t)
+	s := newSession(t, b)
+	navigate(t, s, "http://testpages/popup.html")
+	tabs := watchTabs(t, s)
+
+	clickOn(t, s, "new tab", `link "Open in a new tab"`)
+	tabs.waitAllClosed(t)
+	assertOnlyItsTab(t, b, s)
+	if got := eval(t, s, "document.title"); got != "popup test page" {
+		t.Errorf("after the click, the tab's title = %#v, want the popup page still", got)
+	}
+}
+
+// Every session hears about every tab in the browser, so each must close only the extra tabs of its own context.
+func TestSessionsDoNotCloseEachOthersTabs(t *testing.T) {
+	b := connect(t)
+	// other hears a's tab open. a hears of other's tab too, in the list of existing targets a tab gets when it
+	// attaches. a opens second so that its window is on top: a covered window is hidden, and clicks there don't land.
+	other := newSession(t, b)
+	a := newSession(t, b)
+	navigate(t, a, "http://testpages/popup.html")
+	navigate(t, other, testPage)
+	tabs := watchTabs(t, a)
+
+	clickOn(t, a, "open a window", `button "Open a window"`)
+	tabs.waitAllClosed(t)
+	assertOnlyItsTab(t, b, a)
+	assertOnlyItsTab(t, b, other)
+	if got := eval(t, other, "document.title"); got != "monitor test page" {
+		t.Errorf("the other session's title = %#v, want %q", got, "monitor test page")
+	}
+}
+
+func TestDownloadsAreDenied(t *testing.T) {
+	b := connect(t)
+	s := newSession(t, b)
+	navigate(t, s, "http://testpages/download.html")
+
+	// Download events don't name a context, so the session's downloads are the ones its tab's frame starts.
+	var mu sync.Mutex
+	began := map[string]bool{}
+	var ended []cdpbrowser.DownloadProgressState
+	ctx, cancel := context.WithCancel(s.browser.ctx)
+	defer cancel()
+	chromedp.ListenBrowser(ctx, func(ev any) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch ev := ev.(type) {
+		case *cdpbrowser.EventDownloadWillBegin:
+			if ev.FrameID == cdp.FrameID(s.targetID) {
+				began[ev.GUID] = true
+			}
+		case *cdpbrowser.EventDownloadProgress:
+			if began[ev.GUID] && ev.State != cdpbrowser.DownloadProgressStateInProgress {
+				ended = append(ended, ev.State)
+			}
+		}
+	})
+
+	clickOn(t, s, "download", `link "Download the file"`)
+	// Chromium reports a denied download as one that begins and is cancelled straight away. Seeing it begin shows the
+	// click did start a download, so that the cancellation is the denial at work.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		mu.Lock()
+		got := slices.Clone(ended)
+		mu.Unlock()
+		if len(got) > 0 {
+			if !slices.Equal(got, []cdpbrowser.DownloadProgressState{cdpbrowser.DownloadProgressStateCanceled}) {
+				t.Errorf("the download ended as %v, want canceled", got)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("after 5 s, no download from the tab had ended; want one that began and was cancelled")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func TestAlertIsDismissedAndNoted(t *testing.T) {
+	s := newSession(t, connect(t))
+	navigate(t, s, "http://testpages/dialog.html")
+	ref := refOn(t, find(t, s, "say hi"), `button "Say hi"`)
+
+	// A click whose handler opens a dialog doesn't return until the dialog closes, so the bound turns a hang into a
+	// failure.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := s.ClickRef(ctx, ref); err != nil {
+		t.Fatalf("ClickRef on the button that calls alert(): %v", err)
+	}
+	if got := eval(t, s, "document.body.dataset.alerted"); got != "yes" {
+		t.Errorf("data-alerted = %#v, want %q: the handler did not get past alert()", got, "yes")
+	}
+	want := []string{"A dialog was dismissed: alert"}
+	if notes := takeNotes(t, s); !slices.Equal(notes, want) {
+		t.Errorf("notes = %q, want %q", notes, want)
+	}
+	if notes := takeNotes(t, s); len(notes) != 0 {
+		t.Errorf("notes taken a second time = %q, want none", notes)
+	}
+}
+
+// Dismissing a beforeunload dialog would cancel the navigation, so a page could keep the tab, even off the site
+// when the site lock sends it to about:blank. It is accepted instead.
+func TestBeforeUnloadDoesNotKeepTheTabOnThePage(t *testing.T) {
+	s := newSession(t, connect(t))
+	navigate(t, s, "http://testpages/beforeunload.html")
+	clickOn(t, s, "click me", `button "Click me"`)
+
+	navigate(t, s, testPage)
+	if got := eval(t, s, "document.title"); got != "monitor test page" {
+		t.Errorf("after navigating away, document.title = %#v, want %q", got, "monitor test page")
+	}
+	want := []string{"A dialog was dismissed: beforeunload"}
+	if notes := takeNotes(t, s); !slices.Equal(notes, want) {
+		t.Errorf("notes = %q, want %q", notes, want)
 	}
 }
