@@ -1,0 +1,11 @@
+# Test override: docker compose -f deploy/compose.yaml -f deploy/compose.test.yaml up -d --build
+services:
+  proxy:
+    environment:
+      PROXY_ALLOW_CIDRS: 172.30.0.0/24
+
+  testpages:
+    image: nginx:alpine
+    networks: [sandbox]
+    volumes:
+      - ../testpages:/usr/share/nginx/html:ro
