@@ -2,7 +2,8 @@
 
 Date: 2026-12-01.
 
-**Setup**
+## Setup
+
 - **Host:** an Ubuntu 24.04 VPS with 2 CPUs and a datacenter IP.
 - **The stack, in production config:**
   - Debian Chromium 156, headed under Xvfb, with Chromium's own sandbox on through the seccomp profile.

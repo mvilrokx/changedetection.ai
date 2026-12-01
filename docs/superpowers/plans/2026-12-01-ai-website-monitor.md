@@ -8,11 +8,13 @@ Chromium and writes a recipe. Scheduled checks run the recipe without a model, a
 answer changes.
 
 **Architecture:** three containers (§3).
+
 - `app`: Go. UI, scheduler, agent, judge, notifications, SQLite.
 - `browser`: Debian Chromium, headed under Xvfb, with a CDP forwarder.
 - `proxy`: Go. Egress filter.
 
 **Tech stack:**
+
 - Go 1.26 (module `changedetection`)
 - `anthropic-sdk-go/v2`
 - `datastar-go`
@@ -62,7 +64,8 @@ func IsPublic(ip netip.Addr) bool                 // §3 proxy list; IPv4-mapped
 // internal/browser
 type Browser struct{ /* chromedp remote allocator over CDP forwarder, by IP */ }
 func Connect(ctx context.Context, cdpAddr string) (*Browser, error)
-func New(ctx context.Context, cdpAddr string) *Browser                               // not connected yet; WaitHealthy connects it (the app starts while the browser is down)
+// not connected yet; WaitHealthy connects it (the app starts while the browser is down)
+func New(ctx context.Context, cdpAddr string) *Browser
 func (b *Browser) NewSession(ctx context.Context, site policy.Site) (*Session, error) // fresh context + tab-1
 func (s *Session) Close() error                                                      // dispose context
 func (s *Session) RunRecipe(ctx context.Context, r Recipe) RecipeOutcome             // §4.4 steps 1–2
@@ -75,15 +78,19 @@ func (e *Explorer) Explore(ctx context.Context, req ExploreRequest) (ExploreResu
 // internal/judge
 func (j *Judge) JudgeChange(ctx context.Context, in ChangeInput) (ChangeVerdict, error)
 func (j *Judge) ConditionMet(ctx context.Context, in ConditionInput) (bool, string, error) // edit and cross-check
-func (j *Judge) AnswersDiffer(ctx context.Context, oldAnswer, newAnswer, question string, monitorID, checkID int64) (bool, error) // IDs attribute the spend
+func (j *Judge) AnswersDiffer(ctx context.Context, oldAnswer, newAnswer, question string,
+    monitorID, checkID int64) (bool, error) // IDs attribute the spend
 
 // internal/monitor (lifecycle service; the domain logic lives here, not in the handlers). It never starts goroutines:
 // the scheduler's workers call it.
 func (s *Service) ApplyObservation(ctx context.Context, m store.Monitor, o Observation, src Source) error
-type ExplorationJob struct{ MonitorID int64; Kind JobKind; Priority int; Reason string } // Kind: explore | repair | reexplore | crosscheck_escalation; Priority 1 user, 2 repair, 3 escalation
-type Queue interface{ Enqueue(job ExplorationJob); CancelExploration(monitorID int64) (queued bool) } // the scheduler; Enqueue drops a job when one for the monitor is queued or running
+// Kind: explore | repair | reexplore | crosscheck_escalation; Priority 1 user, 2 repair, 3 escalation
+type ExplorationJob struct{ MonitorID int64; Kind JobKind; Priority int; Reason string }
+// the scheduler; Enqueue drops a job when one for the monitor is queued or running
+type Queue interface{ Enqueue(job ExplorationJob); CancelExploration(monitorID int64) (queued bool) }
 type Resolver interface{ LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error) } // *net.Resolver
-func New(st *store.Store, bus *events.Bus, runner Runner, j Judge, explorer Explorer, queue Queue, resolver Resolver, clock Clock, jitter Jitter) *Service
+func New(st *store.Store, bus *events.Bus, runner Runner, j Judge, explorer Explorer, queue Queue, resolver Resolver,
+    clock Clock, jitter Jitter) *Service
 func (s *Service) RunRoutineCheck(ctx context.Context, monitorID int64) error // also clears a Check now request
 func (s *Service) RunExploration(ctx context.Context, job ExplorationJob) error // one queued job, on a check of its own
 func (s *Service) RunCrossCheck(ctx context.Context, monitorID int64) error   // weekly; the scheduler skips paused monitors
@@ -96,13 +103,16 @@ func (s *Service) Create(ctx context.Context, question, rawURL string) (int64, e
 func (s *Service) Confirm(ctx context.Context, id int64, condition string, intervalMinutes int) error // Start monitoring
 func (s *Service) Discard(ctx context.Context, id int64) error           // awaiting_confirmation or exploration_failed
 func (s *Service) RetryExploration(ctx context.Context, id int64) error  // exploration_failed
-func (s *Service) CancelExploration(ctx context.Context, id int64) error // exploring; a queued job's failure is recorded here, a running one's by RunExploration
+// exploring; a queued job's failure is recorded here, a running one's by RunExploration
+func (s *Service) CancelExploration(ctx context.Context, id int64) error
 func (s *Service) Pause(ctx context.Context, id int64) error             // active, broken or repairing
 func (s *Service) Resume(ctx context.Context, id int64) error            // back to active, or broken if paused while broken
-func (s *Service) CheckNow(ctx context.Context, id int64) error          // sets check_requested; the due query returns it
+// sets check_requested; the due query returns it
+func (s *Service) CheckNow(ctx context.Context, id int64) error
 func (s *Service) ReExplore(ctx context.Context, id int64) error         // queues a priority-1 JobReexplore
 func (s *Service) EditCondition(ctx context.Context, id int64, condition string) error
-func (s *Service) UpdateSettings(ctx context.Context, id int64, intervalMinutes int, notifyRule string, muted bool, overrideURLs string) error
+func (s *Service) UpdateSettings(ctx context.Context, id int64, intervalMinutes int, notifyRule string, muted bool,
+    overrideURLs string) error
 func (s *Service) Delete(ctx context.Context, id int64) error            // rows and screenshots; spend survives
 
 // internal/spend (shared by the explorer and the judge)
@@ -121,7 +131,8 @@ type BudgetAlerts interface{ CheckBudget(ctx context.Context) error }           
 type Clock interface{ Now() time.Time; NewTicker(d time.Duration) (<-chan time.Time, func()) }               // SystemClock{}
 func New(br Browser, st Store, alerts BudgetAlerts, clock Clock) *Scheduler
 func (s *Scheduler) Enqueue(job monitor.ExplorationJob)
-func (s *Scheduler) CancelExploration(monitorID int64) (queued bool) // removes a queued job, or cancels the running one's context
+// removes a queued job, or cancels the running one's context
+func (s *Scheduler) CancelExploration(monitorID int64) (queued bool)
 func (s *Scheduler) Run(ctx context.Context, svc Service) error // recovery error, or nil once cancelled and jobs returned
 
 // internal/events
@@ -142,12 +153,14 @@ The spec's package list gains `internal/monitor` for the lifecycle service (§4)
 ### Task 0.1: Move the spike and start the Go module
 
 **Files:**
+
 - Move to `spike/`: `explore.py`, `routine_check.py`, `cdp_browser.py`, `tests/`, `Dockerfile`, `compose.yaml`,
   `requirements.txt`, `pyproject.toml`, `.env.example`, `.dockerignore`, `README.md`.
 - Create: `go.mod`, `Makefile`, root `README.md` (a short placeholder pointing to the spec), and `.gitignore`
   additions (`/data/`, `*.db`, `node_modules/`, `test-results/`).
 
 **Steps:**
+
 1. `git mv` is not available for files that were never committed. Use `mkdir spike && mv … spike/`, then check that
    the spike's tests still pass from their new place:
    `cd spike && uv run --with anthropic==2.15.0 --with websockets==17.4 --with pytest pytest -q`.
@@ -164,7 +177,7 @@ The spec's package list gains `internal/monitor` for the lifecycle service (§4)
 
 ---
 
-## Phase 1: Walking skeleton (§10). This is a gate.
+## Phase 1: Walking skeleton (§10). This is a gate
 
 **Purpose:** before feature work, confirm the target configuration works end to end. Phase 1 code is real code that
 later phases extend, not throwaway code.
@@ -174,6 +187,7 @@ later phases extend, not throwaway code.
 **Files:** `internal/policy/site.go`, `site_test.go`, `addr.go`, `addr_test.go`.
 
 **Tests first (table-driven):**
+
 - **`SiteOf`:**
   - `https://firewalla.com/products/x` gives `firewalla.com`.
   - `https://WWW.Firewalla.COM./x` gives `firewalla.com` (case and trailing dot).
@@ -188,6 +202,7 @@ later phases extend, not throwaway code.
   `2001::/32` and `::ffff:10.0.0.1`. `1.1.1.1` and `2606:4700::1111` are allowed.
 
 **Implementation:**
+
 - Normalise: lowercase, trim the trailing dot, then `idna.Lookup.ToASCII`.
 - Find the registrable domain with `publicsuffix.EffectiveTLDPlusOne`.
 - Match ranges with `netip.Prefix`.
@@ -199,6 +214,7 @@ later phases extend, not throwaway code.
 **Files:** `cmd/proxy/main.go`, `internal/proxy/proxy.go`, `proxy_test.go`.
 
 **Tests first** (with `httptest`, an injected resolver and an injected dialer):
+
 - CONNECT to a host that resolves to a public address gets a tunnel to *that IP*. Check the dialer's argument.
 - A host that resolves to `[public, 10.0.0.1]` is refused with 403.
 - A resolver that answers public on its first call and private on its second can't get through: there's exactly one
@@ -212,6 +228,7 @@ later phases extend, not throwaway code.
 ### Task 1.3: The browser image
 
 **Files:**
+
 - `deploy/browser/Dockerfile`: `debian:trixie-slim`; the `chromium` version pinned with `apt-get install
   chromium=<version>`; `xvfb`, `xauth`, `socat`, `fonts-liberation`; a non-root user.
 - `deploy/browser/entrypoint.sh`:
@@ -231,6 +248,7 @@ later phases extend, not throwaway code.
 ### Task 1.4: Compose networks and the isolation test
 
 **Files:**
+
 - `deploy/compose.yaml`:
   - Services `browser` and `proxy`, plus `app` as a placeholder until Phase 10.
   - Network `sandbox`: `internal: true`, a fixed subnet `172.30.0.0/24`, and the driver option
@@ -243,6 +261,7 @@ later phases extend, not throwaway code.
 - `deploy/tests/isolation.sh`: run with `docker compose exec browser`.
 
 **`isolation.sh` asserts:**
+
 - It **can't** reach the gateway IP on any port, `169.254.169.254`, or a LAN address passed in as an argument.
 - The check that it can't reach `app:9999` is added in Task 10.1. That protection is the app's listener filter (Task
   9.1), which doesn't exist yet.
@@ -281,6 +300,7 @@ and enforced.
 `testpages/` (static HTML served by the `testpages` service).
 
 **Integration tests first:**
+
 - `Connect` resolves `browser` to its IP and connects to `IP:9223`.
 - `NewSession` creates a context with raw CDP: `Target.createBrowserContext`, then `Target.createTarget{newWindow:
   true}`, then `chromedp.WithTargetID`. It applies `Emulation.setDeviceMetricsOverride(1280,720,1)`.
@@ -293,6 +313,7 @@ and enforced.
 ### Task 1.6: The skeleton exploration (`cmd/skeleton`), live
 
 **Files:** `cmd/skeleton/main.go`, plus the minimum of `internal/agent` and `internal/browser`:
+
 - the toolset entry with the 9 members
 - the dispatcher with stop-at-first-failure
 - `navigate`, `get_page_text`, `screenshot`, `left_click`, `wait`, `javascript_exec`
@@ -304,6 +325,7 @@ Phase 3 hardens these with full tests. Here, write unit tests only for the dispa
 `browser_state` building. Those are wire-contract rules, and getting them wrong causes 400s.
 
 **Live run.** Ask the user before running. It costs about $0.40.
+
 - **Sites:**
   - `explore switch-se https://firewalla.com/products/firewalla-switch-se "Can the Firewalla Switch SE be bought right now?"`
   - `explore switch-x …`
@@ -326,6 +348,7 @@ Present `docs/skeleton-results.md`. If anything failed, update the spec (and thi
 2–10 assume the skeleton passed.
 
 **Gate passed on 2026-12-01.** The user's decisions:
+
 - **A.** Logins stay out of v1. `report_result` gets an `outcome` (`answered`, `blocked`, `needs_login`,
   `not_found`), and only `answered` can become a monitor.
 - **B.** `find` is enabled as the 10th member.
@@ -335,6 +358,7 @@ Also adopted from the results: the prompt points at data URLs more explicitly, a
 `DOMContentLoaded`. The spec reflects all of this.
 
 **Phase 1 already built parts of later tasks**:
+
 - the wire layer and dispatcher (`internal/agent`)
 - 7 members and the after-action site lock (`internal/browser`)
 - `EvalOnSite`
@@ -351,6 +375,7 @@ names differ from what exists, keep the existing files.
 ### Task 2.1: Schema, migrations and sqlc queries
 
 **Files:**
+
 - `internal/store/migrations/00001_init.sql`: every table in §4 "Data model", with `CHECK` constraints for the
   enums and indexes on `monitors(next_check_at)`, `checks(monitor_id, started_at)`, `spend(at)` and
   `notifications(status, next_attempt_at)`.
@@ -360,6 +385,7 @@ names differ from what exists, keep the existing files.
 - `db_test.go`
 
 **Tests first** (a temp-file DB):
+
 - Migrations apply to an empty database.
 - Insert a monitor and read it back.
 - Deleting a monitor cascades to its checks, recipes and notifications, but `spend.monitor_id` becomes NULL and the
@@ -370,9 +396,11 @@ names differ from what exists, keep the existing files.
 
 ### Task 2.2: Pricing, the spend ledger and the budget gate
 
-**Files:** `internal/spend/` (pricing, `Ledger`, `Gate`, `WorstCase`) and the migration `00002_budget_alerts.sql`. Pricing moved out of `internal/agent` so that the explorer and the judge share it. **Done:** `1759ee4`, `9e7fa48`.
+**Files:** `internal/spend/` (pricing, `Ledger`, `Gate`, `WorstCase`) and the migration `00002_budget_alerts.sql`.
+Pricing moved out of `internal/agent` so that the explorer and the judge share it. **Done:** `1759ee4`, `9e7fa48`.
 
 **Tests first:**
+
 - Pricing a usage with two iterations (Opus 5.5, then a fallback model) prices each one at its own model's rate.
 - An unknown model logs an error and uses the highest rates.
 - Cache write and read tokens are priced separately.
@@ -388,6 +416,7 @@ names differ from what exists, keep the existing files.
 **Files:** `internal/events/bus.go`, `bus_test.go`.
 
 **Tests:**
+
 - Publish reaches every subscriber.
 - Cancelling unsubscribes.
 - A slow subscriber doesn't block others: buffered channels drop the *oldest* event, which is safe because streams
@@ -404,6 +433,7 @@ names differ from what exists, keep the existing files.
 **Files:** `internal/browser/wire.go`, `wire_test.go`.
 
 **Tests first:**
+
 - `browser_state` has exactly one active tab `tab-1`, control characters and U+2028/U+2029 stripped, fields capped
   at 4,096 characters, and `state_changes` left out when empty.
 - Error results never contain `/data` or `/tmp` paths.
@@ -417,6 +447,7 @@ names differ from what exists, keep the existing files.
 **Files:** `internal/browser/members.go`, `readpage.go`, `members_integration_test.go`, `testpages/*.html`.
 
 **Tests first, one test page per behaviour:**
+
 - **`navigate`:** a URL, `back`, `forward` and `reload`; a missing scheme gets `https://`; an off-site URL is
   refused before loading.
 - **`read_page`:** `role "name" [ref_N]` lines; refs stay stable across two reads; they reset after navigation;
@@ -440,7 +471,8 @@ names differ from what exists, keep the existing files.
 ### Task 3.3: Session hygiene and the after-action site check
 
 **Tests first:**
-- A test page link to an off-site host: after `left_click`, the result is the error "The page left <site>…" and the
+
+- A test page link to an off-site host: after `left_click`, the result is the error "The page left \<site>…" and the
   tab is on `about:blank`.
 - A redirect off the site behaves the same.
 - `window.open` leaves exactly one target in the context.
@@ -454,6 +486,7 @@ names differ from what exists, keep the existing files.
 **Files:** `internal/browser/recipe.go`, `recipe_integration_test.go`.
 
 **Tests first:**
+
 - **OK:** an extract from a static page; an extract from a page that renders after 3 s (retried within 15 s); a page
   whose images never finish loading still succeeds, because the runner waits for `DOMContentLoaded`, not `load`.
 - **Recipe failure:**
@@ -472,6 +505,7 @@ The main-document status comes from CDP `Network.responseReceived` for the top f
 ### Task 3.5: Browser health and recycling
 
 **Tests:**
+
 - `Healthy()` returns false when the CDP forwarder is unreachable. `WaitHealthy(60s)` succeeds after the browser
   container restarts (integration: `docker compose restart browser`).
 - `Recycle()` sends `Browser.close`. The container comes back, and a new `Connect` works.
@@ -487,6 +521,7 @@ The main-document status comes from CDP `Network.responseReceived` for the top f
 **Files:** `internal/agent/request.go`, `request_test.go`.
 
 **Tests first.** The request is marshalled to JSON and the assertions run on the JSON:
+
 - The model is `claude-opus-5-5`, effort `medium`, `max_tokens` 8000.
 - `tool_choice` is `auto`.
 - The toolset entry enables exactly the 10 members and disables every other member explicitly.
@@ -503,6 +538,7 @@ The main-document status comes from CDP `Network.responseReceived` for the top f
 `httptest.Server` that serves the scripted responses and records each request.
 
 **Tests first** (the real driver runs against test pages, so these use the `integration` tag):
+
 - **Happy path:** navigate, read, test the recipe, then `report_result`. The result is accepted after the app runs the
   recipe. Spend rows are written per attempt.
 - **A recipe that returns empty:** the error `tool_result` text tells Claude to fix it. A second `report_result`
@@ -528,6 +564,7 @@ The main-document status comes from CDP `Network.responseReceived` for the top f
 **Files:** `internal/agent/prompts.go`, holding the exploration and repair prompts with the rules from §5.
 
 **Test:** a snapshot test that the prompts mention every rule:
+
 - lightest page, naming data URLs such as `/products/<handle>.js`
 - test with `javascript_exec`
 - no forms, signups, logins or cart
@@ -547,6 +584,7 @@ The main-document status comes from CDP `Network.responseReceived` for the top f
 **Files:** `internal/judge/judge.go`, `judge_test.go`, using the fake API from 4.2.
 
 **Tests first:**
+
 - The request uses `claude-haiku-5-5`, effort `low`, and `output_config.format` with the §5 schema.
 - Page text sits inside a clearly marked data block.
 - The message is capped at 500 characters with control characters stripped.
@@ -566,6 +604,7 @@ These are all unit tests with fakes for the browser, explorer, judge, notifier a
 ### Task 6.1: `ApplyObservation` and the notify rules
 
 **Tests first:**
+
 - **`becomes_true`:** false→true notifies. true→true, true→false and false→false don't.
 - **`any_change`:** notifies only when the answers differ (for routine checks from the judge's `answer_changed`, for
   explorations from `AnswersDiffer`).
@@ -578,6 +617,7 @@ These are all unit tests with fakes for the browser, explorer, judge, notifier a
 ### Task 6.2: The routine check
 
 **Tests first:**
+
 - **Unchanged:** no judge call; `consecutive_failures` reset; `last_success_at` set.
 - **Changed:**
   - It confirms with a second run.
@@ -596,6 +636,7 @@ These are all unit tests with fakes for the browser, explorer, judge, notifier a
 ### Task 6.3: Repair, broken, stale, cross-check, re-explore
 
 **Tests first:**
+
 - **A successful repair:** replaces and retires the recipe, sets the status `active`, and applies the observation. A
   repair that finds "in stock" notifies.
 - **Two failed repairs in a row** turn the monitor `broken` and send an alert.
@@ -616,6 +657,7 @@ These are all unit tests with fakes for the browser, explorer, judge, notifier a
 ### Task 6.4: Create, confirm, pause, check now, edit and delete; restart recovery
 
 **Tests first:**
+
 - **Create:** refuses IP-literal URLs, non-http(s) URLs and hosts that resolve to non-public addresses; stores `site`
   from `SiteOf`.
 - **Confirm:** an interval below 5 is refused; Start monitoring sets the baseline without notifying.
@@ -635,6 +677,7 @@ These are all unit tests with fakes for the browser, explorer, judge, notifier a
 ### Task 7.1: `internal/scheduler`
 
 **Tests first** (with a fake clock):
+
 - **Jitter:** `next_check_at` is within ±10% of the interval.
 - **Due selection:** due monitors are picked; paused ones are not.
 - **Workers:** at most 2 routine checks at once.
@@ -654,6 +697,7 @@ These are all unit tests with fakes for the browser, explorer, judge, notifier a
 ### Task 8.1: `internal/notify`
 
 **Tests first** (with a fake `Sender`):
+
 - **Retries** follow 1 m, 5 m, 30 m and 2 h, then `failed`, all with a fake clock.
 - **Restart:** pending notifications resume after a restart (read from the DB).
 - **The override** replaces the defaults.
@@ -680,6 +724,7 @@ These are all unit tests with fakes for the browser, explorer, judge, notifier a
 its version recorded.
 
 **Tests first:**
+
 - **The listener filter:** a connection from `172.30.0.5` (the sandbox subnet) is closed before HTTP. One from
   `172.31.0.5` is served.
 - **Host:** `Host: evil.com` gives 403; `localhost:9999` and `127.0.0.1:9999` give 200.
@@ -696,6 +741,7 @@ its version recorded.
 **Files:** `internal/web/dashboard.go`, `components/dashboard.templ`, `stream.go`, `stream_test.go`.
 
 **Tests first:**
+
 - `GET /stream/dashboard` first sends the full summary and every row as `datastar-patch-elements` events.
 - A published `CheckFinished` event sends exactly that row.
 - Relative times are re-sent every 15 s (fake clock).
@@ -712,6 +758,7 @@ layout.
 **Files:** `internal/web/monitors.go`, `components/monitor_*.templ`, `monitors_test.go`.
 
 **Tests first:**
+
 - `POST /monitors` with a question and URL creates the monitor and redirects.
 - The exploring view streams feed entries from step events.
 - **Confirm:** an edited condition and interval, then Start monitoring, gives `active`.
@@ -726,6 +773,7 @@ layout.
 ### Task 9.4: Settings
 
 **Tests first:**
+
 - Notification URLs are saved.
 - Send test reports success or a redacted failure.
 - The budget is saved and validated (a positive number).
@@ -741,6 +789,7 @@ layout.
 API server for Claude.
 
 **Tests:**
+
 1. Create a monitor against a test page.
 2. Watch the live exploration feed.
 3. Confirm.
@@ -757,6 +806,7 @@ API server for Claude.
 ### Task 10.1: The app image and the final compose file
 
 **Files:**
+
 - `deploy/app/Dockerfile`: a multi-stage build producing a static Go binary on a distroless base, running as
   non-root.
 - `deploy/tests/isolation.sh`: add the check that the browser can't reach `app:9999`
@@ -776,6 +826,7 @@ API server for Claude.
 **File:** `internal/acceptance/acceptance_live_test.go` (build tag `live`).
 
 **The test:**
+
 - Explore the Switch SE and the Switch X.
 - Each `condition_met` must equal what the store's product JSON says at test time, fetched through the proxied
   browser.
@@ -786,6 +837,7 @@ API server for Claude.
 ### Task 10.3: Hand-over
 
 **Steps:**
+
 1. Run the full suites: `make test`, `make test-integration`, `npx playwright test`. Report the results verbatim.
 2. Walk the user through running it on their laptop with Docker Desktop.
 3. Update the memory files with any lasting decisions.

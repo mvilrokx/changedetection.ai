@@ -43,6 +43,7 @@ step.
 
 **Not validated by the spike.** The first implementation step is a walking skeleton that checks these (see section
 10):
+
 - the proxy hop
 - chromedp
 - accessibility-tree `read_page`
@@ -86,6 +87,7 @@ step.
 ### Gap analysis against changedetection.io (0.71.1)
 
 The features we take on, and how:
+
 - **Notifications:** many services, routing per monitor or global, retries and a failed-delivery view.
 - **Restock and price detection:** Claude's recipe replaces its metadata and phrase-list approach.
 - **Pause and mute.**
@@ -94,6 +96,7 @@ The features we take on, and how:
 - **Error alerts:** our version is self-repair plus stale and broken alerts.
 
 Things we deliberately don't need, because Claude replaces them:
+
 - the filter, trigger and condition settings
 - the Visual Selector and Browser Steps
 - notification templates
@@ -108,7 +111,7 @@ fixed, user-configured fetch. Here Claude decides what to fetch and extract, and
 All three are started by one `docker compose up` and work on Docker Desktop (Mac/Windows) and on Linux. Docker 28 or
 newer is required.
 
-```
+```text
                  127.0.0.1:9999 only
  your browser ───────────────────────► app ──────────────► internet (Claude API, notification services)
                                         │ CDP, network "sandbox" (internal, fixed subnet, no route out)
@@ -118,6 +121,7 @@ newer is required.
 ```
 
 **`app`: one Go binary**
+
 - **Networks:**
   - Port 9999, published as `127.0.0.1:9999:9999`.
   - `sandbox`, used only to reach the browser's CDP forwarder.
@@ -132,6 +136,7 @@ newer is required.
   - The notification URLs, stored in SQLite.
 
 **`browser`: Debian's current `chromium` package, run headed under Xvfb (the configuration the spike validated)**
+
 - **Version:** the latest package is installed at build time, not pinned. A pinned browser misses security fixes, and
   Debian's mirrors only carry the current version. The installed version is printed at start-up.
 - **Network:** only on `sandbox`.
@@ -183,6 +188,7 @@ newer is required.
     long a compromised or leaking browser lives.
 
 **`proxy`: a small Go HTTP forward proxy with CONNECT support (`cmd/proxy`)**
+
 - **Network:** on `sandbox` and a network with internet access. It's the browser's only way out.
   - On `sandbox` it has the fixed address `172.30.0.2`, which Chromium's `--proxy-server` uses. Chromium resolves
     the proxy once, so an address that changed when the proxy was recreated would break every check until the
@@ -223,7 +229,7 @@ newer is required.
 
 ### Go packages
 
-```
+```text
 cmd/app/            app entry point
 cmd/proxy/          egress proxy entry point
 internal/web/       handlers, Datastar SSE streams, templ components, Host / cross-origin checks, listener filter
@@ -255,6 +261,7 @@ spike/              the 2026-11-30 Python spike, for reference; not built or shi
 | `golang.org/x/net/publicsuffix` and `golang.org/x/net/idna` | registrable domains |
 
 **Database access uses sqlc, not an ORM.**
+
 - Queries are plain SQL in `internal/store/queries/*.sql`.
 - sqlc reads the schema from the goose migrations in `internal/store/migrations/*.sql`, so the migrations are the only
   definition of the schema.
@@ -268,7 +275,7 @@ contract in section 5.
 
 ## 4. Monitor lifecycle
 
-```
+```text
   create ──► exploring ──► awaiting_confirmation ──► active ◄────► paused
                 │                                     │  ▲
                 ▼                                     ▼  │ repaired, or re-explore succeeded
@@ -287,7 +294,7 @@ contract in section 5.
    - `blocked`: a bot check didn't clear.
    - `needs_login`: the answer is only visible after signing in. Logins are out of v1.
    - `not_found`: the page doesn't contain what the question asks about.
-   
+
    Only `answered` can become a monitor. Any other outcome, or the exploration hitting a limit or a refusal, sets the
    status to `exploration_failed` with the reason shown. For example: "This page needs an account to show parking
    availability; monitors can't sign in."
@@ -367,6 +374,7 @@ Every path that produces an `{answer, condition_met}` goes through `applyObserva
 The paths are: a judged routine check, a successful repair, a re-explore, and a cross-check escalation.
 
 `applyObservation`:
+
 1. Records the observation in the timeline, with its source.
 2. Evaluates the notify rule against the previous state:
    - **`becomes_true`** (the default) fires when `condition_met` goes from false to true.
@@ -375,6 +383,7 @@ The paths are: a judged routine check, a successful repair, a re-explore, and a 
 3. Updates `last_answer` and `last_condition_met`.
 
 The **baseline** paths don't notify:
+
 - Start monitoring
 - Edit condition
 
@@ -390,6 +399,7 @@ The **baseline** paths don't notify:
 | `settings` | default_notify_urls, monthly_budget_usd (default 10) |
 
 **Other definitions:**
+
 - The listen port is the env var `PORT`, default 9999.
 - Monthly spend is the sum of `spend.cost_usd` for the current calendar month, in UTC.
 - Retention: routine `unchanged` checks older than 30 days are deleted daily. All other checks are kept.
@@ -399,6 +409,7 @@ The **baseline** paths don't notify:
 ### The browser driver (`internal/browser`)
 
 **One check uses one browser context and one tab.**
+
 - **Creating the context**, as raw CDP calls (the chromedp helper `WithNewBrowserContext` fails, as the review
   verified):
   - `Target.createBrowserContext`
@@ -410,11 +421,11 @@ The **baseline** paths don't notify:
 - **Anything the page opens:**
   - Extra targets in the context (a popup or new tab) are closed at once.
   - Downloads are denied (`Browser.setDownloadBehavior` set to `deny`).
-  - Native dialogs are dismissed automatically. The next result tells Claude "A dialog was dismissed: <type>".
+  - Native dialogs are dismissed automatically. The next result tells Claude "A dialog was dismissed: \<type>".
 - **At the end,** the context is disposed, so every check starts with no cookies or storage.
 - **The site lock is checked after every action.** After each member call, the driver reads the main-frame URL. If
   it's off the site (a redirect, a clicked link, `back`), the driver navigates the tab to `about:blank` and returns an
-  error result: "The page left <site>; it was closed. Stay on <site>."
+  error result: "The page left \<site>; it was closed. Stay on \<site>."
 
 **The 10 enabled members** (everything else is disabled explicitly in `configs`):
 
@@ -434,6 +445,7 @@ The **baseline** paths don't notify:
 ### Rules from the browser tool's wire contract
 
 These are followed exactly:
+
 - Calls are dispatched by the pair (`toolset_name`, `name`).
 - **A successful member result** is text (or an `image` block for `screenshot`) followed by one `browser_state`
   block: `{"type":"browser_state","tabs":[{"tab_id":"tab-1","title":…,"url":…,"active":true}]}`.
@@ -450,6 +462,7 @@ These are followed exactly:
 ### The agent loop (`internal/agent`)
 
 **A manual loop.** The Go tool runner dispatches by name only, so the loop is written by hand.
+
 - **Model:** `claude-opus-5-5`, effort `medium`, adaptive thinking (Opus 5.5's default; it can't be disabled).
 - **`max_tokens`:** 8,000.
 - **Tool choice:** `auto` (forced tool choice is rejected on Opus 5.5).
@@ -474,6 +487,7 @@ These are followed exactly:
 ```
 
 **The prompt tells Claude to:**
+
 - answer the question
 - prefer the lightest page that answers it for the recipe, which is usually a data URL the page itself loads. A
   shop's product JSON, such as `/products/<handle>.js` on Shopify stores, beats the full product page, which costs
@@ -487,6 +501,7 @@ These are followed exactly:
 - call `report_result` to finish
 
 **Validating `report_result`.**
+
 - **With any outcome other than `answered`:** accepted as a failure with that reason, and no recipe is required.
 - **With `answered`, all of these must hold:**
   - `recipe` is present.
@@ -534,7 +549,7 @@ report_result to finish." If Claude ends a second time without it, the explorati
 
 ## 6. Web UI (`internal/web`)
 
-**Pages**
+### Pages
 
 | Page | Contents |
 | --- | --- |
@@ -543,7 +558,8 @@ report_result to finish." If Claude ends a second time without it, the explorati
 | `/monitors/{id}` | **Exploring:** a live feed of Claude's actions, cost so far, and Cancel. **Awaiting confirmation:** the answer, the editable condition and interval, the screenshot, the recipe (collapsible), and Start monitoring or Discard. **Active, paused, stale or broken:** the current answer, the timeline, the last check's details, cost this month, settings (interval, notify rule, mute, notification override, condition), and Pause, Check now, Re-explore and Delete. |
 | `/settings` | Default notification URLs with **Send test**, the monthly budget, and whether the API key is set. The key is never displayed. |
 
-**Live updates**
+### Live updates
+
 - **One stream per page:** every page opens a long-lived SSE stream on load, using the Datastar Go SDK.
 - **The event bus:** `internal/events` publishes:
   - each check starting or finishing
@@ -559,7 +575,8 @@ report_result to finish." If Claude ends a second time without it, the explorati
   replay is needed.
 - **Times:** relative times ("checked 40s ago") are re-rendered every 15 s.
 
-**Rendering**
+### Rendering
+
 - templ components, which escape output by default.
 - **Page-derived text** (questions, answers, titles, messages) **is only ever placed in element content or plain
   attributes, never inside a Datastar `data-*` expression.** Those expressions are JavaScript, and templ's HTML
@@ -574,17 +591,19 @@ report_result to finish." If Claude ends a second time without it, the explorati
 **Targets:** the global default URLs, or the monitor's override, which replaces them.
 
 **What triggers a notification:**
+
 - the condition rule firing in `applyObservation`
 - a monitor turning `broken`
 - a monitor turning stale
 - the budget reaching 80% and 100%, each at most once per calendar month
 - an extract change while the budget is used up. The message is then a fixed text, sent once per distinct extract
-  (tracked through `last_unjudged_extract_hash`): "something changed on <monitor>, but the AI budget is used up; open
+  (tracked through `last_unjudged_extract_hash`): "something changed on \<monitor>, but the AI budget is used up; open
   the app".
 
 A muted monitor records the notification with status `muted` and doesn't deliver it.
 
 **Delivery:**
+
 1. Every notification is written to SQLite first.
 2. A sender sends it.
 3. Retries come after 1 min, 5 min, 30 min and 2 h. After that it's marked `failed` and shown under "Needs attention".
@@ -633,13 +652,14 @@ Logging is structured (`log/slog`) to stdout. Secrets are redacted. Nothing is s
 Tests come first throughout (TDD).
 
 **Unit tests:**
+
 - **The site lock:** normalisation (case, trailing dot, IDNA), IP literals, schemes, backslashes, lookalike domains,
   ports, and the public suffix behaviour.
 - **The non-public address rules:** every listed range, IPv4-mapped addresses.
 - **Wire contract:** building `browser_state` (sanitising, caps, never-empty `state_changes`); stop-at-first-failure,
   including the exact skip text and no `toolset_name` on a skipped `report_result`.
-- **`report_result` validation:** each non-`answered` outcome, an interval below 5, a recipe off the site, a recipe that returns
-  empty.
+- **`report_result` validation:** each non-`answered` outcome, an interval below 5, a recipe off the site, a recipe that
+  returns empty.
 - **`applyObservation`** on every path, both notify rules, and the baselines that don't notify.
 - **Failure classification and counters:** repair triggers and caps, broken and stale.
 - **Pricing:** per-attempt pricing from `usage.iterations`, the spend ledger and the budget gate's worst case.
@@ -647,6 +667,7 @@ Tests come first throughout (TDD).
 - **Notifications:** the retry schedule, error redaction, once-per-extract budget messages.
 
 **Integration tests, using Docker and no API.** Local test pages are reachable through `PROXY_ALLOW_CIDRS`.
+
 - **The driver:** every enabled member in a real browser container:
   - refs
   - clicks
@@ -667,6 +688,7 @@ Tests come first throughout (TDD).
 
 **The agent loop against a fake Claude:** recorded API responses are replayed through the real loop and driver,
 covering:
+
 - a successful exploration
 - a recipe that's rejected, then fixed
 - a `blocked` report and a `needs_login` report
@@ -681,6 +703,7 @@ covering:
 working recipe. Then one routine check on each gives `unchanged`.
 
 **UI:**
+
 - Playwright screenshots of every page.
 - A test that starts a check and sees the dashboard row update over SSE.
 - A test that a request with a foreign Host or a cross-origin request is rejected.
@@ -690,6 +713,7 @@ working recipe. Then one routine check on each gives `unchanged`.
 **First implementation step: a walking skeleton in the target configuration.** Before any feature work, build the
 three containers and run a single exploration and routine check end to end against firewalla.com **and one harder
 site**, for example a ticket seller. It must confirm:
+
 - headed Debian Chromium under Xvfb behind the proxy still gets past Cloudflare
 - the CDP forwarder, connecting by IP
 - raw-CDP contexts with `newWindow:true`, on Debian's Chromium build
@@ -699,13 +723,15 @@ site**, for example a ticket seller. It must confirm:
   and Docker Desktop's VM remains the isolation layer.
 
 The results are in `docs/skeleton-results.md`. They confirmed everything above except two items:
+
 - The isolated gateway was verified on Linux only.
 - gVisor turned out too slow to be the default.
 
 The Brighton parking run showed that some answers are only visible after a login. That led to the `outcome` field
 in section 5.
 
-**Remaining risks**
+### Remaining risks
+
 - **Harder sites.** Ticket sellers have heavier bot protection and messier pages. Explorations may cost more, and
   recipes may break more often. The repair cap and stale alerts keep this visible and bounded.
 - **Prompt injection.** A page could steer Claude's answer or recipe. The damage is limited to wrong answers and
