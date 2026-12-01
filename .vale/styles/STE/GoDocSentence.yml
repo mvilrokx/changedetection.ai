@@ -1,9 +1,10 @@
 # GoDoc.Sentence with a pattern that can't backtrack. The package's pattern, '(?:\S*\s+){3,}', can split a run of
 # spaces between its repeats in many ways, so a comment with an aligned table took minutes. Here each repeat is one
-# whole word, and the atomic group gives none back. .vale.ini turns GoDoc.Sentence off and this on.
+# whole word, and the atomic group gives none back. .vale.ini turns GoDoc.Sentence off and this on. A closing
+# bracket or quote may follow the period, as in "(… is read.)".
 extends: GoDoc.Sentence
 raw:
-  - '^[A-Z]\S*(?>(?:\s+\S+){3,})(?<![.!?:])\s*$'
+  - '^[A-Z]\S*(?>(?:\s+\S+){3,})(?<![.!?:]|[.!?:][)\]"''])\s*$'
 
 tests:
   - name: fires
@@ -20,7 +21,18 @@ tests:
       // Add returns the sum of a and b.
       func Add(a, b int) int { return a + b } // fast path
 
+      // Sub returns a minus b. (It never overflows on small numbers.)
+      func Sub(a, b int) int { return a - b }
+
     want: ""
+  - name: a bracket after the stop is not an ending
+    format: go
+    input: |
+      // Sub returns a minus b (it never overflows)
+      func Sub(a, b int) int { return a - b }
+
+    want: |
+      1:4:STE.GoDocSentence:A doc comment is a complete sentence: end it with a period.
   - name: aligned table stays fast
     format: go
     input: |
