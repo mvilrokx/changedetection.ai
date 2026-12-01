@@ -3,9 +3,11 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -361,5 +363,62 @@ func TestListDueMonitors(t *testing.T) {
 	}
 	if len(ids) != 2 || ids[0] != overdue || ids[1] != exactlyNow {
 		t.Fatalf("ListDueMonitors = %v, want [%d %d]", ids, overdue, exactlyNow)
+	}
+}
+
+func TestStepsAreNumberedPerCheckAndGoWithTheirCheck(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	q := s.Q()
+	now := ts(time.Now())
+	m := createMonitor(t, s, "q")
+	check := func() int64 {
+		c, err := q.InsertCheck(ctx, db.InsertCheckParams{MonitorID: m.ID, Kind: "exploration", StartedAt: now})
+		if err != nil {
+			t.Fatalf("InsertCheck: %v", err)
+		}
+		return c.ID
+	}
+	first, second := check(), check()
+	step := func(checkID int64, text string) db.Step {
+		st, err := q.InsertStep(ctx, db.InsertStepParams{CheckID: checkID, At: now, Text: text})
+		if err != nil {
+			t.Fatalf("InsertStep(%d, %q): %v", checkID, text, err)
+		}
+		return st
+	}
+
+	step(first, "Opened https://www.example.com/item")
+	step(second, "Read the page")
+	if got := step(first, "Ran a script"); got.Seq != 2 {
+		t.Errorf("the second step of a check has seq %d, want 2", got.Seq)
+	}
+
+	steps, err := q.ListSteps(ctx, first)
+	if err != nil {
+		t.Fatalf("ListSteps: %v", err)
+	}
+	var got []string
+	for _, st := range steps {
+		got = append(got, fmt.Sprintf("%d %s", st.Seq, st.Text))
+	}
+	if want := []string{"1 Opened https://www.example.com/item", "2 Ran a script"}; !slices.Equal(got, want) {
+		t.Errorf("ListSteps(first) = %q, want %q", got, want)
+	}
+
+	_, err = q.InsertStep(ctx, db.InsertStepParams{CheckID: first, At: "2026-12-01 09:00:00", Text: "x"})
+	if err == nil || !strings.Contains(err.Error(), "CHECK constraint failed") {
+		t.Errorf("InsertStep with a non-RFC 3339 time: error = %v, want a CHECK constraint failure", err)
+	}
+
+	if err := q.DeleteMonitor(ctx, m.ID); err != nil {
+		t.Fatalf("DeleteMonitor: %v", err)
+	}
+	var n int
+	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM steps").Scan(&n); err != nil {
+		t.Fatalf("count steps: %v", err)
+	}
+	if n != 0 {
+		t.Errorf("steps has %d rows after its checks were deleted, want 0", n)
 	}
 }

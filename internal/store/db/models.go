@@ -92,3 +92,11 @@ type Spend struct {
 	OutputTokens     int64
 	CostUsd          float64
 }
+
+type Step struct {
+	ID      int64
+	CheckID int64
+	Seq     int64
+	At      string
+	Text    string
+}
