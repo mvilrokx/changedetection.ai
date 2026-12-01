@@ -1,0 +1,12 @@
+{
+  // Type-checks the e2e tests (make lint-ts). Playwright compiles them itself, so tsc only checks.
+  "extends": "@tsconfig/strictest/tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    // Playwright runs the tests in Node, as CommonJS: package.json has no "type": "module".
+    "module": "nodenext",
+    // TypeScript 6 includes no @types packages unless listed here.
+    "types": ["node"]
+  },
+  "include": ["**/*.ts"]
+}

@@ -1,0 +1,6 @@
+# hadolint configuration (make lint-docker).
+ignored:
+  # Pin versions in apt-get install. Debian's mirrors keep only the current version of each package, so a pinned
+  # version stops building as soon as a security update replaces it. The browser image installs the newest Chromium on
+  # purpose, to get its security fixes (see deploy/browser/Dockerfile).
+  - DL3008
