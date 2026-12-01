@@ -11,6 +11,7 @@ require (
 	github.com/anthropics/anthropic-sdk-go/v2 v2.16.0
 	github.com/chromedp/cdproto v0.0.0-20260714215040-dc233986426f
 	github.com/chromedp/chromedp v0.16.0
+	github.com/containrrr/shoutrrr v0.8.0
 	github.com/pressly/goose/v3 v3.30.1
 	golang.org/x/net v0.62.0
 	modernc.org/sqlite v1.63.0
