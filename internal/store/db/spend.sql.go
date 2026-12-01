@@ -97,6 +97,38 @@ func (q *Queries) ListSpend(ctx context.Context) ([]Spend, error) {
 	return items, nil
 }
 
+const sumCheckSpend = `-- name: SumCheckSpend :one
+SELECT CAST(COALESCE(SUM(cost_usd), 0) AS REAL) AS total_usd
+FROM spend
+WHERE check_id = ?
+`
+
+func (q *Queries) SumCheckSpend(ctx context.Context, checkID sql.NullInt64) (float64, error) {
+	row := q.db.QueryRowContext(ctx, sumCheckSpend, checkID)
+	var total_usd float64
+	err := row.Scan(&total_usd)
+	return total_usd, err
+}
+
+const sumMonitorSpend = `-- name: SumMonitorSpend :one
+SELECT CAST(COALESCE(SUM(cost_usd), 0) AS REAL) AS total_usd
+FROM spend
+WHERE monitor_id = ?1 AND at >= ?2 AND at < ?3
+`
+
+type SumMonitorSpendParams struct {
+	MonitorID sql.NullInt64
+	Since     string
+	Until     string
+}
+
+func (q *Queries) SumMonitorSpend(ctx context.Context, arg SumMonitorSpendParams) (float64, error) {
+	row := q.db.QueryRowContext(ctx, sumMonitorSpend, arg.MonitorID, arg.Since, arg.Until)
+	var total_usd float64
+	err := row.Scan(&total_usd)
+	return total_usd, err
+}
+
 const sumSpend = `-- name: SumSpend :one
 SELECT CAST(COALESCE(SUM(cost_usd), 0) AS REAL) AS total_usd
 FROM spend

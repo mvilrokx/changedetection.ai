@@ -48,3 +48,18 @@ SELECT count(*) FROM checks WHERE monitor_id = ? AND finished_at IS NULL;
 UPDATE checks
 SET finished_at = ?, outcome = CASE kind WHEN 'routine' THEN 'transient_error' ELSE 'failed' END, error = ?
 WHERE finished_at IS NULL;
+
+-- name: GetCheck :one
+SELECT * FROM checks WHERE id = ?;
+
+-- name: ListNotableChecks :many
+-- The monitor page's timeline: every check but the unchanged routine ones, which it only counts.
+SELECT * FROM checks
+WHERE monitor_id = ? AND NOT (kind = 'routine' AND outcome IS 'unchanged')
+ORDER BY started_at DESC, id DESC
+LIMIT ?;
+
+-- name: ListUnchangedCheckTimes :many
+SELECT started_at FROM checks
+WHERE monitor_id = ? AND kind = 'routine' AND outcome = 'unchanged' AND started_at >= CAST(sqlc.arg(since) AS TEXT)
+ORDER BY started_at DESC, id DESC;

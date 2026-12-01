@@ -13,3 +13,13 @@ WHERE at >= sqlc.arg(since) AND at < sqlc.arg(until);
 
 -- name: ListSpend :many
 SELECT * FROM spend ORDER BY id;
+
+-- name: SumMonitorSpend :one
+SELECT CAST(COALESCE(SUM(cost_usd), 0) AS REAL) AS total_usd
+FROM spend
+WHERE monitor_id = sqlc.arg(monitor_id) AND at >= sqlc.arg(since) AND at < sqlc.arg(until);
+
+-- name: SumCheckSpend :one
+SELECT CAST(COALESCE(SUM(cost_usd), 0) AS REAL) AS total_usd
+FROM spend
+WHERE check_id = ?;

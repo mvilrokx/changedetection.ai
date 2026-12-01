@@ -119,6 +119,28 @@ func (q *Queries) FinishInterruptedChecks(ctx context.Context, arg FinishInterru
 	return err
 }
 
+const getCheck = `-- name: GetCheck :one
+SELECT id, monitor_id, kind, started_at, finished_at, outcome, answer, condition_met, error, screenshot_path FROM checks WHERE id = ?
+`
+
+func (q *Queries) GetCheck(ctx context.Context, id int64) (Check, error) {
+	row := q.db.QueryRowContext(ctx, getCheck, id)
+	var i Check
+	err := row.Scan(
+		&i.ID,
+		&i.MonitorID,
+		&i.Kind,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.Outcome,
+		&i.Answer,
+		&i.ConditionMet,
+		&i.Error,
+		&i.ScreenshotPath,
+	)
+	return i, err
+}
+
 const insertCheck = `-- name: InsertCheck :one
 INSERT INTO checks (monitor_id, kind, started_at)
 VALUES (?, ?, ?)
@@ -190,6 +212,53 @@ func (q *Queries) ListCheckScreenshots(ctx context.Context, monitorID int64) ([]
 	return items, nil
 }
 
+const listNotableChecks = `-- name: ListNotableChecks :many
+SELECT id, monitor_id, kind, started_at, finished_at, outcome, answer, condition_met, error, screenshot_path FROM checks
+WHERE monitor_id = ? AND NOT (kind = 'routine' AND outcome IS 'unchanged')
+ORDER BY started_at DESC, id DESC
+LIMIT ?
+`
+
+type ListNotableChecksParams struct {
+	MonitorID int64
+	Limit     int64
+}
+
+// The monitor page's timeline: every check but the unchanged routine ones, which it only counts.
+func (q *Queries) ListNotableChecks(ctx context.Context, arg ListNotableChecksParams) ([]Check, error) {
+	rows, err := q.db.QueryContext(ctx, listNotableChecks, arg.MonitorID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Check
+	for rows.Next() {
+		var i Check
+		if err := rows.Scan(
+			&i.ID,
+			&i.MonitorID,
+			&i.Kind,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.Outcome,
+			&i.Answer,
+			&i.ConditionMet,
+			&i.Error,
+			&i.ScreenshotPath,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRecentChecks = `-- name: ListRecentChecks :many
 SELECT id, monitor_id, kind, started_at, finished_at, outcome, answer, condition_met, error, screenshot_path FROM checks
 WHERE monitor_id = ?
@@ -226,6 +295,40 @@ func (q *Queries) ListRecentChecks(ctx context.Context, arg ListRecentChecksPara
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnchangedCheckTimes = `-- name: ListUnchangedCheckTimes :many
+SELECT started_at FROM checks
+WHERE monitor_id = ? AND kind = 'routine' AND outcome = 'unchanged' AND started_at >= CAST(?2 AS TEXT)
+ORDER BY started_at DESC, id DESC
+`
+
+type ListUnchangedCheckTimesParams struct {
+	MonitorID int64
+	Since     string
+}
+
+func (q *Queries) ListUnchangedCheckTimes(ctx context.Context, arg ListUnchangedCheckTimesParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listUnchangedCheckTimes, arg.MonitorID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var started_at string
+		if err := rows.Scan(&started_at); err != nil {
+			return nil, err
+		}
+		items = append(items, started_at)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

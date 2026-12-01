@@ -488,3 +488,62 @@ func TestListMonitorsWithFailedNotifications(t *testing.T) {
 		t.Errorf("ListMonitorsWithFailedNotifications = %v, want %v", ids, want)
 	}
 }
+
+func TestTimelineQueriesSplitUnchangedRoutineChecksFromTheRest(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	q := s.Q()
+	m := createMonitor(t, s, "q")
+	other := createMonitor(t, s, "other")
+	t0 := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	add := func(monitorID int64, kind, outcome string, minute int) int64 {
+		t.Helper()
+		c, err := q.InsertCheck(ctx, db.InsertCheckParams{MonitorID: monitorID, Kind: kind, StartedAt: ts(t0.Add(time.Duration(minute) * time.Minute))})
+		if err != nil {
+			t.Fatalf("InsertCheck: %v", err)
+		}
+		if outcome != "" {
+			if err := q.FinishCheckOutcome(ctx, db.FinishCheckOutcomeParams{
+				FinishedAt: sql.NullString{String: c.StartedAt, Valid: true},
+				Outcome:    sql.NullString{String: outcome, Valid: true},
+				ID:         c.ID,
+			}); err != nil {
+				t.Fatalf("FinishCheckOutcome: %v", err)
+			}
+		}
+		return c.ID
+	}
+	explored := add(m.ID, "exploration", "succeeded", 0)
+	add(m.ID, "routine", "unchanged", 1)
+	changed := add(m.ID, "routine", "changed", 2)
+	add(m.ID, "routine", "unchanged", 3)
+	add(m.ID, "routine", "unchanged", 4)
+	failed := add(m.ID, "routine", "transient_error", 5)
+	running := add(m.ID, "routine", "", 6)
+	add(other.ID, "routine", "changed", 7)
+
+	notable, err := q.ListNotableChecks(ctx, db.ListNotableChecksParams{MonitorID: m.ID, Limit: 3})
+	if err != nil {
+		t.Fatalf("ListNotableChecks: %v", err)
+	}
+	var ids []int64
+	for _, c := range notable {
+		ids = append(ids, c.ID)
+	}
+	if want := []int64{running, failed, changed}; !slices.Equal(ids, want) {
+		t.Errorf("ListNotableChecks(limit 3) = %v, want %v (newest first, explored %d is past the limit)", ids, want, explored)
+	}
+
+	times, err := q.ListUnchangedCheckTimes(ctx, db.ListUnchangedCheckTimesParams{MonitorID: m.ID, Since: ts(t0.Add(2 * time.Minute))})
+	if err != nil {
+		t.Fatalf("ListUnchangedCheckTimes: %v", err)
+	}
+	if want := []string{ts(t0.Add(4 * time.Minute)), ts(t0.Add(3 * time.Minute))}; !slices.Equal(times, want) {
+		t.Errorf("ListUnchangedCheckTimes since minute 2 = %q, want %q", times, want)
+	}
+
+	got, err := q.GetCheck(ctx, changed)
+	if err != nil || got.MonitorID != m.ID || got.Outcome.String != "changed" {
+		t.Errorf("GetCheck(%d) = %+v, %v; want the changed check", changed, got, err)
+	}
+}

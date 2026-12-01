@@ -59,8 +59,7 @@ func (l *Ledger) Record(ctx context.Context, monitorID, checkID *int64, attempts
 
 // MonthSpend is the total spend in now's calendar month, in UTC.
 func (l *Ledger) MonthSpend(ctx context.Context, now time.Time) (float64, error) {
-	now = now.UTC()
-	start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	start := monthStart(now)
 	total, err := l.store.Q().SumSpend(ctx, db.SumSpendParams{
 		Since: start.Format(time.RFC3339),
 		Until: start.AddDate(0, 1, 0).Format(time.RFC3339),
@@ -69,6 +68,34 @@ func (l *Ledger) MonthSpend(ctx context.Context, now time.Time) (float64, error)
 		return 0, fmt.Errorf("spend: sum %s: %w", start.Format("2006-01"), err)
 	}
 	return total, nil
+}
+
+// MonitorMonthSpend is one monitor's spend in now's calendar month, in UTC.
+func (l *Ledger) MonitorMonthSpend(ctx context.Context, monitorID int64, now time.Time) (float64, error) {
+	start := monthStart(now)
+	total, err := l.store.Q().SumMonitorSpend(ctx, db.SumMonitorSpendParams{
+		MonitorID: sql.NullInt64{Int64: monitorID, Valid: true},
+		Since:     start.Format(time.RFC3339),
+		Until:     start.AddDate(0, 1, 0).Format(time.RFC3339),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("spend: sum monitor %d's %s: %w", monitorID, start.Format("2006-01"), err)
+	}
+	return total, nil
+}
+
+// CheckSpend is everything one check has cost so far.
+func (l *Ledger) CheckSpend(ctx context.Context, checkID int64) (float64, error) {
+	total, err := l.store.Q().SumCheckSpend(ctx, sql.NullInt64{Int64: checkID, Valid: true})
+	if err != nil {
+		return 0, fmt.Errorf("spend: sum check %d: %w", checkID, err)
+	}
+	return total, nil
+}
+
+func monthStart(now time.Time) time.Time {
+	now = now.UTC()
+	return time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 }
 
 func nullInt64(p *int64) sql.NullInt64 {

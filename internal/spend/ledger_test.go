@@ -188,3 +188,56 @@ func TestRecordPublishesSpendChanged(t *testing.T) {
 		t.Fatal("Record published no event")
 	}
 }
+
+func TestMonitorAndCheckSpend(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t)
+	at := time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+	newMonitor := func() int64 {
+		t.Helper()
+		m, err := s.Q().CreateMonitor(ctx, db.CreateMonitorParams{
+			Question: "q", StartUrl: "https://example.com/", Site: "example.com", CreatedAt: at.Format(time.RFC3339),
+		})
+		if err != nil {
+			t.Fatalf("CreateMonitor: %v", err)
+		}
+		return m.ID
+	}
+	newCheck := func(monitorID int64) int64 {
+		t.Helper()
+		c, err := s.Q().InsertCheck(ctx, db.InsertCheckParams{MonitorID: monitorID, Kind: "exploration", StartedAt: at.Format(time.RFC3339)})
+		if err != nil {
+			t.Fatalf("InsertCheck: %v", err)
+		}
+		return c.ID
+	}
+	a, b := newMonitor(), newMonitor()
+	aCheck, bCheck := newCheck(a), newCheck(b)
+	c := &clock{at.AddDate(0, -1, 0)}
+	l := NewLedger(s, c.now, events.New())
+	spend := func(monitorID, checkID *int64, cost float64) {
+		t.Helper()
+		if _, err := l.Record(ctx, monitorID, checkID, []Attempt{{Model: "claude-opus-5-5", CostUSD: cost}}); err != nil {
+			t.Fatalf("Record: %v", err)
+		}
+	}
+	spend(&a, &aCheck, 1) // last month
+	c.t = at
+	spend(&a, &aCheck, 0.25)
+	spend(&a, nil, 0.125)
+	spend(&b, &bCheck, 2)
+	spend(nil, nil, 4)
+
+	month, err := l.MonitorMonthSpend(ctx, a, at)
+	if err != nil || !near(month, 0.375) {
+		t.Errorf("MonitorMonthSpend(a) = %v, %v; want 0.375", month, err)
+	}
+	check, err := l.CheckSpend(ctx, aCheck)
+	if err != nil || !near(check, 1.25) {
+		t.Errorf("CheckSpend(a's check) = %v, %v; want 1.25", check, err)
+	}
+	none, err := l.CheckSpend(ctx, 999)
+	if err != nil || none != 0 {
+		t.Errorf("CheckSpend(999) = %v, %v; want 0", none, err)
+	}
+}
