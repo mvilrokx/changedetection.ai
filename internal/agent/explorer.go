@@ -32,6 +32,8 @@ type ExploreRequest struct {
 	Question string
 	StartURL string
 	Site     policy.Site
+	// MonitorID and CheckID are what the spend is recorded against. Either may be nil.
+	MonitorID, CheckID *int64
 }
 
 // ExploreResult is what an exploration produced and spent. Failure is empty when report_result was accepted.
@@ -53,16 +55,30 @@ func (r ExploreResult) CostUSD() float64 {
 	return total
 }
 
+// Gate refuses a request that could take the month's spend over the budget. *spend.Gate is the real one.
+type Gate interface {
+	Allow(ctx context.Context, worstCaseUSD float64) error
+}
+
+// Ledger records what each response cost. *spend.Ledger is the real one.
+type Ledger interface {
+	Record(ctx context.Context, monitorID, checkID *int64, attempts []spend.Attempt) (float64, error)
+}
+
 // Explorer runs explorations with Claude driving the sandboxed browser.
 type Explorer struct {
 	client  anthropic.Client
 	browser *browser.Browser
+	// gate and ledger are nil only for cmd/skeleton, which has no store and so no budget. Nothing else may leave them
+	// nil.
+	gate   Gate
+	ledger Ledger
 	// out gets one line per turn and per tool call, as they happen.
 	out io.Writer
 }
 
-func NewExplorer(client anthropic.Client, b *browser.Browser, out io.Writer) *Explorer {
-	return &Explorer{client: client, browser: b, out: out}
+func NewExplorer(client anthropic.Client, b *browser.Browser, gate Gate, ledger Ledger, out io.Writer) *Explorer {
+	return &Explorer{client: client, browser: b, gate: gate, ledger: ledger, out: out}
 }
 
 // Explore runs one exploration. A blocked report, a limit or a refusal is a result with Failure set. An error means
@@ -96,14 +112,29 @@ func (e *Explorer) Explore(ctx context.Context, req ExploreRequest) (res Explore
 // loop runs the conversation until report_result is accepted or the exploration fails, and returns why it failed.
 func (e *Explorer) loop(ctx context.Context, x executor, req ExploreRequest, res *ExploreResult) (string, error) {
 	params := newParams(req)
+	inputTokens := firstInputTokens(req)
 	nudged := false
 	for res.Turns < maxTurns {
+		if e.gate != nil {
+			if err := e.gate.Allow(ctx, spend.WorstCase(model, inputTokens, maxTokens)); err != nil {
+				return "", fmt.Errorf("agent: turn %d: %w", res.Turns+1, err)
+			}
+		}
 		res.Turns++
+		sent := len(params.Messages)
 		msg, err := e.client.Beta.Messages.New(ctx, params)
 		if err != nil {
 			return "", fmt.Errorf("agent: turn %d: %w", res.Turns, err)
 		}
-		res.Attempts = append(res.Attempts, spend.Attempts(*msg)...)
+		attempts := spend.Attempts(*msg)
+		res.Attempts = append(res.Attempts, attempts...)
+		if e.ledger != nil {
+			// The money is spent whether or not the exploration has run out of time, so the record must not be cut
+			// short with it.
+			if _, err := e.ledger.Record(context.WithoutCancel(ctx), req.MonitorID, req.CheckID, attempts); err != nil {
+				return "", fmt.Errorf("agent: turn %d: %w", res.Turns, err)
+			}
+		}
 		// Appended unchanged, thinking blocks included: Opus 5.5 rejects an edited history.
 		params.Messages = append(params.Messages, msg.ToParam())
 		fmt.Fprintf(e.out, "turn %d (%s, $%.4f so far)\n", res.Turns, msg.StopReason, res.CostUSD())
@@ -136,6 +167,9 @@ func (e *Explorer) loop(ctx context.Context, x executor, req ExploreRequest, res
 			return fmt.Sprintf("refusal (%s)", msg.StopDetails.Category), nil
 		default:
 			return fmt.Sprintf("the response stopped with %s", msg.StopReason), nil
+		}
+		if inputTokens, err = nextInputTokens(msg.Usage, params.Messages[sent:]); err != nil {
+			return "", fmt.Errorf("agent: turn %d: %w", res.Turns, err)
 		}
 	}
 	return fmt.Sprintf("reached the %d-turn limit", maxTurns), nil

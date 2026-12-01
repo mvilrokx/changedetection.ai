@@ -86,3 +86,14 @@ func TestAttemptsPricesAnIterationWithoutModelAtTheResponseModel(t *testing.T) {
 		t.Errorf("attempts = %+v, want one claude-opus-5-5 attempt at $4", got)
 	}
 }
+
+func TestAttemptsPricesHaiku55AtItsOwnRate(t *testing.T) {
+	m := message(t, `{"model": "claude-haiku-5-5", "usage": {
+		"input_tokens": 1000000, "output_tokens": 1000000, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}`)
+
+	got := Attempts(m)
+	// $0.10 input + $0.50 output.
+	if len(got) != 1 || got[0].Model != "claude-haiku-5-5" || !near(got[0].CostUSD, 0.60) {
+		t.Errorf("attempts = %+v, want one claude-haiku-5-5 attempt at $0.60", got)
+	}
+}

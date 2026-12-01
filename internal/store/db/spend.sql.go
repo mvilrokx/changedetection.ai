@@ -59,6 +59,44 @@ func (q *Queries) InsertSpend(ctx context.Context, arg InsertSpendParams) (Spend
 	return i, err
 }
 
+const listSpend = `-- name: ListSpend :many
+SELECT id, at, monitor_id, check_id, model, input_tokens, cache_write_tokens, cache_read_tokens, output_tokens, cost_usd FROM spend ORDER BY id
+`
+
+func (q *Queries) ListSpend(ctx context.Context) ([]Spend, error) {
+	rows, err := q.db.QueryContext(ctx, listSpend)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Spend
+	for rows.Next() {
+		var i Spend
+		if err := rows.Scan(
+			&i.ID,
+			&i.At,
+			&i.MonitorID,
+			&i.CheckID,
+			&i.Model,
+			&i.InputTokens,
+			&i.CacheWriteTokens,
+			&i.CacheReadTokens,
+			&i.OutputTokens,
+			&i.CostUsd,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const sumSpend = `-- name: SumSpend :one
 SELECT CAST(COALESCE(SUM(cost_usd), 0) AS REAL) AS total_usd
 FROM spend

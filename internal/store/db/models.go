@@ -8,6 +8,11 @@ import (
 	"database/sql"
 )
 
+type BudgetAlert struct {
+	Month     string
+	Threshold int64
+}
+
 type Check struct {
 	ID             int64
 	MonitorID      int64

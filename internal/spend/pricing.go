@@ -14,9 +14,14 @@ type price struct {
 	input, cacheWrite, cacheRead, output float64
 }
 
+const haiku = "claude-haiku-5-5"
+
 // prices lists every model that can appear in usage.iterations. Known as of 2026-11.
 var prices = map[string]price{
 	"claude-opus-5-5": {input: 4, cacheWrite: 5, cacheRead: 0.20, output: 20},
+	// The judge. These are the rates for prompts up to 100K tokens, and the judge never sends more. It uses no cache,
+	// so its cache rates are set to the input rate: an unexpected cache write or read then errs high.
+	haiku: {input: 0.10, cacheWrite: 0.10, cacheRead: 0.10, output: 0.50},
 	// Possible refusal fallbacks. Fable 5.1 is also the most expensive model, so an unknown model is priced at its
 	// rates and the budget errs high.
 	"claude-opus-5":    {input: 5, cacheWrite: 6.25, cacheRead: 0.50, output: 25},

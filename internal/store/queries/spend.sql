@@ -10,3 +10,6 @@ RETURNING *;
 SELECT CAST(COALESCE(SUM(cost_usd), 0) AS REAL) AS total_usd
 FROM spend
 WHERE at >= sqlc.arg(since) AND at < sqlc.arg(until);
+
+-- name: ListSpend :many
+SELECT * FROM spend ORDER BY id;

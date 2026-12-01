@@ -5,23 +5,22 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"io"
 	"maps"
-	"math"
-	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
+	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 
 	"changedetection/internal/browser"
 	"changedetection/internal/policy"
+	"changedetection/internal/spend"
+	"changedetection/internal/store"
 )
 
 // The test stack's services, as seen from a container on the sandbox network.
@@ -33,78 +32,6 @@ const (
 )
 
 var enabledMembers = []string{"get_page_text", "javascript_exec", "left_click", "navigate", "read_page", "screenshot", "wait"}
-
-// fakeClaude serves scripted Messages API responses in order and records every request.
-type fakeClaude struct {
-	t         *testing.T
-	responses []string
-
-	mu       sync.Mutex
-	requests []recordedRequest
-}
-
-type recordedRequest struct {
-	beta string
-	body map[string]any
-}
-
-func (f *fakeClaude) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost || r.URL.Path != "/v1/messages" {
-		f.t.Errorf("fake Claude: unexpected request %s %s", r.Method, r.URL)
-		http.Error(w, "not found", http.StatusNotFound)
-		return
-	}
-	data, err := io.ReadAll(r.Body)
-	if err != nil {
-		f.t.Errorf("fake Claude: read request: %v", err)
-		return
-	}
-	var body map[string]any
-	if err := json.Unmarshal(data, &body); err != nil {
-		f.t.Errorf("fake Claude: decode request: %v", err)
-		return
-	}
-	f.mu.Lock()
-	n := len(f.requests)
-	f.requests = append(f.requests, recordedRequest{beta: r.Header.Get("anthropic-beta"), body: body})
-	f.mu.Unlock()
-	if n >= len(f.responses) {
-		f.t.Errorf("fake Claude: request %d has no scripted response", n+1)
-		// A 400, because the SDK retries a 5xx.
-		http.Error(w, "no scripted response", http.StatusBadRequest)
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	io.WriteString(w, f.responses[n])
-}
-
-// turn is a scripted response with one tool_use block, at 1,000 input and 100 output tokens of Opus 5.5.
-func turn(t *testing.T, n int, block map[string]any) string {
-	t.Helper()
-	usage := map[string]any{
-		"input_tokens": 1000, "output_tokens": 100, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0,
-	}
-	iteration := maps.Clone(usage)
-	iteration["type"] = "message"
-	iteration["model"] = "claude-opus-5-5"
-	usage["iterations"] = []any{iteration}
-	data, err := json.Marshal(map[string]any{
-		"id": fmt.Sprintf("msg_%d", n), "type": "message", "role": "assistant", "model": "claude-opus-5-5",
-		"content": []any{block}, "stop_reason": "tool_use", "stop_sequence": nil, "usage": usage,
-	})
-	if err != nil {
-		t.Fatalf("marshal scripted response: %v", err)
-	}
-	return string(data)
-}
-
-func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
-
-func memberUse(n int, name string, input any) map[string]any {
-	return map[string]any{
-		"type": "tool_use", "id": fmt.Sprintf("toolu_%d", n), "name": name, "toolset_name": "browser", "input": input,
-	}
-}
 
 func connectBrowser(t *testing.T) *browser.Browser {
 	t.Helper()
@@ -134,7 +61,14 @@ func TestExploreAgainstAFakeClaude(t *testing.T) {
 	defer server.Close()
 	client := anthropic.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test-key"))
 
-	res, err := NewExplorer(client, connectBrowser(t), t.Output()).Explore(t.Context(), ExploreRequest{
+	s, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "monitor.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	defer s.Close()
+	ledger := spend.NewLedger(s, time.Now)
+
+	res, err := NewExplorer(client, connectBrowser(t), spend.NewGate(ledger, time.Now), ledger, t.Output()).Explore(t.Context(), ExploreRequest{
 		Question: "Can the Test Switch be bought right now?",
 		StartURL: productPage,
 		Site:     policy.Site{Domain: "testpages"},
@@ -158,6 +92,9 @@ func TestExploreAgainstAFakeClaude(t *testing.T) {
 	// Each turn: 1,000 input tokens at $4 and 100 output tokens at $20 per million.
 	if !near(res.CostUSD(), 4*0.006) {
 		t.Errorf("cost = $%.4f, want $%.4f", res.CostUSD(), 4*0.006)
+	}
+	if spent, err := ledger.MonthSpend(t.Context(), time.Now()); err != nil || !near(spent, res.CostUSD()) {
+		t.Errorf("the ledger's month spend = $%.4f, %v; want $%.4f", spent, err, res.CostUSD())
 	}
 	if len(res.Screenshot) == 0 {
 		t.Error("no screenshot of the exploration tab")
