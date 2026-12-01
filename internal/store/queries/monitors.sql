@@ -36,3 +36,19 @@ DELETE FROM monitors WHERE id = ?;
 
 -- name: SetMonitorObservation :exec
 UPDATE monitors SET last_answer = ?, last_condition_met = ? WHERE id = ?;
+
+-- name: CountRecipeFailure :one
+UPDATE monitors SET consecutive_failures = consecutive_failures + 1 WHERE id = ?
+RETURNING consecutive_failures;
+
+-- name: RecordCheckSuccess :exec
+UPDATE monitors SET consecutive_failures = 0, last_success_at = ? WHERE id = ?;
+
+-- name: SetLastExtract :exec
+UPDATE monitors SET last_extract = ?, last_unjudged_extract_hash = NULL WHERE id = ?;
+
+-- name: SetUnjudgedExtractHash :exec
+UPDATE monitors SET last_unjudged_extract_hash = ? WHERE id = ?;
+
+-- name: SetNextCheckAt :exec
+UPDATE monitors SET next_check_at = ? WHERE id = ?;

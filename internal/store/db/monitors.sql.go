@@ -10,6 +10,18 @@ import (
 	"database/sql"
 )
 
+const countRecipeFailure = `-- name: CountRecipeFailure :one
+UPDATE monitors SET consecutive_failures = consecutive_failures + 1 WHERE id = ?
+RETURNING consecutive_failures
+`
+
+func (q *Queries) CountRecipeFailure(ctx context.Context, id int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countRecipeFailure, id)
+	var consecutive_failures int64
+	err := row.Scan(&consecutive_failures)
+	return consecutive_failures, err
+}
+
 const createMonitor = `-- name: CreateMonitor :one
 INSERT INTO monitors (question, start_url, site, created_at)
 VALUES (?, ?, ?, ?)
@@ -199,6 +211,34 @@ func (q *Queries) ListMonitors(ctx context.Context) ([]Monitor, error) {
 	return items, nil
 }
 
+const recordCheckSuccess = `-- name: RecordCheckSuccess :exec
+UPDATE monitors SET consecutive_failures = 0, last_success_at = ? WHERE id = ?
+`
+
+type RecordCheckSuccessParams struct {
+	LastSuccessAt sql.NullString
+	ID            int64
+}
+
+func (q *Queries) RecordCheckSuccess(ctx context.Context, arg RecordCheckSuccessParams) error {
+	_, err := q.db.ExecContext(ctx, recordCheckSuccess, arg.LastSuccessAt, arg.ID)
+	return err
+}
+
+const setLastExtract = `-- name: SetLastExtract :exec
+UPDATE monitors SET last_extract = ?, last_unjudged_extract_hash = NULL WHERE id = ?
+`
+
+type SetLastExtractParams struct {
+	LastExtract sql.NullString
+	ID          int64
+}
+
+func (q *Queries) SetLastExtract(ctx context.Context, arg SetLastExtractParams) error {
+	_, err := q.db.ExecContext(ctx, setLastExtract, arg.LastExtract, arg.ID)
+	return err
+}
+
 const setMonitorObservation = `-- name: SetMonitorObservation :exec
 UPDATE monitors SET last_answer = ?, last_condition_met = ? WHERE id = ?
 `
@@ -225,6 +265,34 @@ type SetMonitorRecipeParams struct {
 
 func (q *Queries) SetMonitorRecipe(ctx context.Context, arg SetMonitorRecipeParams) error {
 	_, err := q.db.ExecContext(ctx, setMonitorRecipe, arg.CurrentRecipeID, arg.ID)
+	return err
+}
+
+const setNextCheckAt = `-- name: SetNextCheckAt :exec
+UPDATE monitors SET next_check_at = ? WHERE id = ?
+`
+
+type SetNextCheckAtParams struct {
+	NextCheckAt sql.NullString
+	ID          int64
+}
+
+func (q *Queries) SetNextCheckAt(ctx context.Context, arg SetNextCheckAtParams) error {
+	_, err := q.db.ExecContext(ctx, setNextCheckAt, arg.NextCheckAt, arg.ID)
+	return err
+}
+
+const setUnjudgedExtractHash = `-- name: SetUnjudgedExtractHash :exec
+UPDATE monitors SET last_unjudged_extract_hash = ? WHERE id = ?
+`
+
+type SetUnjudgedExtractHashParams struct {
+	LastUnjudgedExtractHash sql.NullString
+	ID                      int64
+}
+
+func (q *Queries) SetUnjudgedExtractHash(ctx context.Context, arg SetUnjudgedExtractHashParams) error {
+	_, err := q.db.ExecContext(ctx, setUnjudgedExtractHash, arg.LastUnjudgedExtractHash, arg.ID)
 	return err
 }
 

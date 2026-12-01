@@ -52,6 +52,27 @@ func (q *Queries) FinishCheck(ctx context.Context, arg FinishCheckParams) error 
 	return err
 }
 
+const finishCheckOutcome = `-- name: FinishCheckOutcome :exec
+UPDATE checks SET finished_at = ?, outcome = ?, error = ? WHERE id = ?
+`
+
+type FinishCheckOutcomeParams struct {
+	FinishedAt sql.NullString
+	Outcome    sql.NullString
+	Error      sql.NullString
+	ID         int64
+}
+
+func (q *Queries) FinishCheckOutcome(ctx context.Context, arg FinishCheckOutcomeParams) error {
+	_, err := q.db.ExecContext(ctx, finishCheckOutcome,
+		arg.FinishedAt,
+		arg.Outcome,
+		arg.Error,
+		arg.ID,
+	)
+	return err
+}
+
 const insertCheck = `-- name: InsertCheck :one
 INSERT INTO checks (monitor_id, kind, started_at)
 VALUES (?, ?, ?)

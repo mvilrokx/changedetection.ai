@@ -6,6 +6,7 @@ package monitor
 import (
 	"context"
 	"database/sql"
+	"math/rand/v2"
 	"time"
 
 	"changedetection/internal/browser"
@@ -37,6 +38,11 @@ type Clock interface {
 
 // Jitter returns a random offset within ±10% of interval, so that monitors created together don't stay in step.
 type Jitter func(interval time.Duration) time.Duration
+
+// RandomJitter is the production Jitter.
+func RandomJitter(interval time.Duration) time.Duration {
+	return time.Duration((rand.Float64()*0.2 - 0.1) * float64(interval))
+}
 
 // Service holds the monitor lifecycle's domain logic.
 type Service struct {

@@ -20,3 +20,6 @@ WHERE kind = 'routine' AND outcome = 'unchanged' AND started_at < sqlc.arg(befor
 
 -- name: SetCheckObservation :exec
 UPDATE checks SET answer = ?, condition_met = ? WHERE id = ?;
+
+-- name: FinishCheckOutcome :exec
+UPDATE checks SET finished_at = ?, outcome = ?, error = ? WHERE id = ?;
