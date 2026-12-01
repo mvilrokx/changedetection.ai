@@ -76,6 +76,17 @@ func (x *browserExecutor) member(ctx context.Context, name string, input json.Ra
 		}
 		return text(out), nil
 
+	case "find":
+		var in anthropic.BetaBrowserFindInput
+		if err := json.Unmarshal(input, &in); err != nil {
+			return nil, fmt.Errorf("find: bad input: %w", err)
+		}
+		out, err := x.session.Find(ctx, in.Query)
+		if err != nil {
+			return nil, err
+		}
+		return text(out), nil
+
 	case "get_page_text":
 		out, err := x.session.PageText(ctx)
 		if err != nil {
@@ -111,6 +122,37 @@ func (x *browserExecutor) member(ctx context.Context, name string, input json.Ra
 			return nil, err
 		}
 		return text("Clicked."), nil
+
+	case "scroll":
+		var in anthropic.BetaBrowserScrollInput
+		if err := json.Unmarshal(input, &in); err != nil {
+			return nil, fmt.Errorf("scroll: bad input: %w", err)
+		}
+		if !in.Target.JSON.X.Valid() || !in.Target.JSON.Y.Valid() {
+			return nil, errors.New("scroll needs a coordinate target: {\"type\": \"coordinate\", \"x\": …, \"y\": …}.")
+		}
+		amount := in.ScrollAmount
+		if !in.JSON.ScrollAmount.Valid() {
+			amount = browser.DefaultScrollAmount
+		}
+		if err := x.session.Scroll(ctx, float64(in.Target.X), float64(in.Target.Y), string(in.ScrollDirection), amount); err != nil {
+			return nil, err
+		}
+		return text(fmt.Sprintf("Scrolled %s by %d.", in.ScrollDirection, amount)), nil
+
+	case "form_input":
+		var in anthropic.BetaBrowserFormInputInput
+		if err := json.Unmarshal(input, &in); err != nil {
+			return nil, fmt.Errorf("form_input: bad input: %w", err)
+		}
+		var value any
+		if err := json.Unmarshal([]byte(in.Value.RawJSON()), &value); err != nil {
+			return nil, fmt.Errorf("form_input: bad value: %w", err)
+		}
+		if err := x.session.FormInput(ctx, in.Target.Ref, value); err != nil {
+			return nil, err
+		}
+		return text(fmt.Sprintf("Set %s.", in.Target.Ref)), nil
 
 	case "wait":
 		var in anthropic.BetaBrowserWaitInput

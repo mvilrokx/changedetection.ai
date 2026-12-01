@@ -5,7 +5,6 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"maps"
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
@@ -30,8 +29,6 @@ const (
 	// Reads the page's product data, as a recipe for a real shop reads its product JSON.
 	recipeJS = `JSON.parse(document.getElementById("product-data").textContent).available ? "in stock" : "sold out"`
 )
-
-var enabledMembers = []string{"get_page_text", "javascript_exec", "left_click", "navigate", "read_page", "screenshot", "wait"}
 
 func connectBrowser(t *testing.T) *browser.Browser {
 	t.Helper()
@@ -171,24 +168,7 @@ func checkRequest(t *testing.T, req recordedRequest) {
 	if toolset["type"] != "browser_toolset_20260801" {
 		t.Errorf("tools[0].type = %v, want browser_toolset_20260801", toolset["type"])
 	}
-	configs := toolset["configs"].(map[string]any)
-	var enabled []string
-	for name, c := range configs {
-		switch c.(map[string]any)["enabled"] {
-		case true:
-			enabled = append(enabled, name)
-		case false:
-		default:
-			t.Errorf("configs.%s = %v, want enabled set explicitly", name, c)
-		}
-	}
-	slices.Sort(enabled)
-	if !slices.Equal(enabled, enabledMembers) {
-		t.Errorf("enabled members = %v, want %v", enabled, enabledMembers)
-	}
-	if got, want := slices.Sorted(maps.Keys(configs)), sdkMembers(); !slices.Equal(got, want) {
-		t.Errorf("configs cover %v, want every member the SDK knows: %v", got, want)
-	}
+	checkConfigs(t, toolset["configs"].(map[string]any))
 
 	if report["name"] != "report_result" || report["strict"] != true {
 		t.Errorf("tools[1] = name %v, strict %v; want report_result with strict true", report["name"], report["strict"])
@@ -212,22 +192,6 @@ func checkRequest(t *testing.T, req recordedRequest) {
 			t.Errorf("the first message does not contain %q: %s", want, prompt)
 		}
 	}
-}
-
-// sdkMembers lists every member of the browser toolset the SDK knows, from its configs type.
-func sdkMembers() []string {
-	var names []string
-	typ := reflect.TypeFor[anthropic.BetaBrowserToolsetConfigsParam]()
-	for i := range typ.NumField() {
-		f := typ.Field(i)
-		if f.Anonymous {
-			continue
-		}
-		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
-		names = append(names, name)
-	}
-	slices.Sort(names)
-	return names
 }
 
 func lastToolResult(t *testing.T, body map[string]any) map[string]any {

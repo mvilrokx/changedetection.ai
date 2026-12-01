@@ -57,24 +57,25 @@ func newParams(req ExploreRequest) anthropic.BetaMessageNewParams {
 	}
 }
 
-// browserToolset enables the members the skeleton implements. Every other member is disabled explicitly, so a member
-// whose default is on never reaches the model.
+// browserToolset enables the 10 members the browser driver implements. Every other member is disabled explicitly, so
+// a member whose default is on never reaches the model.
 func browserToolset() anthropic.BetaBrowserToolset20260801Param {
 	on, off := anthropic.Bool(true), anthropic.Bool(false)
 	return anthropic.BetaBrowserToolset20260801Param{Configs: anthropic.BetaBrowserToolsetConfigsParam{
 		Navigate:       anthropic.BetaBrowserNavigateConfigParam{Enabled: on},
 		ReadPage:       anthropic.BetaBrowserReadPageConfigParam{Enabled: on},
+		Find:           anthropic.BetaBrowserFindConfigParam{Enabled: on},
 		GetPageText:    anthropic.BetaBrowserGetPageTextConfigParam{Enabled: on},
 		Screenshot:     anthropic.BetaBrowserScreenshotConfigParam{Enabled: on},
+		Scroll:         anthropic.BetaBrowserScrollConfigParam{Enabled: on},
 		LeftClick:      anthropic.BetaBrowserLeftClickConfigParam{Enabled: on},
+		FormInput:      anthropic.BetaBrowserFormInputConfigParam{Enabled: on},
 		Wait:           anthropic.BetaBrowserWaitConfigParam{Enabled: on},
 		JavascriptExec: anthropic.BetaBrowserJavascriptExecConfigParam{Enabled: on},
 
 		CloseTab:      anthropic.BetaBrowserCloseTabConfigParam{Enabled: off},
 		DoubleClick:   anthropic.BetaBrowserDoubleClickConfigParam{Enabled: off},
 		FileUpload:    anthropic.BetaBrowserFileUploadConfigParam{Enabled: off},
-		Find:          anthropic.BetaBrowserFindConfigParam{Enabled: off},
-		FormInput:     anthropic.BetaBrowserFormInputConfigParam{Enabled: off},
 		HoldKey:       anthropic.BetaBrowserHoldKeyConfigParam{Enabled: off},
 		Hover:         anthropic.BetaBrowserHoverConfigParam{Enabled: off},
 		Key:           anthropic.BetaBrowserKeyConfigParam{Enabled: off},
@@ -88,7 +89,6 @@ func browserToolset() anthropic.BetaBrowserToolset20260801Param {
 		ReadConsole:   anthropic.BetaBrowserReadConsoleConfigParam{Enabled: off},
 		ReadNetwork:   anthropic.BetaBrowserReadNetworkConfigParam{Enabled: off},
 		RightClick:    anthropic.BetaBrowserRightClickConfigParam{Enabled: off},
-		Scroll:        anthropic.BetaBrowserScrollConfigParam{Enabled: off},
 		ScrollTo:      anthropic.BetaBrowserScrollToConfigParam{Enabled: off},
 		SwitchTab:     anthropic.BetaBrowserSwitchTabConfigParam{Enabled: off},
 		TripleClick:   anthropic.BetaBrowserTripleClickConfigParam{Enabled: off},
