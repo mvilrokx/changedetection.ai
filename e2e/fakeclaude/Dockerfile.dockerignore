@@ -1,0 +1,5 @@
+# The context is the repo root, which holds .env; send only what this build needs.
+*
+!go.mod
+!go.sum
+!e2e/fakeclaude

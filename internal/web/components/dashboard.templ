@@ -1,0 +1,213 @@
+package components
+
+import (
+	"fmt"
+	"strconv"
+)
+
+// Dashboard is everything the dashboard shows. Its strings are ready to print; page-derived ones go only into element
+// content.
+type Dashboard struct {
+	Summary Summary
+	Rows    []Row
+}
+
+type Summary struct {
+	Total int
+	// Counts reads like "2 active · 1 paused".
+	Counts    string
+	Attention int
+	// Spend reads like "$0.42 of $10.00"; SpendHigh is set from 80% of the budget.
+	Spend     string
+	SpendHigh bool
+	Browser   string
+	BrowserOK bool
+	NextCheck string
+}
+
+// Met is the condition-met badge.
+type Met int
+
+const (
+	MetUnknown Met = iota
+	MetYes
+	MetNo
+)
+
+type Row struct {
+	ID       int64
+	Question string
+	Site     string
+	// Answer is the current answer. When it is empty, Placeholder says why.
+	Answer      string
+	Placeholder string
+	Met         Met
+	// Status is the monitor's status as stored; StatusLabel is how it reads.
+	Status       string
+	StatusLabel  string
+	Stale        bool
+	NotifyFailed bool
+	Attention    bool
+	Checked      string
+	Interval     string
+	CanCheck     bool
+	CanPause     bool
+	CanResume    bool
+}
+
+// ShowExpr is the row's data-show expression for the filter buttons. It compares the filter signal with our own
+// values only, and is rebuilt when the row changes, so a morphed row re-evaluates it.
+func (r Row) ShowExpr() string {
+	expr := "$_filter == 'all'"
+	if r.Attention {
+		expr += " || $_filter == 'attention'"
+	}
+	if r.Status == "paused" {
+		expr += " || $_filter == 'paused'"
+	}
+	return expr
+}
+
+func (r Row) post(action string) string {
+	return fmt.Sprintf("@post('/monitors/%d/%s')", r.ID, action)
+}
+
+func (r Row) deleteExpr() string {
+	return "confirm('Delete this monitor and its history?') && " + r.post("delete")
+}
+
+func (r Row) href() templ.SafeURL { return templ.SafeURL(fmt.Sprintf("/monitors/%d", r.ID)) }
+
+func (r Row) rowID() string { return fmt.Sprintf("monitor-%d", r.ID) }
+
+func (r Row) checkedID() string { return fmt.Sprintf("checked-%d", r.ID) }
+
+// DashboardPage is the page shell. It opens the dashboard's stream once, on load, and the stream keeps the summary,
+// the rows and the banners current. The stream retries for as long as the page is open, so the page recovers when the
+// app restarts.
+templ DashboardPage(p Page, d Dashboard) {
+	@Layout(p) {
+		<div
+			id="dashboard"
+			data-signals="{_filter: 'all'}"
+			data-init="@get('/stream/dashboard', {retry: 'always', retryMaxCount: Infinity})"
+		>
+			@SummaryBar(d.Summary)
+			<div class="toolbar">
+				<div id="filters" class="filters" role="group" aria-label="Show">
+					@filterButton("all", "All")
+					@filterButton("attention", "Needs attention")
+					@filterButton("paused", "Paused")
+				</div>
+				<a class="button primary" href="/monitors/new">New monitor</a>
+			</div>
+			@MonitorRows(d.Rows)
+		</div>
+	}
+}
+
+templ filterButton(value, label string) {
+	<button
+		type="button"
+		data-on:click={ fmt.Sprintf("$_filter = '%s'", value) }
+		data-class:active={ fmt.Sprintf("$_filter == '%s'", value) }
+		data-attr:aria-pressed={ fmt.Sprintf("$_filter == '%s' ? 'true' : 'false'", value) }
+	>{ label }</button>
+}
+
+templ SummaryBar(s Summary) {
+	<section id="summary" class="summary" aria-label="Summary">
+		<div class="stat">
+			<span class="stat-value">{ strconv.Itoa(s.Total) } monitors</span>
+			<span class="stat-label">{ s.Counts }</span>
+		</div>
+		<div class="stat">
+			<span class={ "stat-value", templ.KV("attention", s.Attention > 0) }>{ strconv.Itoa(s.Attention) } need attention</span>
+			<span class="stat-label">broken, stale or failed</span>
+		</div>
+		<div class="stat">
+			<span class={ "stat-value", templ.KV("warn", s.SpendHigh) }>{ s.Spend }</span>
+			<span class="stat-label">AI spend this month</span>
+		</div>
+		<div class="stat">
+			<span class={ "stat-value", templ.KV("attention", !s.BrowserOK) }>{ s.Browser }</span>
+			<span class="stat-label">browser</span>
+		</div>
+		<div class="stat">
+			<span class="stat-value">{ s.NextCheck }</span>
+			<span class="stat-label">next check</span>
+		</div>
+	</section>
+}
+
+templ MonitorRows(rows []Row) {
+	<ul id="monitor-rows" class="monitors">
+		for _, r := range rows {
+			@MonitorRow(r)
+		}
+		if len(rows) == 0 {
+			<li class="empty">No monitors yet. <a href="/monitors/new">Create one</a> with a question and a URL.</li>
+		}
+	</ul>
+}
+
+templ MonitorRow(r Row) {
+	<li
+		id={ r.rowID() }
+		class="monitor"
+		data-status={ r.Status }
+		data-attention={ strconv.FormatBool(r.Attention) }
+		data-show={ r.ShowExpr() }
+	>
+		<div>
+			<a class="m-question" href={ r.href() }>{ r.Question }</a>
+			<span class="m-site">{ r.Site }</span>
+		</div>
+		<div class="m-answer">
+			<div class="badges">
+				switch r.Met {
+					case MetYes:
+						<span class="badge met">Condition met</span>
+					case MetNo:
+						<span class="badge">Not met</span>
+				}
+			</div>
+			if r.Answer != "" {
+				<p>{ r.Answer }</p>
+			} else {
+				<p class="placeholder">{ r.Placeholder }</p>
+			}
+		</div>
+		<div class="m-meta">
+			<div class="badges">
+				<span class={ "badge", "status-" + r.Status }>{ r.StatusLabel }</span>
+				if r.Stale {
+					<span class="badge stale">Stale</span>
+				}
+				if r.NotifyFailed {
+					<span class="badge failed">Notification failed</span>
+				}
+			</div>
+			@Checked(r)
+			<span>{ r.Interval }</span>
+		</div>
+		<div class="m-actions">
+			if r.CanCheck {
+				<button type="button" data-on:click={ r.post("check") }>Check now</button>
+			}
+			if r.CanPause {
+				<button type="button" data-on:click={ r.post("pause") }>Pause</button>
+			}
+			if r.CanResume {
+				<button type="button" data-on:click={ r.post("resume") }>Resume</button>
+			}
+			<button type="button" class="danger" data-on:click={ r.deleteExpr() }>Delete</button>
+			<a class="button" href={ r.href() }>Open</a>
+		</div>
+	</li>
+}
+
+// Checked is patched on its own every 15 s, so "checked 40s ago" keeps up.
+templ Checked(r Row) {
+	<span id={ r.checkedID() }>{ r.Checked }</span>
+}

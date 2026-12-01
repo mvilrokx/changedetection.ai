@@ -1,0 +1,7 @@
+# The context is the repo root, which holds .env; send only what the app build needs.
+*
+!go.mod
+!go.sum
+!cmd/app
+!internal
+!web

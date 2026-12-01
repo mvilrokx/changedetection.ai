@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>beforeunload test page</title>
+</head>
+<body>
+  <h1>Leave?</h1>
+  <!-- Chromium shows a beforeunload dialog only after the user has interacted with the page. -->
+  <button type="button" onclick="document.body.dataset.clicked = 'yes'">Click me</button>
+  <script>
+    addEventListener("beforeunload", e => { e.preventDefault(); e.returnValue = ""; });
+  </script>
+</body>
+</html>

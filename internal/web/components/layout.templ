@@ -1,0 +1,80 @@
+package components
+
+// Page is what every page's layout shows around its content.
+type Page struct {
+	Title   string
+	Nav     NavItem
+	Banners []Banner
+}
+
+type NavItem int
+
+const (
+	NavDashboard NavItem = iota
+	NavNewMonitor
+	NavSettings
+	// NavNone marks no item as the current page.
+	NavNone
+)
+
+// Banner is a start-up problem the person should know about on every page.
+type Banner struct {
+	Text string
+}
+
+// toastExpr shows a short message when an action's request fails, and clears it when the next request starts.
+// Datastar drops the body of a response that isn't 200, so the message is chosen here by status. It is an expression,
+// so it holds only our own text.
+const toastExpr = `$_toast = evt.detail.type == 'error'` +
+	` ? ({'404': 'That monitor doesn’t exist any more.', '409': 'That isn’t possible in the monitor’s current status.'}[evt.detail.argsRaw.status]` +
+	` || 'Something went wrong (HTTP ' + evt.detail.argsRaw.status + '). The app’s log has the details.')` +
+	` : evt.detail.type == 'started' ? '' : $_toast`
+
+templ Layout(p Page) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<title>{ p.Title } · Website monitor</title>
+			<link rel="icon" href="data:,"/>
+			<link rel="stylesheet" href="/static/app.css"/>
+			<script type="module" src="/static/datastar.js"></script>
+		</head>
+		<body data-signals="{_toast: ''}" data-on:datastar-fetch={ toastExpr }>
+			<header class="topbar">
+				<a class="brand" href="/">Website monitor</a>
+				<nav>
+					@navLink("/", "Dashboard", p.Nav == NavDashboard)
+					@navLink("/monitors/new", "New monitor", p.Nav == NavNewMonitor)
+					@navLink("/settings", "Settings", p.Nav == NavSettings)
+				</nav>
+			</header>
+			@Banners(p.Banners)
+			<div id="toast" class="toast" role="status" data-show="$_toast != ''" style="display: none">
+				<span data-text="$_toast"></span>
+				<button type="button" class="toast-close" data-on:click="$_toast = ''" aria-label="Dismiss">×</button>
+			</div>
+			<main>
+				{ children... }
+			</main>
+		</body>
+	</html>
+}
+
+templ navLink(href templ.SafeURL, label string, current bool) {
+	if current {
+		<a href={ href } aria-current="page">{ label }</a>
+	} else {
+		<a href={ href }>{ label }</a>
+	}
+}
+
+// Banners is patched by id, so a stream can update it when the app's health changes.
+templ Banners(banners []Banner) {
+	<div id="banners">
+		for _, b := range banners {
+			<p class="banner" role="alert">{ b.Text }</p>
+		}
+	</div>
+}

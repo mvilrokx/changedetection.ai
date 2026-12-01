@@ -1,0 +1,6 @@
+# The context is the repo root, which holds .env; send only what the proxy build needs.
+*
+!go.mod
+!go.sum
+!cmd/proxy
+!internal

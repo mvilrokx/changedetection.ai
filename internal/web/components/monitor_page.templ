@@ -1,0 +1,266 @@
+package components
+
+import "strconv"
+
+// MonitorPage is the page shell. It opens the monitor's stream once, on load; the stream keeps the body current and
+// replaces it when the status changes, so the view switches live.
+templ MonitorPage(p Page, v MonitorView) {
+	@Layout(p) {
+		<div id="monitor-page" data-init={ monitorStream(v.Header.ID) }>
+			@MonitorBody(v)
+		</div>
+	}
+}
+
+templ MonitorBody(v MonitorView) {
+	<div id="monitor-body" class="monitor-page" data-status={ v.Header.Status }>
+		@Header(v.Header)
+		if v.Exploring != nil {
+			@exploringView(*v.Exploring)
+		}
+		if v.Proposal != nil {
+			@proposalView(*v.Proposal)
+		}
+		if v.Failure != nil {
+			@failureView(*v.Failure)
+		}
+		if v.Monitoring != nil {
+			@monitoringView(*v.Monitoring)
+		}
+	</div>
+}
+
+templ Header(h MonitorHeader) {
+	<header id="monitor-header" class="card m-header">
+		<div class="badges">
+			<span class={ "badge", "status-" + h.Status }>{ h.StatusLabel }</span>
+			if h.Stale {
+				<span class="badge stale">Stale</span>
+			}
+			@metBadge(h.Met)
+		</div>
+		<h1>{ h.Question }</h1>
+		<p class="m-site">
+			<a href={ templ.URL(h.StartURL) } target="_blank" rel="noreferrer noopener">{ h.Site }</a>
+		</p>
+		if h.Answer != "" {
+			<p class="m-current">{ h.Answer }</p>
+		}
+		if h.Condition != "" {
+			<p class="m-condition"><span class="label">Notify when</span> { h.Condition }</p>
+		}
+	</header>
+}
+
+templ metBadge(m Met) {
+	switch m {
+		case MetYes:
+			<span class="badge met">Condition met</span>
+		case MetNo:
+			<span class="badge">Not met</span>
+	}
+}
+
+templ exploringView(x Exploring) {
+	<section class="card" aria-labelledby="exploring-title">
+		<div class="section-head">
+			<h2 id="exploring-title">Claude is exploring the page</h2>
+			@ExplorationCost(x.Cost)
+		</div>
+		@FeedList(x.Feed)
+		<div class="actions">
+			<button type="button" class="danger" data-on:click={ confirmPost("Stop this exploration?", x.ID, "cancel") }>Cancel</button>
+		</div>
+	</section>
+}
+
+templ FeedList(f Feed) {
+	<ol id="feed" class="feed" aria-live="polite">
+		if f.Queued {
+			<li class="placeholder">Waiting for its turn: explorations run one at a time.</li>
+		} else if len(f.Steps) == 0 {
+			<li class="placeholder">Opening the page…</li>
+		}
+		for _, s := range f.Steps {
+			<li><span class="feed-at">{ s.At }</span> <span class="feed-text">{ s.Text }</span></li>
+		}
+	</ol>
+}
+
+templ ExplorationCost(cost string) {
+	<p id="exploration-cost" class="cost">Cost so far <strong>{ cost }</strong></p>
+}
+
+templ proposalView(pr Proposal) {
+	<div class="proposal-grid">
+		<section id="proposal" class="card">
+			<h2>Claude’s answer</h2>
+			<div class="badges">
+				@metBadge(pr.Met)
+			</div>
+			<p class="m-current">{ pr.Answer }</p>
+			<form id="confirm-form" class="form" novalidate data-on:submit={ formPost(pr.ID, "confirm") }>
+				<label for="confirm-condition">Notify me when</label>
+				<textarea id="confirm-condition" name="condition" rows="2">{ pr.Condition }</textarea>
+				<label for="confirm-interval">Check every</label>
+				<div class="inline">
+					<input id="confirm-interval" type="number" name="interval" min="5" step="1" value={ strconv.FormatInt(pr.IntervalMinutes, 10) }/>
+					<span>minutes</span>
+				</div>
+				<p class="hint">{ pr.IntervalReason }</p>
+				@FormMessage("confirm-message", "", false)
+				<div class="actions">
+					<button type="submit" class="primary">Start monitoring</button>
+					<button type="button" class="danger" data-on:click={ confirmPost("Discard this monitor?", pr.ID, "discard") }>Discard</button>
+				</div>
+			</form>
+		</section>
+		if pr.ScreenshotURL != "" {
+			<figure class="card screenshot">
+				<img src={ pr.ScreenshotURL } alt="The page when Claude answered"/>
+				<figcaption>The page when Claude answered</figcaption>
+			</figure>
+		}
+	</div>
+	<details class="card recipe">
+		<summary>Recipe: how each check reads the answer</summary>
+		<h3>Page</h3>
+		<pre>{ pr.RecipeURL }</pre>
+		<h3>Extraction script</h3>
+		<pre>{ pr.RecipeJS }</pre>
+	</details>
+}
+
+templ failureView(f Failure) {
+	<section id="failure" class="card">
+		<h2>The exploration failed</h2>
+		<p>{ f.Reason }</p>
+		<div class="actions">
+			<button type="button" class="primary" data-on:click={ post(f.ID, "retry") }>Retry</button>
+			<button type="button" class="danger" data-on:click={ confirmPost("Discard this monitor?", f.ID, "discard") }>Discard</button>
+		</div>
+	</section>
+}
+
+templ monitoringView(m Monitoring) {
+	<div class="actions m-controls">
+		if m.CanPause {
+			<button type="button" data-on:click={ post(m.ID, "pause") }>Pause</button>
+		}
+		if m.CanResume {
+			<button type="button" data-on:click={ post(m.ID, "resume") }>Resume</button>
+		}
+		if m.CanCheck {
+			<button type="button" data-on:click={ post(m.ID, "check") }>Check now</button>
+		}
+		if m.CanReexplore {
+			<button type="button" data-on:click={ post(m.ID, "reexplore") }>Re-explore</button>
+		}
+		<button type="button" class="danger" data-on:click={ confirmPost("Delete this monitor and its history?", m.ID, "delete") }>Delete</button>
+	</div>
+	<div class="m-grid">
+		<section class="card" aria-labelledby="timeline-title">
+			<h2 id="timeline-title">Timeline</h2>
+			@Timeline(m.Timeline)
+		</section>
+		<div class="m-side">
+			<section class="card" aria-labelledby="last-check-title">
+				<h2 id="last-check-title">Last check</h2>
+				@LastCheckDetails(m.LastCheck)
+				@MonitorCost(m.Cost)
+			</section>
+			<section class="card" aria-labelledby="condition-title">
+				<h2 id="condition-title">Condition</h2>
+				<form id="condition-form" class="form" novalidate data-on:submit={ formPost(m.ID, "condition") }>
+					<label for="condition">Notify me when</label>
+					<textarea id="condition" name="condition" rows="2">{ m.Condition }</textarea>
+					<p class="hint">Claude checks the last result against the new condition. Saving it doesn’t notify.</p>
+					@FormMessage("condition-message", "", false)
+					<div class="actions">
+						<button type="submit">Save condition</button>
+					</div>
+				</form>
+			</section>
+			<section class="card" aria-labelledby="settings-title">
+				<h2 id="settings-title">Settings</h2>
+				@settingsForm(m.Settings)
+			</section>
+		</div>
+	</div>
+}
+
+templ settingsForm(s MonitorSettings) {
+	<form id="settings-form" class="form" novalidate data-on:submit={ formPost(s.ID, "settings") }>
+		<label for="interval">Check every</label>
+		<div class="inline">
+			<input id="interval" type="number" name="interval" min="5" step="1" value={ strconv.FormatInt(s.IntervalMinutes, 10) }/>
+			<span>minutes</span>
+		</div>
+		<fieldset>
+			<legend>Notify</legend>
+			<label class="choice">
+				<input type="radio" name="notify_rule" value="becomes_true" checked?={ s.NotifyRule == "becomes_true" }/>
+				when the condition becomes true
+			</label>
+			<label class="choice">
+				<input type="radio" name="notify_rule" value="any_change" checked?={ s.NotifyRule == "any_change" }/>
+				whenever the answer changes
+			</label>
+		</fieldset>
+		<label class="choice">
+			<input type="checkbox" name="muted" value="on" checked?={ s.Muted }/>
+			Mute: record notifications without sending them
+		</label>
+		<label for="override-urls">Notification URLs for this monitor</label>
+		<textarea id="override-urls" name="override_urls" rows="3" placeholder="One per line. Leave empty to use the defaults from Settings.">{ s.OverrideURLs }</textarea>
+		@FormMessage("settings-message", "", false)
+		<div class="actions">
+			<button type="submit">Save settings</button>
+		</div>
+	</form>
+}
+
+templ Timeline(entries []TimelineEntry) {
+	<ol id="timeline" class="timeline">
+		for _, e := range entries {
+			<li class={ "tone-" + e.Tone }>
+				<div class="tl-head">
+					<span class="tl-title">{ e.Title }</span>
+					@metBadge(e.Met)
+					<span class="tl-when">{ e.When }</span>
+				</div>
+				if e.Detail != "" {
+					<p class="tl-detail">{ e.Detail }</p>
+				}
+				if e.Note != "" {
+					<p class="tl-note">{ e.Note }</p>
+				}
+				if e.Error != "" {
+					<p class="tl-error">{ e.Error }</p>
+				}
+			</li>
+		}
+		if len(entries) == 0 {
+			<li class="placeholder">Nothing has happened yet.</li>
+		}
+	</ol>
+}
+
+templ LastCheckDetails(l LastCheck) {
+	<div id="last-check" class="last-check">
+		<p>{ l.Summary }</p>
+		if l.Answer != "" {
+			<p class="m-current">{ l.Answer }</p>
+		}
+		if l.Error != "" {
+			<p class="tl-error">{ l.Error }</p>
+		}
+		if l.Next != "" {
+			<p class="hint">{ l.Next }</p>
+		}
+	</div>
+}
+
+templ MonitorCost(cost string) {
+	<p id="monitor-cost" class="cost">AI cost this month <strong>{ cost }</strong></p>
+}

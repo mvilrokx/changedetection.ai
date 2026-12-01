@@ -1,0 +1,103 @@
+name: monitor
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/app/Dockerfile
+    # Localhost only: the UI has no login, so nothing else on the network may reach it.
+    ports:
+      - "127.0.0.1:${PORT:-9999}:9999"
+    # Holds ANTHROPIC_API_KEY. Compose stops with an error if the file is missing; cp .env.example .env creates it.
+    env_file: ../.env
+    environment:
+      # .env's PORT picks the host port above. The app inside always listens on 9999, so this overrides the PORT that
+      # env_file passes in.
+      PORT: "9999"
+      # The port the person's browser uses, which the app's Host check allows.
+      PUBLIC_PORT: ${PORT:-9999}
+      DATA_DIR: /data
+      BROWSER_CDP: browser:9223
+      # The sandbox network's subnet below; change both together. The UI drops every connection from it, so a
+      # compromised browser can't reach the app.
+      SANDBOX_CIDR: 172.30.0.0/24
+    networks:
+      # Only to reach the browser's CDP forwarder.
+      sandbox: {}
+      # The internet, for the Claude API and notifications.
+      egress: {}
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - data:/data
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    restart: unless-stopped
+    depends_on: [browser, proxy]
+
+  proxy:
+    build:
+      context: ..
+      dockerfile: deploy/proxy/Dockerfile
+    networks:
+      sandbox:
+        # A fixed address: Chromium resolves the proxy once, so a recreated proxy on a new address would leave
+        # every check failing until the browser restarted.
+        ipv4_address: 172.30.0.2
+      egress: {}
+    environment:
+      # On a host with a public IP, set this to that address (for example 203.0.113.7/32). The proxy counts it as
+      # public, so without this the browser could reach the host's own web services through the proxy.
+      PROXY_DENY_CIDRS: ${PROXY_DENY_CIDRS:-}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: always
+
+  browser:
+    build: browser
+    networks: [sandbox]
+    # xvfb-run hangs as PID 1, waiting for a signal that PID 1 never gets; an init process takes PID 1 instead.
+    init: true
+    shm_size: 1gb
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=1g
+    cap_drop: [ALL]
+    security_opt:
+      # Docker's default profile (moby/profiles v0.1.0, as in Docker 29.1.3) with these changes:
+      # - clone and unshare may create user, PID and network namespaces, and chroot is allowed. Chromium's own
+      #   sandbox needs them, so a renderer exploit stays inside that sandbox instead of owning the container.
+      # - socket allows only AF_UNIX, AF_INET, AF_INET6 and AF_NETLINK. Inside a user namespace, AF_PACKET and the
+      #   other families are kernel attack surface.
+      # - The 32-bit x86 ABI is left out, because there socket rules can't check the family. Its syscalls kill the
+      #   process.
+      - seccomp=./browser/seccomp.json
+      - no-new-privileges:true
+    mem_limit: 2g
+    cpus: 2
+    # Chromium is the main process, so a crash or a CDP Browser.close ends the container and this starts a fresh one.
+    restart: always
+    depends_on: [proxy]
+
+networks:
+  # No route out, and no address on the host's side of the bridge, so the browser reaches only the proxy and the app
+  # (whose UI drops it) and never host services through the gateway.
+  sandbox:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          # Automatic addresses come only from the upper half, so the proxy's fixed .2 is never taken first.
+          ip_range: 172.30.0.128/25
+          # In isolated mode Docker leaves this address off the bridge, and without naming it here it hands .1 to a
+          # container. Reserving it keeps "nothing answers on the gateway address" true.
+          gateway: 172.30.0.1
+  egress: {}
+
+volumes:
+  data: {}

@@ -2,3 +2,9 @@
 .venv/
 out/
 __pycache__/
+/data/
+*.db
+node_modules/
+test-results/
+spike/uv.lock
+testpages/e2e-product.live.html

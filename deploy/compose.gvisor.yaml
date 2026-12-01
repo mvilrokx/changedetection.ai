@@ -1,0 +1,10 @@
+# Optional, Linux only, after `sudo runsc install`:
+#   docker compose --env-file .env -f deploy/compose.yaml -f deploy/compose.gvisor.yaml up -d --build
+# gVisor puts its own kernel between Chromium and the host's, so an exploit that escapes Chromium's sandbox must also
+# escape gVisor before it reaches the host kernel. Chromium's sandbox and compose.yaml's seccomp profile still apply
+# inside it. Only the browser gets it, because it is the one service that runs untrusted code.
+# It is opt-in because it costs CPU: on a 2-CPU VPS without KVM, a heavy product page took 27 s instead of 11 s, close
+# to the 30-second navigation timeout.
+services:
+  browser:
+    runtime: runsc

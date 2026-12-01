@@ -1,0 +1,123 @@
+package web
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"math"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/starfederation/datastar-go/datastar"
+
+	"changedetection/internal/notify"
+	"changedetection/internal/store/db"
+	"changedetection/internal/web/components"
+)
+
+func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
+	settings, err := s.store.GetSettings(r.Context())
+	if err != nil {
+		slog.Error("web: read the settings", "err", err)
+		http.Error(w, "The settings couldn't be loaded. The app's log has the details.", http.StatusInternalServerError)
+		return
+	}
+	spent, err := s.spend.MonthSpend(r.Context(), s.clock.Now())
+	if err != nil {
+		slog.Error("web: read this month's spend", "err", err)
+		http.Error(w, "The settings couldn't be loaded. The app's log has the details.", http.StatusInternalServerError)
+		return
+	}
+	s.render(w, r, components.SettingsPage(s.page("Settings", components.NavSettings), components.SettingsView{
+		DefaultURLs: settings.DefaultNotifyUrls,
+		Targets:     testTargets(notify.SplitURLs(settings.DefaultNotifyUrls)),
+		Budget:      strconv.FormatFloat(settings.MonthlyBudgetUsd, 'f', 2, 64),
+		Spent:       money(spent),
+		APIKeySet:   s.health.AIEnabled(),
+	}))
+}
+
+func testTargets(urls []string) []components.TestTarget {
+	targets := make([]components.TestTarget, len(urls))
+	for i, u := range urls {
+		targets[i] = components.TestTarget{Index: i, Label: notify.Redact(u, []string{u})}
+	}
+	return targets
+}
+
+const budgetProblem = "Enter a monthly budget above $0, such as 10."
+
+// saveSettings stores the default notification URLs, each checked with shoutrrr, and the monthly budget. The answer
+// also replaces the Send test list, which follows the saved URLs.
+func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "The form couldn't be read.", http.StatusBadRequest)
+		return
+	}
+	urls, problem := notificationURLs(r.PostForm.Get("default_urls"))
+	if problem != "" {
+		formMessage(w, r, "app-settings-message", problem, false)
+		return
+	}
+	budget, err := strconv.ParseFloat(strings.TrimSpace(r.PostForm.Get("budget")), 64)
+	if err != nil || !(budget > 0) || math.IsInf(budget, 1) {
+		formMessage(w, r, "app-settings-message", budgetProblem, false)
+		return
+	}
+	if err := s.store.UpdateSettings(r.Context(), db.UpdateSettingsParams{
+		DefaultNotifyUrls: strings.Join(urls, "\n"), MonthlyBudgetUsd: budget,
+	}); err != nil {
+		slog.Error("web: save the settings", "err", err)
+		http.Error(w, "The settings couldn't be saved. The app's log has the details.", http.StatusInternalServerError)
+		return
+	}
+	if err := patch(r.Context(), datastar.NewSSE(w, r), components.FormMessage("app-settings-message", "Saved.", true),
+		components.NotifyTests(testTargets(urls))); err != nil {
+		slog.Warn("web: send the saved settings", "err", err)
+	}
+}
+
+// sendTest sends a test message to the saved default URL at the form's index, and shows the outcome next to it. The
+// notifier redacts its error.
+func (s *Server) sendTest(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "The form couldn't be read.", http.StatusBadRequest)
+		return
+	}
+	index, err := strconv.Atoi(r.PostForm.Get("index"))
+	if err != nil || index < 0 {
+		http.Error(w, "The form has no URL to test.", http.StatusBadRequest)
+		return
+	}
+	id := fmt.Sprintf("test-result-%d", index)
+	url, err := s.savedURL(r.Context(), index)
+	if err != nil {
+		slog.Error("web: read the default notification URLs", "err", err)
+		http.Error(w, "The settings couldn't be read. The app's log has the details.", http.StatusInternalServerError)
+		return
+	}
+	if url == "" {
+		formMessage(w, r, id, "That URL isn't saved any more. Reload the page.", false)
+		return
+	}
+	if err := s.notifier.SendTest(r.Context(), url); err != nil {
+		slog.Info("web: a test notification failed", "index", index, "err", err)
+		formMessage(w, r, id, "Failed: "+err.Error(), false)
+		return
+	}
+	formMessage(w, r, id, "Sent.", true)
+}
+
+// savedURL is the saved default URL at index, or "" when there are fewer.
+func (s *Server) savedURL(ctx context.Context, index int) (string, error) {
+	settings, err := s.store.GetSettings(ctx)
+	if err != nil {
+		return "", err
+	}
+	urls := notify.SplitURLs(settings.DefaultNotifyUrls)
+	if index >= len(urls) {
+		return "", nil
+	}
+	return urls[index], nil
+}

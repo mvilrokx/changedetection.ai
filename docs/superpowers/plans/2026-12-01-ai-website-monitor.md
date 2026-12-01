@@ -30,8 +30,10 @@ answer changes.
   TestSiteOf -v`.
 - **Test levels:**
   - `go test ./...` runs unit tests, with no Docker and no network.
-  - `go test -tags integration ./...` needs `docker compose -f deploy/compose.test.yaml up -d` (test pages, browser
-    and proxy with `PROXY_ALLOW_CIDRS`).
+  - `go test -tags integration ./...` needs the test stack running:
+    `sudo docker compose -f deploy/compose.yaml -f deploy/compose.test.yaml up -d`. `compose.test.yaml` is an
+    override that adds test pages and `PROXY_ALLOW_CIDRS`. Use `sudo` on the VPS, where the user isn't in the docker
+    group.
   - `go test -tags live ./...` calls the real API and costs money. It runs only when the task says so, and only after
     asking the user.
 - **Code generation** uses go.mod tool directives:
@@ -60,6 +62,7 @@ func IsPublic(ip netip.Addr) bool                 // §3 proxy list; IPv4-mapped
 // internal/browser
 type Browser struct{ /* chromedp remote allocator over CDP forwarder, by IP */ }
 func Connect(ctx context.Context, cdpAddr string) (*Browser, error)
+func New(ctx context.Context, cdpAddr string) *Browser                               // not connected yet; WaitHealthy connects it (the app starts while the browser is down)
 func (b *Browser) NewSession(ctx context.Context, site policy.Site) (*Session, error) // fresh context + tab-1
 func (s *Session) Close() error                                                      // dispose context
 func (s *Session) RunRecipe(ctx context.Context, r Recipe) RecipeOutcome             // §4.4 steps 1–2
@@ -72,10 +75,54 @@ func (e *Explorer) Explore(ctx context.Context, req ExploreRequest) (ExploreResu
 // internal/judge
 func (j *Judge) JudgeChange(ctx context.Context, in ChangeInput) (ChangeVerdict, error)
 func (j *Judge) ConditionMet(ctx context.Context, in ConditionInput) (bool, string, error) // edit and cross-check
-func (j *Judge) AnswersDiffer(ctx context.Context, oldAnswer, newAnswer, question string) (bool, error)
+func (j *Judge) AnswersDiffer(ctx context.Context, oldAnswer, newAnswer, question string, monitorID, checkID int64) (bool, error) // IDs attribute the spend
 
-// internal/monitor (lifecycle service; the domain logic lives here, not in the handlers)
+// internal/monitor (lifecycle service; the domain logic lives here, not in the handlers). It never starts goroutines:
+// the scheduler's workers call it.
 func (s *Service) ApplyObservation(ctx context.Context, m store.Monitor, o Observation, src Source) error
+type ExplorationJob struct{ MonitorID int64; Kind JobKind; Priority int; Reason string } // Kind: explore | repair | reexplore | crosscheck_escalation; Priority 1 user, 2 repair, 3 escalation
+type Queue interface{ Enqueue(job ExplorationJob); CancelExploration(monitorID int64) (queued bool) } // the scheduler; Enqueue drops a job when one for the monitor is queued or running
+type Resolver interface{ LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error) } // *net.Resolver
+func New(st *store.Store, bus *events.Bus, runner Runner, j Judge, explorer Explorer, queue Queue, resolver Resolver, clock Clock, jitter Jitter) *Service
+func (s *Service) RunRoutineCheck(ctx context.Context, monitorID int64) error // also clears a Check now request
+func (s *Service) RunExploration(ctx context.Context, job ExplorationJob) error // one queued job, on a check of its own
+func (s *Service) RunCrossCheck(ctx context.Context, monitorID int64) error   // weekly; the scheduler skips paused monitors
+func (s *Service) CheckStale(ctx context.Context) error                       // called periodically
+func (s *Service) RecoverAfterRestart(ctx context.Context) error              // once at start-up, before the scheduler
+// The person's actions (the web handlers). Errors wrap ErrNotFound, ErrWrongStatus, ErrEmptyQuestion,
+// ErrEmptyCondition, ErrInvalidURL, ErrUnresolvableHost, ErrNonPublicHost, ErrIntervalTooShort, ErrInvalidNotifyRule,
+// or spend.ErrBudgetExhausted when the judge's baseline can't be paid for (nothing changes then).
+func (s *Service) Create(ctx context.Context, question, rawURL string) (int64, error) // queues a JobExplore
+func (s *Service) Confirm(ctx context.Context, id int64, condition string, intervalMinutes int) error // Start monitoring
+func (s *Service) Discard(ctx context.Context, id int64) error           // awaiting_confirmation or exploration_failed
+func (s *Service) RetryExploration(ctx context.Context, id int64) error  // exploration_failed
+func (s *Service) CancelExploration(ctx context.Context, id int64) error // exploring; a queued job's failure is recorded here, a running one's by RunExploration
+func (s *Service) Pause(ctx context.Context, id int64) error             // active, broken or repairing
+func (s *Service) Resume(ctx context.Context, id int64) error            // back to active, or broken if paused while broken
+func (s *Service) CheckNow(ctx context.Context, id int64) error          // sets check_requested; the due query returns it
+func (s *Service) ReExplore(ctx context.Context, id int64) error         // queues a priority-1 JobReexplore
+func (s *Service) EditCondition(ctx context.Context, id int64, condition string) error
+func (s *Service) UpdateSettings(ctx context.Context, id int64, intervalMinutes int, notifyRule string, muted bool, overrideURLs string) error
+func (s *Service) Delete(ctx context.Context, id int64) error            // rows and screenshots; spend survives
+
+// internal/spend (shared by the explorer and the judge)
+func Attempts(msg anthropic.BetaMessage) []Attempt
+func WorstCase(model string, estInputTokens, maxTokens int64) float64
+func (g *Gate) Allow(ctx context.Context, worstCaseUSD float64) error // wraps ErrBudgetExhausted
+func (g *Gate) Crossed(ctx context.Context, now time.Time) ([]int, error)
+func (l *Ledger) Record(ctx context.Context, monitorID, checkID *int64, attempts []Attempt) (float64, error)
+
+// internal/scheduler (implements monitor.Queue). New takes no Service, because the Service needs the scheduler as its
+// queue first: build the scheduler, then monitor.New(..., sched, ...), then sched.Run(ctx, svc).
+type Service interface{ RunRoutineCheck; RunExploration; RunCrossCheck; CheckStale; RecoverAfterRestart } // *monitor.Service
+type Browser interface{ WaitHealthy(ctx, max) error; Recycle(ctx) error }                                     // *browser.Browser
+type Store interface{ ListDueMonitors; ListMonitorsByStatus; GetMonitor; DeleteOldUnchangedChecks }          // store.Q()
+type BudgetAlerts interface{ CheckBudget(ctx context.Context) error }                                        // Phase 8
+type Clock interface{ Now() time.Time; NewTicker(d time.Duration) (<-chan time.Time, func()) }               // SystemClock{}
+func New(br Browser, st Store, alerts BudgetAlerts, clock Clock) *Scheduler
+func (s *Scheduler) Enqueue(job monitor.ExplorationJob)
+func (s *Scheduler) CancelExploration(monitorID int64) (queued bool) // removes a queued job, or cancels the running one's context
+func (s *Scheduler) Run(ctx context.Context, svc Service) error // recovery error, or nil once cancelled and jobs returned
 
 // internal/events
 func (b *Bus) Publish(e Event)
@@ -174,6 +221,9 @@ later phases extend, not throwaway code.
     `--user-data-dir` on tmpfs, `--no-first-run`.
   - Chromium is the main process.
 
+- `deploy/proxy/Dockerfile`: a multi-stage build onto distroless static, running as non-root. It moved here from
+  Task 10.1, because compose needs the proxy image in Task 1.4.
+
 **Check:** `docker build deploy/browser` succeeds, and `chromium --version` prints the pinned version.
 
 **Commit:** `feat(deploy): browser image with headed Chromium and CDP forwarder`.
@@ -193,8 +243,9 @@ later phases extend, not throwaway code.
 - `deploy/tests/isolation.sh`: run with `docker compose exec browser`.
 
 **`isolation.sh` asserts:**
-- It **can't** reach `app:9999`, the gateway IP on any port, `169.254.169.254`, or a LAN address passed in as an
-  argument.
+- It **can't** reach the gateway IP on any port, `169.254.169.254`, or a LAN address passed in as an argument.
+- The check that it can't reach `app:9999` is added in Task 10.1. That protection is the app's listener filter (Task
+  9.1), which doesn't exist yet.
 - `curl -x http://proxy:3128 https://example.com` **works**.
 - A direct `curl https://example.com` **fails** (no route).
 
@@ -202,6 +253,27 @@ later phases extend, not throwaway code.
 and enforced.
 
 **Commit:** `feat(deploy): sandbox network and isolation test`.
+
+### Task 1.4b: Hardening from the Task 1.3/1.4 findings
+
+1. **`PROXY_DENY_CIDRS`** (TDD in `internal/proxy`): an optional extra deny list, checked before `AllowCIDRs`. It's
+   needed on hosts with a public IP, such as the VPS, where the host's own address is "public". Without it, the
+   browser could reach host services through the proxy, appearing to come from a private source address. Compose
+   passes `${PROXY_DENY_CIDRS:-}`. `isolation.sh` checks that the host's public IP through the proxy gets 403 when it
+   is set.
+2. **Chromium's own sandbox:** try running without `--no-sandbox`, using a seccomp profile that allows the user
+   namespaces Chromium's sandbox needs (`security_opt: seccomp=…`), plus whatever AppArmor setting the Ubuntu 24.04
+   host requires. Adopt it if Chromium runs and `chrome://sandbox` reports the namespace sandbox; otherwise record
+   why not. A renderer exploit then stays inside Chromium's sandbox instead of owning the container.
+3. **Background traffic:** add `--disable-background-networking`, `--disable-component-update` and
+   `--disable-sync`. Check that the idle proxy log shows no Google hosts.
+4. **Chromium version:** install the latest `chromium` at build time instead of pinning it. A pinned browser misses
+   security fixes, and Debian's mirrors only carry the current version, so a pin breaks the build anyway. Record the
+   installed version as an image label and print it at start-up.
+5. **A root `.dockerignore`** that excludes `.env`, `.git`, `spike/`, `data/` and `out/`. Build hosts without buildx
+   ignore the per-Dockerfile ignore files.
+
+**Commit:** `fix(deploy): harden proxy and browser after skeleton findings`.
 
 ### Task 1.5: The minimal browser driver
 
@@ -253,6 +325,25 @@ times, with and without `runtime: runsc`, and record the checks per minute.
 Present `docs/skeleton-results.md`. If anything failed, update the spec (and this plan) before continuing. Phases
 2–10 assume the skeleton passed.
 
+**Gate passed on 2026-12-01.** The user's decisions:
+- **A.** Logins stay out of v1. `report_result` gets an `outcome` (`answered`, `blocked`, `needs_login`,
+  `not_found`), and only `answered` can become a monitor.
+- **B.** `find` is enabled as the 10th member.
+- **C.** gVisor stays optional (`deploy/compose.gvisor.yaml`).
+
+Also adopted from the results: the prompt points at data URLs more explicitly, and the recipe runner waits for
+`DOMContentLoaded`. The spec reflects all of this.
+
+**Phase 1 already built parts of later tasks**:
+- the wire layer and dispatcher (`internal/agent`)
+- 7 members and the after-action site lock (`internal/browser`)
+- `EvalOnSite`
+- per-attempt pricing
+- the request builder, the loop and `report_result` validation
+
+Later tasks **extend and harden that code** with the tests they list. They don't recreate it. Where a task's file
+names differ from what exists, keep the existing files.
+
 ---
 
 ## Phase 2: Storage, spend and events
@@ -279,7 +370,7 @@ Present `docs/skeleton-results.md`. If anything failed, update the spec (and thi
 
 ### Task 2.2: Pricing, the spend ledger and the budget gate
 
-**Files:** `internal/agent/pricing.go`, `pricing_test.go`, `budget.go`, `budget_test.go`.
+**Files:** `internal/spend/` (pricing, `Ledger`, `Gate`, `WorstCase`) and the migration `00002_budget_alerts.sql`. Pricing moved out of `internal/agent` so that the explorer and the judge share it. **Done:** `1759ee4`, `9e7fa48`.
 
 **Tests first:**
 - Pricing a usage with two iterations (Opus 5.5, then a fallback model) prices each one at its own model's rate.
@@ -321,7 +412,7 @@ Present `docs/skeleton-results.md`. If anything failed, update the spec (and thi
 
 **Commit:** `feat(browser): browser tool wire-contract helpers`.
 
-### Task 3.2: The 9 members, as integration tests against test pages
+### Task 3.2: The 10 members, as integration tests against test pages
 
 **Files:** `internal/browser/members.go`, `readpage.go`, `members_integration_test.go`, `testpages/*.html`.
 
@@ -330,7 +421,9 @@ Present `docs/skeleton-results.md`. If anything failed, update the spec (and thi
   refused before loading.
 - **`read_page`:** `role "name" [ref_N]` lines; refs stay stable across two reads; they reset after navigation;
   `filter: interactive`; `depth`; a `ref` subtree; truncation at 50,000 characters with a notice.
-- **`get_page_text`:** visible text only.
+- **`find`:** a case-insensitive match on names and roles; at most 20 lines, with refs that `left_click` accepts; an
+  empty result says so.
+- **`get_page_text`:** visible text only, capped at 50,000 characters with a notice.
 - **`screenshot`:** a 1280×720 PNG.
 - **`scroll`:** the scroll position changes.
 - **`left_click`:** by ref and by coordinate; it changes the page.
@@ -361,7 +454,8 @@ Present `docs/skeleton-results.md`. If anything failed, update the spec (and thi
 **Files:** `internal/browser/recipe.go`, `recipe_integration_test.go`.
 
 **Tests first:**
-- **OK:** an extract from a static page; an extract from a page that renders after 3 s (retried within 15 s).
+- **OK:** an extract from a static page; an extract from a page that renders after 3 s (retried within 15 s); a page
+  whose images never finish loading still succeeds, because the runner waits for `DOMContentLoaded`, not `load`.
 - **Recipe failure:**
   - JavaScript that keeps throwing for more than 15 s
   - an empty result after 15 s
@@ -395,8 +489,9 @@ The main-document status comes from CDP `Network.responseReceived` for the top f
 **Tests first.** The request is marshalled to JSON and the assertions run on the JSON:
 - The model is `claude-opus-5-5`, effort `medium`, `max_tokens` 8000.
 - `tool_choice` is `auto`.
-- The toolset entry enables exactly the 9 members and disables every other member explicitly.
-- `report_result` has `strict: true`, no `minimum` keyword, and a nullable `recipe`.
+- The toolset entry enables exactly the 10 members and disables every other member explicitly.
+- `report_result` has `strict: true`, no `minimum` keyword, a nullable `recipe`, and an `outcome` enum
+  (`answered`, `blocked`, `needs_login`, `not_found`) in place of `blocked`.
 - Top-level `cache_control` is present. This test catches the zero-value-struct trap.
 - `fallbacks: "default"` and the beta `server-side-fallback-2026-07-01` are present.
 
@@ -412,7 +507,9 @@ The main-document status comes from CDP `Network.responseReceived` for the top f
   recipe. Spend rows are written per attempt.
 - **A recipe that returns empty:** the error `tool_result` text tells Claude to fix it. A second `report_result`
   is accepted.
-- **`blocked: true` with `recipe: null`:** fails with the reason `blocked`.
+- **Each outcome other than `answered`** (`blocked`, `needs_login`, `not_found`), with `recipe: null`, fails with
+  that reason. No recipe is run.
+- **`answered` with `recipe: null`:** the error `tool_result` asks for a recipe.
 - **`end_turn` without `report_result`:** one nudge, then failure.
 - **`refusal`:** fails with the category.
 - **Limits:** 25 turns; 5 minutes (with an injected clock); $0.50 (with injected pricing).
@@ -431,10 +528,11 @@ The main-document status comes from CDP `Network.responseReceived` for the top f
 **Files:** `internal/agent/prompts.go`, holding the exploration and repair prompts with the rules from §5.
 
 **Test:** a snapshot test that the prompts mention every rule:
-- lightest page
+- lightest page, naming data URLs such as `/products/<handle>.js`
 - test with `javascript_exec`
 - no forms, signups, logins or cart
-- 30 s bot wait, then `blocked`
+- 30 s bot wait, then `outcome: "blocked"`
+- `needs_login` and `not_found`, instead of guessing
 - no CAPTCHA
 - finish with `report_result`
 
@@ -661,7 +759,7 @@ API server for Claude.
 **Files:**
 - `deploy/app/Dockerfile`: a multi-stage build producing a static Go binary on a distroless base, running as
   non-root.
-- `deploy/proxy/Dockerfile`
+- `deploy/tests/isolation.sh`: add the check that the browser can't reach `app:9999`
 - `deploy/compose.yaml`: the real `app` service on `127.0.0.1:${PORT:-9999}`, `env_file: .env`, volume `data`, and
   networks `sandbox` and `egress`.
 - `deploy/compose.gvisor.yaml`
