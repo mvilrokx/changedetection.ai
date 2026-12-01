@@ -10,6 +10,29 @@ import (
 	"database/sql"
 )
 
+const getNotification = `-- name: GetNotification :one
+SELECT id, monitor_id, check_id, kind, title, message, status, attempts, next_attempt_at, last_error, created_at FROM notifications WHERE id = ?
+`
+
+func (q *Queries) GetNotification(ctx context.Context, id int64) (Notification, error) {
+	row := q.db.QueryRowContext(ctx, getNotification, id)
+	var i Notification
+	err := row.Scan(
+		&i.ID,
+		&i.MonitorID,
+		&i.CheckID,
+		&i.Kind,
+		&i.Title,
+		&i.Message,
+		&i.Status,
+		&i.Attempts,
+		&i.NextAttemptAt,
+		&i.LastError,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const insertNotification = `-- name: InsertNotification :one
 INSERT INTO notifications (monitor_id, check_id, kind, title, message, status, next_attempt_at, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -57,10 +80,11 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 
 const listDueNotifications = `-- name: ListDueNotifications :many
 SELECT id, monitor_id, check_id, kind, title, message, status, attempts, next_attempt_at, last_error, created_at FROM notifications
-WHERE status = 'pending' AND next_attempt_at <= CAST(?1 AS TEXT)
+WHERE status = 'pending' AND (next_attempt_at IS NULL OR next_attempt_at <= CAST(?1 AS TEXT))
 ORDER BY next_attempt_at, id
 `
 
+// A pending row without a next attempt has never been tried, so it's due now.
 func (q *Queries) ListDueNotifications(ctx context.Context, now string) ([]Notification, error) {
 	rows, err := q.db.QueryContext(ctx, listDueNotifications, now)
 	if err != nil {
