@@ -79,12 +79,29 @@ func (j *Judge) AnswersDiffer(ctx context.Context, oldAnswer, newAnswer, questio
 // internal/monitor (lifecycle service; the domain logic lives here, not in the handlers). It never starts goroutines:
 // the scheduler's workers call it.
 func (s *Service) ApplyObservation(ctx context.Context, m store.Monitor, o Observation, src Source) error
-type ExplorationJob struct{ MonitorID int64; Kind JobKind; Priority int; Reason string } // Kind: repair | reexplore | crosscheck_escalation; Priority 1 user, 2 repair, 3 escalation
+type ExplorationJob struct{ MonitorID int64; Kind JobKind; Priority int; Reason string } // Kind: explore | repair | reexplore | crosscheck_escalation; Priority 1 user, 2 repair, 3 escalation
 type Queue interface{ Enqueue(job ExplorationJob) } // the scheduler; drops a job when one for the monitor is queued or running
-func (s *Service) RunRoutineCheck(ctx context.Context, monitorID int64) error
+type Resolver interface{ LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error) } // *net.Resolver
+func New(st *store.Store, bus *events.Bus, runner Runner, j Judge, explorer Explorer, queue Queue, resolver Resolver, clock Clock, jitter Jitter) *Service
+func (s *Service) RunRoutineCheck(ctx context.Context, monitorID int64) error // also clears a Check now request
 func (s *Service) RunExploration(ctx context.Context, job ExplorationJob) error // one queued job, on a check of its own
 func (s *Service) RunCrossCheck(ctx context.Context, monitorID int64) error   // weekly; the scheduler skips paused monitors
 func (s *Service) CheckStale(ctx context.Context) error                       // called periodically
+func (s *Service) RecoverAfterRestart(ctx context.Context) error              // once at start-up, before the scheduler
+// The person's actions (the web handlers). Errors wrap ErrNotFound, ErrWrongStatus, ErrEmptyQuestion,
+// ErrEmptyCondition, ErrInvalidURL, ErrUnresolvableHost, ErrNonPublicHost, ErrIntervalTooShort, ErrInvalidNotifyRule,
+// or spend.ErrBudgetExhausted when the judge's baseline can't be paid for (nothing changes then).
+func (s *Service) Create(ctx context.Context, question, rawURL string) (int64, error) // queues a JobExplore
+func (s *Service) Confirm(ctx context.Context, id int64, condition string, intervalMinutes int) error // Start monitoring
+func (s *Service) Discard(ctx context.Context, id int64) error           // awaiting_confirmation or exploration_failed
+func (s *Service) RetryExploration(ctx context.Context, id int64) error  // exploration_failed
+func (s *Service) Pause(ctx context.Context, id int64) error             // active, broken or repairing
+func (s *Service) Resume(ctx context.Context, id int64) error            // back to active, or broken if paused while broken
+func (s *Service) CheckNow(ctx context.Context, id int64) error          // sets check_requested; the due query returns it
+func (s *Service) ReExplore(ctx context.Context, id int64) error         // queues a priority-1 JobReexplore
+func (s *Service) EditCondition(ctx context.Context, id int64, condition string) error
+func (s *Service) UpdateSettings(ctx context.Context, id int64, intervalMinutes int, notifyRule string, muted bool, overrideURLs string) error
+func (s *Service) Delete(ctx context.Context, id int64) error            // rows and screenshots; spend survives
 
 // internal/spend (shared by the explorer and the judge)
 func Attempts(msg anthropic.BetaMessage) []Attempt
