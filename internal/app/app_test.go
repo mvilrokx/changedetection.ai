@@ -1,0 +1,173 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"html"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"changedetection/internal/spend"
+)
+
+func TestConfigFromEnvDefaults(t *testing.T) {
+	cfg, err := ConfigFromEnv(func(string) string { return "" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Config{
+		Port: 9999, PublicPort: 9999, DataDir: "/data", BrowserCDP: "browser:9223",
+		SandboxCIDR: netip.MustParsePrefix("172.30.0.0/24"),
+	}
+	if cfg != want {
+		t.Errorf("ConfigFromEnv with nothing set = %+v, want %+v", cfg, want)
+	}
+}
+
+func TestConfigFromEnvReadsEverySetting(t *testing.T) {
+	env := map[string]string{
+		"PORT": "8080", "PUBLIC_PORT": "18080", "DATA_DIR": "/tmp/x", "BROWSER_CDP": "10.0.0.2:9223",
+		"SANDBOX_CIDR": "10.9.0.0/16", "ANTHROPIC_API_KEY": "sk-test",
+	}
+	cfg, err := ConfigFromEnv(func(k string) string { return env[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Config{
+		Port: 8080, PublicPort: 18080, DataDir: "/tmp/x", BrowserCDP: "10.0.0.2:9223",
+		SandboxCIDR: netip.MustParsePrefix("10.9.0.0/16"), APIKey: "sk-test",
+	}
+	if cfg != want {
+		t.Errorf("ConfigFromEnv = %+v, want %+v", cfg, want)
+	}
+
+	// PUBLIC_PORT follows PORT unless it is set.
+	cfg, err = ConfigFromEnv(func(k string) string { return map[string]string{"PORT": "8080"}[k] })
+	if err != nil || cfg.PublicPort != 8080 {
+		t.Errorf("PORT=8080 alone: PublicPort %d, err %v; want 8080", cfg.PublicPort, err)
+	}
+}
+
+func TestConfigFromEnvRejectsBadValues(t *testing.T) {
+	for key, value := range map[string]string{
+		"PORT": "http", "PUBLIC_PORT": "70000", "SANDBOX_CIDR": "172.30.0.1", "BROWSER_CDP": "browser",
+	} {
+		_, err := ConfigFromEnv(func(k string) string { return map[string]string{key: value}[k] })
+		if err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("%s=%q: err %v, want one naming %s", key, value, err, key)
+		}
+	}
+}
+
+func TestWithoutAKeyEveryModelCallIsRefused(t *testing.T) {
+	err := noKeyGate{}.Allow(t.Context(), 0.01)
+	if err == nil || !strings.Contains(err.Error(), "ANTHROPIC_API_KEY") {
+		t.Errorf("Allow without a key = %v, want an error naming ANTHROPIC_API_KEY", err)
+	}
+	if errors.Is(err, spend.ErrBudgetExhausted) {
+		t.Error("a missing key is reported as a used-up budget, which would send budget notifications")
+	}
+}
+
+// freeAddr returns a local port that nothing listens on now.
+func freeAddr(t *testing.T) *net.TCPAddr {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr)
+}
+
+func startApp(t *testing.T, cfg Config) (baseURL string, stop func() error) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- Run(ctx, cfg) }()
+	stop = func() error {
+		cancel()
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(20 * time.Second):
+			return errors.New("Run didn't return within 20 s of its context ending")
+		}
+	}
+	return fmt.Sprintf("http://127.0.0.1:%d", cfg.Port), stop
+}
+
+// get fetches path with the app's own Host and returns its text with entities decoded.
+func get(t *testing.T, baseURL, host, path string) (int, string, error) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, baseURL+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = host
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, "", err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	return resp.StatusCode, html.UnescapeString(string(body)), err
+}
+
+func TestRunStartsWithoutAKeyOrABrowserAndShowsBothBanners(t *testing.T) {
+	browserRetry = 50 * time.Millisecond
+	browserWait = 100 * time.Millisecond
+	port := freeAddr(t).Port
+	cfg := Config{
+		Port: port, PublicPort: port, DataDir: t.TempDir(), BrowserCDP: freeAddr(t).String(),
+		SandboxCIDR: netip.MustParsePrefix("172.30.0.0/24"),
+	}
+	baseURL, stop := startApp(t, cfg)
+	host := fmt.Sprintf("127.0.0.1:%d", port)
+
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		status, body, err := get(t, baseURL, host, "/")
+		if err == nil && status == http.StatusOK &&
+			strings.Contains(body, "AI features are off") && strings.Contains(body, "The browser isn't reachable") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after 10 s: status %d, err %v; want 200 with both banners. Body:\n%s", status, err, body)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.DataDir, "monitor.db")); err != nil {
+		t.Errorf("the database wasn't created in DATA_DIR: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.DataDir, "screenshots")); err != nil {
+		t.Errorf("the screenshot directory wasn't created in DATA_DIR: %v", err)
+	}
+
+	if err := stop(); err != nil {
+		t.Errorf("Run after SIGTERM = %v, want nil", err)
+	}
+}
+
+func TestRunFailsOnADatabaseItCantMigrate(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "monitor.db"), []byte(strings.Repeat("not a database ", 100)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	port := freeAddr(t).Port
+	err := Run(t.Context(), Config{
+		Port: port, PublicPort: port, DataDir: dir, BrowserCDP: freeAddr(t).String(),
+		SandboxCIDR: netip.MustParsePrefix("172.30.0.0/24"),
+	})
+	if err == nil || !strings.Contains(err.Error(), "migrat") {
+		t.Errorf("Run on a file that isn't a database = %v, want an error about the migration", err)
+	}
+}
