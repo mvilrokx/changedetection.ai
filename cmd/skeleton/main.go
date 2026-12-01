@@ -60,6 +60,7 @@ func run() error {
 	fmt.Printf("Exploring %s (site %s)\nQuestion: %s\n\n", startURL, site.Domain, question)
 	// The skeleton has no store, so it runs without a budget: a nil gate and ledger. It is the only caller allowed to.
 	res, exploreErr := agent.NewExplorer(anthropic.NewClient(), b, nil, nil, os.Stdout).Explore(ctx, agent.ExploreRequest{
+		Kind:     agent.KindExploration,
 		Question: question,
 		StartURL: startURL,
 		Site:     site,

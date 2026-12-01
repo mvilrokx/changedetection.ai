@@ -1,8 +1,6 @@
 package agent
 
 import (
-	"fmt"
-
 	"github.com/anthropics/anthropic-sdk-go/v2"
 )
 
@@ -11,31 +9,9 @@ const (
 	maxTokens = 8000
 )
 
-const systemPrompt = `You answer a person's question about a web page by exploring the site in a browser. You also leave behind a recipe, so that later checks can answer the question again without you.
-
-How to work:
-- Stay on the site named in the task. The browser closes any page that leaves it.
-- Answer the question from what the site shows. If it shows something in between, such as a pre-order or a bundle-only offer, say what it shows. A button's text doesn't show whether it is disabled, so take a screenshot when you need to see the page.
-- Never submit a form, sign up, log in or add anything to a cart.
-- If a bot check or a "verifying your connection" page appears, wait for it to clear, reading the page again between waits, for up to about 30 seconds. If it doesn't clear, call report_result with outcome "blocked" and recipe null.
-- Never try to solve a CAPTCHA.
-
-The recipe:
-- A recipe is a URL on the site and a JavaScript expression, extract_js. A later check loads the URL in a fresh browser, evaluates the expression once the page has loaded, and compares the string it returns with the string from the check before. When it changes, a smaller model reads it to decide whether the answer changed.
-- Prefer the lightest page that answers the question, such as a product-data URL (for example a .json or .js address the page itself loads), over the full page.
-- The expression returns a short string, at most 2,000 characters, holding exactly what the question needs. Leave out anything that changes for other reasons, such as timestamps, recommendations or other products.
-- Write an expression, not a function body: don't use return. Promises are not awaited.
-- Test the expression with javascript_exec on the recipe's URL before you report it.
-
-Finish by calling report_result. The app runs your recipe itself before it accepts the report. If it rejects the report, fix what it says and call report_result again.`
-
-func taskPrompt(req ExploreRequest) string {
-	return fmt.Sprintf("Question: %s\nStart at: %s\nSite: %s (its subdomains are part of it)",
-		req.Question, req.StartURL, req.Site.Domain)
-}
-
 // newParams builds the first request of an exploration.
 func newParams(req ExploreRequest) anthropic.BetaMessageNewParams {
+	system, task := prompts(req)
 	return anthropic.BetaMessageNewParams{
 		Model:     model,
 		MaxTokens: maxTokens,
@@ -48,12 +24,12 @@ func newParams(req ExploreRequest) anthropic.BetaMessageNewParams {
 		Betas:        []anthropic.AnthropicBeta{anthropic.AnthropicBetaServerSideFallback2026_07_01},
 		// A refused request is served again by the server's fallback model, chosen by the refusal's category.
 		Fallbacks: anthropic.BetaFallbacksParamOfDefault(),
-		System:    []anthropic.BetaTextBlockParam{{Text: systemPrompt}},
+		System:    []anthropic.BetaTextBlockParam{{Text: system}},
 		Tools: []anthropic.BetaToolUnionParam{
 			{OfBrowserToolset20260801: new(browserToolset())},
 			{OfTool: new(reportTool())},
 		},
-		Messages: []anthropic.BetaMessageParam{anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(taskPrompt(req)))},
+		Messages: []anthropic.BetaMessageParam{anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(task))},
 	}
 }
 

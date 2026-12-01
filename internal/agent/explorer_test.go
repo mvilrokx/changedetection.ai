@@ -167,6 +167,7 @@ func fakeClient(t *testing.T, fake *fakeClaude) anthropic.Client {
 func testRequest() ExploreRequest {
 	monitorID, checkID := int64(7), int64(42)
 	return ExploreRequest{
+		Kind:      KindExploration,
 		Question:  "Can the switch be bought?",
 		StartURL:  "https://shop.example/",
 		Site:      policy.Site{Domain: "shop.example"},
@@ -195,7 +196,8 @@ func TestLoopGatesEveryRequestAndRecordsEveryResponse(t *testing.T) {
 		}
 	}
 	// The first request is the prompt plus the toolset definitions.
-	first := spend.WorstCase(model, int64(len(systemPrompt)+len(taskPrompt(req)))/3+8000, maxTokens)
+	system, task := prompts(req)
+	first := spend.WorstCase(model, int64(len(system)+len(task))/3+8000, maxTokens)
 	if !near(gate.calls[0].worstCaseUSD, first) {
 		t.Errorf("worst case of request 1 = $%.4f, want $%.4f", gate.calls[0].worstCaseUSD, first)
 	}

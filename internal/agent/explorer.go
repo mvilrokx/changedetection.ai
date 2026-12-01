@@ -27,11 +27,31 @@ const (
 	screenshotTimeout = 10 * time.Second
 )
 
+// Kind is what an exploration is for. The values are the store's check kinds.
+type Kind string
+
+const (
+	// KindExploration answers a new monitor's question.
+	KindExploration Kind = "exploration"
+	// KindRepair finds a new recipe after the old one kept failing. It starts from the old recipe and last answer.
+	KindRepair Kind = "repair"
+	// KindReexplore answers the question again from scratch, at the user's request.
+	KindReexplore Kind = "reexplore"
+	// KindCrosscheck answers the question again from scratch after the weekly cross-check disagreed.
+	KindCrosscheck Kind = "crosscheck"
+)
+
 // ExploreRequest is one exploration: a question about a page, locked to the page's site.
 type ExploreRequest struct {
+	Kind     Kind
 	Question string
 	StartURL string
 	Site     policy.Site
+	// PrevRecipe, PrevAnswer and FailureReason are a repair's context: the recipe that kept failing, the last answer
+	// it gave, and why it failed. Only a repair uses them, and it needs PrevRecipe.
+	PrevRecipe    *browser.Recipe
+	PrevAnswer    string
+	FailureReason string
 	// MonitorID and CheckID are what the spend is recorded against. Either may be nil.
 	MonitorID, CheckID *int64
 }
@@ -85,8 +105,8 @@ func NewExplorer(client anthropic.Client, b *browser.Browser, gate Gate, ledger 
 // Explore runs one exploration. A report with an outcome other than answered, a limit or a refusal is a result with
 // Failure set. An error means the exploration couldn't run to an end; the result still holds what it spent.
 func (e *Explorer) Explore(ctx context.Context, req ExploreRequest) (res ExploreResult, err error) {
-	if !req.Site.Allows(req.StartURL) {
-		return res, fmt.Errorf("agent: the start URL %s is not on %s", req.StartURL, req.Site.Domain)
+	if err := req.check(); err != nil {
+		return res, err
 	}
 	runCtx, cancel := context.WithTimeout(ctx, maxRunTime)
 	defer cancel()
@@ -108,6 +128,22 @@ func (e *Explorer) Explore(ctx context.Context, req ExploreRequest) (res Explore
 	png, shotErr := session.Screenshot(shotCtx)
 	res.Screenshot = png
 	return res, errors.Join(err, shotErr)
+}
+
+func (r ExploreRequest) check() error {
+	switch r.Kind {
+	case KindExploration, KindReexplore, KindCrosscheck:
+	case KindRepair:
+		if r.PrevRecipe == nil {
+			return errors.New("agent: a repair needs the recipe it repairs")
+		}
+	default:
+		return fmt.Errorf("agent: unknown exploration kind %q", r.Kind)
+	}
+	if !r.Site.Allows(r.StartURL) {
+		return fmt.Errorf("agent: the start URL %s is not on %s", r.StartURL, r.Site.Domain)
+	}
+	return nil
 }
 
 // loop runs the conversation until report_result is accepted or the exploration fails, and returns why it failed.

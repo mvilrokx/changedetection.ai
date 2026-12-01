@@ -64,6 +64,7 @@ func TestExploreAgainstAFakeClaude(t *testing.T) {
 	ledger := spend.NewLedger(s, time.Now)
 
 	res, err := NewExplorer(client, connectBrowser(t), spend.NewGate(ledger, time.Now), ledger, t.Output()).Explore(t.Context(), ExploreRequest{
+		Kind:     KindExploration,
 		Question: "Can the Test Switch be bought right now?",
 		StartURL: productPage,
 		Site:     policy.Site{Domain: "testpages"},

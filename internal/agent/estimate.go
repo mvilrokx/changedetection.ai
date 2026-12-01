@@ -19,7 +19,8 @@ const toolsetTokens = 8000
 const maxImageTokens = 4784
 
 func firstInputTokens(req ExploreRequest) int64 {
-	return int64(len(systemPrompt)+len(taskPrompt(req)))/3 + toolsetTokens
+	system, task := prompts(req)
+	return int64(len(system)+len(task))/3 + toolsetTokens
 }
 
 // nextInputTokens estimates the next request's input: all the input the last response read, plus the messages
