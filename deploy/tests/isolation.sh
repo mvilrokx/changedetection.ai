@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Checks, from the host, that the browser container behaves like a compromised browser would want it not to: no way
-# out except the proxy, and the proxy refuses non-public addresses. Run against the test stack:
-#   sudo docker compose -f deploy/compose.yaml -f deploy/compose.test.yaml up -d --build
+# out except the proxy, the proxy refuses non-public addresses, and the app drops it. Run against either stack:
+#   sudo docker compose --env-file .env -f deploy/compose.yaml [-f deploy/compose.test.yaml] up -d --build
 #   deploy/tests/isolation.sh [host-ip]
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-compose=(sudo docker compose -f compose.yaml -f compose.test.yaml)
+compose=(sudo docker compose -f compose.yaml)
 host_ip=${1:-$(ip -4 route get 1.1.1.1 | awk '{for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1)}')}
 gateway=172.30.0.1
 failures=0
@@ -20,13 +20,32 @@ fail() {
 in_browser() { "${compose[@]}" exec -T browser sh -c "$1"; }
 from_client() { sudo docker run --rm --network monitor_sandbox curlimages/curl "$@"; }
 browser_id() { "${compose[@]}" ps -q browser; }
-browser_ip() { sudo docker inspect -f '{{(index .NetworkSettings.Networks "monitor_sandbox").IPAddress}}' "$(browser_id)"; }
+sandbox_ip() { sudo docker inspect -f '{{(index .NetworkSettings.Networks "monitor_sandbox").IPAddress}}' "$1"; }
+browser_ip() { sandbox_ip "$(browser_id)"; }
+# The value of an environment variable the running proxy was started with, so checks match what it enforces.
+proxy_env() {
+	sudo docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$("${compose[@]}" ps -q proxy)" | sed -n "s/^$1=//p"
+}
 
 # num_connects tells "refused, unreachable or timed out" apart from "connected but the service wasn't HTTP".
 expect_no_connect() {
 	local url=$1 connects
 	connects=$(in_browser "curl -s -o /dev/null -w '%{num_connects}' --noproxy '*' --max-time 5 '$url' || true")
 	if [ "$connects" = 0 ]; then pass "no direct connection to $url"; else fail "connected directly to $url"; fi
+}
+
+# The app's listener accepts a connection from the sandbox network and closes it before reading a byte, so curl gets an
+# empty reply (exit 52) or a reset (exit 56). Any other failure means the connection never reached that filter.
+expect_dropped() {
+	local url=$1 code status=0
+	code=$(in_browser "curl -s -o /dev/null -w '%{http_code}' --noproxy '*' --max-time 5 '$url'") || status=$?
+	if [ "$code" != 000 ]; then
+		fail "$url answered HTTP $code"
+	elif [ "$status" = 52 ] || [ "$status" = 56 ]; then
+		pass "$url closed the connection without an HTTP response (curl exit $status)"
+	else
+		fail "$url: curl exit $status, want 52 or 56 (connected, then closed by the app)"
+	fi
 }
 
 expect_proxy_status() {
@@ -49,6 +68,13 @@ expect_tab_title() {
 }
 
 echo "host IP for the LAN/host checks: $host_ip"
+# Only the test override sets it, to let the proxy reach the test pages on the sandbox network.
+proxy_allow_cidrs=$(proxy_env PROXY_ALLOW_CIDRS)
+if [ -n "$proxy_allow_cidrs" ]; then
+	echo "stack: test override, PROXY_ALLOW_CIDRS=$proxy_allow_cidrs"
+else
+	echo "stack: production"
+fi
 
 echo "== direct connections from the browser container (must fail)"
 for port in 22 80 443; do
@@ -64,21 +90,29 @@ echo "== through the proxy"
 expect_proxy_status "https://example.com/" 200
 expect_proxy_status "http://127.0.0.1/" 403
 expect_proxy_status "http://10.0.0.1/" 403
-# The test override allowlists the sandbox subnet, so the proxy does dial the gateway address, and nothing holds it.
-expect_proxy_status "http://$gateway/" 502
+if [ -n "$proxy_allow_cidrs" ]; then
+	# The test override allowlists the sandbox subnet, so the proxy does dial the gateway address, and nothing holds it.
+	expect_proxy_status "http://$gateway/" 502
+else
+	expect_proxy_status "http://$gateway/" 403
+fi
 # The proxy's other network does have a gateway on the host, so here only the proxy's own rules keep the browser out.
 egress_gateway=$(sudo docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' monitor_egress)
 expect_proxy_status "http://$egress_gateway/" 403
 # A public host IP passes the proxy's public-address rule, so only PROXY_DENY_CIDRS keeps the browser off the host's own
-# web services. Read the variable from the running proxy, so the check matches what the proxy was started with.
-proxy_deny_cidrs=$(sudo docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$("${compose[@]}" ps -q proxy)" |
-	sed -n 's/^PROXY_DENY_CIDRS=//p')
+# web services.
+proxy_deny_cidrs=$(proxy_env PROXY_DENY_CIDRS)
 if [ -n "$proxy_deny_cidrs" ]; then
 	expect_proxy_status "http://$host_ip/" 403
 else
 	got=$(in_browser "curl -s -o /dev/null -w '%{http_code}' -x http://proxy:3128 --max-time 15 'http://$host_ip/' || true")
 	echo "SKIP  PROXY_DENY_CIDRS is unset; via proxy http://$host_ip/ -> $got (anything but 403 reached the host)"
 fi
+
+echo "== the app, which drops connections from the sandbox network (must get no HTTP response)"
+expect_dropped "http://app:9999/"
+expect_dropped "http://$(sandbox_ip "$("${compose[@]}" ps -q app)"):9999/"
+expect_proxy_status "http://app:9999/" 403
 
 echo "== CDP"
 ip=$(browser_ip)
@@ -97,8 +131,12 @@ if [ "$bound_9223" = "$ip:9223 " ]; then pass "9223 bound to $ip only"; else fai
 
 echo "== Chromium end to end"
 expect_tab_title "https://example.com" "Example Domain"
-# testpages resolves to the sandbox subnet, which only the test override's PROXY_ALLOW_CIDRS lets through.
-expect_tab_title "http://testpages/" "monitor test page"
+if [ -n "$proxy_allow_cidrs" ]; then
+	# testpages resolves to the sandbox subnet, which only the test override's PROXY_ALLOW_CIDRS lets through.
+	expect_tab_title "http://testpages/" "monitor test page"
+else
+	echo "SKIP  http://testpages/ exists only in the test override"
+fi
 
 echo "== recycling with CDP Browser.close"
 id=$(browser_id)

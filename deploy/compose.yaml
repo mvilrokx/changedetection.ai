@@ -1,6 +1,42 @@
 name: monitor
 
 services:
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/app/Dockerfile
+    # Localhost only: the UI has no login, so nothing else on the network may reach it.
+    ports:
+      - "127.0.0.1:${PORT:-9999}:9999"
+    # Holds ANTHROPIC_API_KEY. Compose stops with an error if the file is missing; cp .env.example .env creates it.
+    env_file: ../.env
+    environment:
+      # .env's PORT picks the host port above. The app inside always listens on 9999, so this overrides the PORT that
+      # env_file passes in.
+      PORT: "9999"
+      # The port the person's browser uses, which the app's Host check allows.
+      PUBLIC_PORT: ${PORT:-9999}
+      DATA_DIR: /data
+      BROWSER_CDP: browser:9223
+      # The sandbox network's subnet below; change both together. The UI drops every connection from it, so a
+      # compromised browser can't reach the app.
+      SANDBOX_CIDR: 172.30.0.0/24
+    networks:
+      # Only to reach the browser's CDP forwarder.
+      sandbox: {}
+      # The internet, for the Claude API and notifications.
+      egress: {}
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - data:/data
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    restart: unless-stopped
+    depends_on: [browser, proxy]
+
   proxy:
     build:
       context: ..
@@ -47,8 +83,8 @@ services:
     depends_on: [proxy]
 
 networks:
-  # No route out, and no address on the host's side of the bridge, so the browser reaches only the proxy (and, later,
-  # the app) and never host services through the gateway.
+  # No route out, and no address on the host's side of the bridge, so the browser reaches only the proxy and the app
+  # (whose UI drops it) and never host services through the gateway.
   sandbox:
     internal: true
     driver_opts:
@@ -62,3 +98,6 @@ networks:
           # container. Reserving it keeps "nothing answers on the gateway address" true.
           gateway: 172.30.0.1
   egress: {}
+
+volumes:
+  data: {}

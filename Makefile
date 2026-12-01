@@ -1,4 +1,4 @@
-.PHONY: generate test test-integration skeleton up
+.PHONY: generate test test-integration skeleton up down
 
 generate:
 	go tool sqlc generate
@@ -35,5 +35,9 @@ skeleton:
 		-e GOPROXY=off -e GOTOOLCHAIN=local \
 		golang:1.26 go run ./cmd/skeleton $(ARGS)
 
+# Compose looks for .env next to compose.yaml, so name the root one for PORT and PROXY_DENY_CIDRS.
 up:
-	docker compose -f deploy/compose.yaml up --build
+	docker compose --env-file .env -f deploy/compose.yaml up -d --build
+
+down:
+	docker compose --env-file .env -f deploy/compose.yaml down
