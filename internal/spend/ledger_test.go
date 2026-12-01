@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"changedetection/internal/events"
 	"changedetection/internal/store"
 	"changedetection/internal/store/db"
 )
@@ -64,7 +65,7 @@ func TestRecordWritesOneRowPerAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InsertCheck: %v", err)
 	}
-	l := NewLedger(s, (&clock{at}).now)
+	l := NewLedger(s, (&clock{at}).now, events.New())
 	attempts := []Attempt{
 		{Model: "claude-opus-5-5", InputTokens: 1, CacheWriteTokens: 2, CacheReadTokens: 3, OutputTokens: 4, CostUSD: 0.25},
 		{Model: "claude-opus-5", InputTokens: 5, CacheWriteTokens: 6, CacheReadTokens: 7, OutputTokens: 8, CostUSD: 0.5},
@@ -113,7 +114,7 @@ func TestRecordWritesOneRowPerAttempt(t *testing.T) {
 
 func TestMonthSpendCountsOnlyTheCurrentUTCMonth(t *testing.T) {
 	c := &clock{}
-	l := NewLedger(openStore(t), c.now)
+	l := NewLedger(openStore(t), c.now, events.New())
 	for at, cost := range map[string]float64{
 		"2026-11-30T23:59:59Z": 1,
 		"2026-12-01T00:00:00Z": 2,
@@ -145,7 +146,7 @@ func TestMonthSpendKeepsADeletedMonitorsSpend(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateMonitor: %v", err)
 	}
-	l := NewLedger(s, (&clock{at}).now)
+	l := NewLedger(s, (&clock{at}).now, events.New())
 	if _, err := l.Record(ctx, &m.ID, nil, []Attempt{{Model: "claude-opus-5-5", CostUSD: 0.12}}); err != nil {
 		t.Fatalf("Record: %v", err)
 	}
@@ -156,5 +157,34 @@ func TestMonthSpendKeepsADeletedMonitorsSpend(t *testing.T) {
 
 	if got := monthSpend(t, l, at); !near(got, 0.12) {
 		t.Errorf("MonthSpend after deleting the monitor = %v, want 0.12", got)
+	}
+}
+
+// The dashboard's spend figure and an exploration's "cost so far" update from this event.
+func TestRecordPublishesSpendChanged(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t)
+	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	bus := events.New()
+	ch, unsubscribe := bus.Subscribe()
+	defer unsubscribe()
+	l := NewLedger(s, (&clock{at}).now, bus)
+	m, err := s.Q().CreateMonitor(ctx, db.CreateMonitorParams{
+		Question: "q", StartUrl: "https://example.com/", Site: "example.com", CreatedAt: at.Format(time.RFC3339),
+	})
+	if err != nil {
+		t.Fatalf("CreateMonitor: %v", err)
+	}
+
+	if _, err := l.Record(ctx, &m.ID, nil, []Attempt{{Model: "claude-opus-5-5", CostUSD: 0.1}}); err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+	select {
+	case e := <-ch:
+		if e.Kind != events.KindSpendChanged || e.MonitorID != m.ID {
+			t.Errorf("event = %+v, want spend_changed for monitor %d", e, m.ID)
+		}
+	default:
+		t.Fatal("Record published no event")
 	}
 }

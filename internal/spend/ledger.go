@@ -6,18 +6,25 @@ import (
 	"fmt"
 	"time"
 
+	"changedetection/internal/events"
 	"changedetection/internal/store"
 	"changedetection/internal/store/db"
 )
+
+// Publisher is where the ledger announces new spend, so live pages can show it.
+type Publisher interface {
+	Publish(events.Event)
+}
 
 // Ledger writes priced attempts to the append-only spend table and sums them.
 type Ledger struct {
 	store *store.Store
 	now   func() time.Time
+	bus   Publisher
 }
 
-func NewLedger(s *store.Store, now func() time.Time) *Ledger {
-	return &Ledger{store: s, now: now}
+func NewLedger(s *store.Store, now func() time.Time, bus Publisher) *Ledger {
+	return &Ledger{store: s, now: now, bus: bus}
 }
 
 // Record writes one spend row per attempt and returns their total cost. monitorID and checkID may be nil.
@@ -39,6 +46,13 @@ func (l *Ledger) Record(ctx context.Context, monitorID, checkID *int64, attempts
 			return 0, fmt.Errorf("spend: record %s attempt: %w", a.Model, err)
 		}
 		total += a.CostUSD
+	}
+	if len(attempts) > 0 {
+		var id int64
+		if monitorID != nil {
+			id = *monitorID
+		}
+		l.bus.Publish(events.Event{Kind: events.KindSpendChanged, MonitorID: id, At: l.now()})
 	}
 	return total, nil
 }

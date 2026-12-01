@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"changedetection/internal/events"
 	"changedetection/internal/store"
 	"changedetection/internal/store/db"
 )
@@ -19,7 +20,7 @@ func newGate(t *testing.T) (*Gate, *Ledger, *store.Store, *clock) {
 	t.Helper()
 	s := openStore(t)
 	c := &clock{december}
-	l := NewLedger(s, c.now)
+	l := NewLedger(s, c.now, events.New())
 	return NewGate(l, c.now), l, s, c
 }
 

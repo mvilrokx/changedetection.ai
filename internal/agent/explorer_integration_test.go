@@ -78,7 +78,7 @@ func liveExplorer(t *testing.T, fake *fakeClaude, ls liveStore, bus *events.Bus,
 	t.Helper()
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
-	ledger := spend.NewLedger(ls.store, time.Now)
+	ledger := spend.NewLedger(ls.store, time.Now, events.New())
 	return NewExplorer(Config{
 		Client:        anthropic.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test-key")),
 		Browser:       connectBrowser(t),
