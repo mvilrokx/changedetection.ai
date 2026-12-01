@@ -97,7 +97,7 @@ func (s *Service) routineCheck(ctx context.Context, m db.Monitor, r browser.Reci
 		return "", "", err
 	}
 	if !verdict.ExtractAnswersQuestion {
-		// The extract is page text, so it stays out of the reason, which a repair's prompt shows as instructions.
+		// The extract is page text, so it stays out of the reason, which reaches a repair's prompt.
 		return s.recipeFailure(ctx, m, "the judge says the extract doesn't answer the question")
 	}
 	if err := s.ApplyObservation(ctx, m, Observation{
