@@ -1,4 +1,4 @@
-.PHONY: generate test test-integration skeleton up down
+.PHONY: generate test test-integration e2e e2e-wait skeleton up down
 
 generate:
 	go tool sqlc generate
@@ -22,6 +22,33 @@ test-integration:
 		-v "$(shell go env GOMODCACHE)":/go/pkg/mod:ro \
 		-e GOPROXY=off -e GOTOOLCHAIN=local -e GOFLAGS="$(GOFLAGS)" \
 		golang:1.26 go test -p 1 -tags integration ./...
+
+# The end-to-end test: Playwright on the host drives the whole stack, with fakeclaude standing in for the Claude API and
+# for a notification service, so it costs nothing and the app never reads .env. Run it as yourself, not with sudo: it
+# uses sudo for Docker, and npm must not run as root. The e2e stack is its own Compose project with its own data volume,
+# but it needs the production stack's port and sandbox subnet, so a running production stack is stopped first and
+# started again afterwards, whatever the result. On a host with a public IP, pass PROXY_DENY_CIDRS as for make up:
+# make e2e PROXY_DENY_CIDRS=203.0.113.7/32
+E2E_COMPOSE = sudo -E docker compose -f deploy/compose.yaml -f deploy/compose.test.yaml -f deploy/compose.e2e.yaml
+
+e2e:
+	cd e2e && npm ci --no-audit --no-fund && npx playwright install chromium
+	@prod=$$(sudo docker ps -q --filter label=com.docker.compose.project=monitor); \
+	if [ -n "$$prod" ]; then echo "Stopping the production stack for the test."; sudo -E $(MAKE) down; fi; \
+	$(E2E_COMPOSE) down -v; \
+	$(E2E_COMPOSE) up -d --build && $(MAKE) e2e-wait && (cd e2e && npx playwright test); \
+	status=$$?; \
+	$(E2E_COMPOSE) down -v; \
+	if [ -n "$$prod" ]; then echo "Starting the production stack again."; sudo -E $(MAKE) up || status=1; fi; \
+	exit $$status
+
+# Waits up to 90 s for the e2e stack's app and fakeclaude to answer.
+e2e-wait:
+	@for i in $$(seq 90); do \
+		curl -fs -o /dev/null http://localhost:9999/ && curl -fs -o /dev/null http://127.0.0.1:18080/health && exit 0; \
+		sleep 1; \
+	done; \
+	echo "The e2e stack didn't answer within 90 s."; exit 1
 
 # One live exploration, which costs money: make skeleton ARGS='<start-url> "<question>"'. It joins the sandbox network
 # for the browser and the egress network for the API. The source is read-only; screenshots go to out/skeleton/.
