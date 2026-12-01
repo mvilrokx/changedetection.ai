@@ -74,7 +74,7 @@ func (e *Explorer) Explore(ctx context.Context, req ExploreRequest) (ExploreResu
 // internal/judge
 func (j *Judge) JudgeChange(ctx context.Context, in ChangeInput) (ChangeVerdict, error)
 func (j *Judge) ConditionMet(ctx context.Context, in ConditionInput) (bool, string, error) // edit and cross-check
-func (j *Judge) AnswersDiffer(ctx context.Context, oldAnswer, newAnswer, question string) (bool, error)
+func (j *Judge) AnswersDiffer(ctx context.Context, oldAnswer, newAnswer, question string, monitorID, checkID int64) (bool, error) // IDs attribute the spend
 
 // internal/monitor (lifecycle service; the domain logic lives here, not in the handlers)
 func (s *Service) ApplyObservation(ctx context.Context, m store.Monitor, o Observation, src Source) error
