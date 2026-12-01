@@ -31,12 +31,18 @@ var nonPublic = []netip.Prefix{
 	netip.MustParsePrefix("2002::/16"),
 }
 
+// An allow-range for IPv6 fails closed on reserved space nobody listed.
+var ipv6GlobalUnicast = netip.MustParsePrefix("2000::/3")
+
 // IsPublic reports whether ip is outside every non-public range.
 func IsPublic(ip netip.Addr) bool {
 	// Prefix.Contains never matches a zoned or IPv4-mapped address, so strip both first.
 	ip = ip.Unmap().WithZone("")
 	// The zero Addr matches no prefix, so it would otherwise count as public.
 	if !ip.IsValid() {
+		return false
+	}
+	if ip.Is6() && !ipv6GlobalUnicast.Contains(ip) {
 		return false
 	}
 	for _, p := range nonPublic {

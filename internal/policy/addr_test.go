@@ -49,6 +49,10 @@ func TestIsPublic(t *testing.T) {
 		{"::ffff:10.0.0.1", false},
 		{"::ffff:127.0.0.1", false},
 		{"::ffff:0.0.0.0", false},
+		{"100::1", false},
+		{"4000::1", false},
+		{"::7f00:1", false},
+		{"64:ff9b:1::1", false},
 
 		{"1.1.1.1", true},
 		{"8.8.8.8", true},
@@ -61,6 +65,7 @@ func TestIsPublic(t *testing.T) {
 		{"::ffff:1.1.1.1", true},
 		{"2606:4700::1111", true},
 		{"2001:4860:4860::8888", true},
+		{"2a00:1450::1", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.addr, func(t *testing.T) {
