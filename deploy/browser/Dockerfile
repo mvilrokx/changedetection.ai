@@ -25,6 +25,7 @@ COPY policies.json /etc/chromium/policies/managed/policies.json
 
 COPY entrypoint.sh /entrypoint.sh
 
-USER browser
+# The browser user above, by number, because a runtime checking that the user isn't root can't resolve a name.
+USER 1000
 EXPOSE 9223
 ENTRYPOINT ["/entrypoint.sh"]

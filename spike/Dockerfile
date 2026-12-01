@@ -17,7 +17,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY cdp_browser.py explore.py routine_check.py ./
 
 RUN useradd --create-home --uid 1000 checker && mkdir /out && chown checker /out
-USER checker
+USER 1000
 
 ENTRYPOINT ["xvfb-run", "--auto-servernum", "--server-args=-screen 0 1280x720x24", "python"]
 CMD ["explore.py"]
