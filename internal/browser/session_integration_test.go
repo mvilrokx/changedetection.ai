@@ -306,9 +306,10 @@ func TestTargetBlankLinkIsClosed(t *testing.T) {
 func TestSessionsDoNotCloseEachOthersTabs(t *testing.T) {
 	b := connect(t)
 	// other hears a's tab open. a hears of other's tab too, in the list of existing targets a tab gets when it
-	// attaches. a opens second so that its window is on top: a covered window is hidden, and clicks there don't land.
-	other := newSession(t, b)
+	// attaches. a opens first, so other's window covers it. The click in a must still land, which needs Chromium's
+	// --disable-backgrounding-occluded-windows: without it a covered window counts as hidden and drops clicks.
 	a := newSession(t, b)
+	other := newSession(t, b)
 	navigate(t, a, "http://testpages/popup.html")
 	navigate(t, other, testPage)
 	tabs := watchTabs(t, a)

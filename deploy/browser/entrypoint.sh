@@ -19,6 +19,8 @@ socat "TCP-LISTEN:9223,bind=${sandbox_ip},fork,reuseaddr" TCP:127.0.0.1:9222 &
 # The --disable-*/--no-pings flags, with the managed policies in the Dockerfile, cut down Chromium's own background
 # calls to Google. Two remain that nothing turns off (accounts.google.com/ListAccounts and an update check to
 # update.googleapis.com), so not every Google host in the proxy log comes from a page.
+# Several sessions run at once, each in its own window. Without the three backgrounding flags Chromium treats a
+# covered window as hidden: it slows its timers and drops its clicks.
 exec xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" \
   chromium \
   --proxy-server=http://172.30.0.2:3128 \
@@ -33,5 +35,8 @@ exec xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" \
   --disable-sync \
   --disable-default-apps \
   --no-pings \
+  --disable-backgrounding-occluded-windows \
+  --disable-renderer-backgrounding \
+  --disable-background-timer-throttling \
   --window-size=1280,720 \
   about:blank
