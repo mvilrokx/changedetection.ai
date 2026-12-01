@@ -207,9 +207,9 @@ type seedMonitor struct {
 	met                 *bool
 	interval            int64
 	stale               bool
-	// checkedAgo is how long before t0 the last check finished; 0 means no check.
+	// checkedAgo is how long before the seed time the last check finished; 0 means no check.
 	checkedAgo time.Duration
-	// nextCheckIn is how long after t0 the next check is due; 0 leaves it unset.
+	// nextCheckIn is how long after the seed time the next check is due; 0 leaves it unset.
 	nextCheckIn         time.Duration
 	failedNotifications bool
 }
@@ -220,8 +220,14 @@ func ts(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
 func ns(s string) sql.NullString { return sql.NullString{String: s, Valid: true} }
 
-// seed adds m to the store through the same queries the app uses, and returns its ID.
+// seed adds m to the store through the same queries the app uses, with times relative to t0, and returns its ID.
 func seed(t *testing.T, st *store.Store, m seedMonitor) int64 {
+	t.Helper()
+	return seedAt(t, st, t0, m)
+}
+
+// seedAt is seed with times relative to now.
+func seedAt(t *testing.T, st *store.Store, now time.Time, m seedMonitor) int64 {
 	t.Helper()
 	ctx := context.Background()
 	q := st.Q()
@@ -229,7 +235,7 @@ func seed(t *testing.T, st *store.Store, m seedMonitor) int64 {
 		m.url, m.site = "https://shop.example.com/item", "example.com"
 	}
 	mon, err := q.CreateMonitor(ctx, db.CreateMonitorParams{
-		Question: m.question, StartUrl: m.url, Site: m.site, CreatedAt: ts(t0.Add(-48 * time.Hour)),
+		Question: m.question, StartUrl: m.url, Site: m.site, CreatedAt: ts(now.Add(-48 * time.Hour)),
 	})
 	if err != nil {
 		t.Fatalf("CreateMonitor: %v", err)
@@ -258,12 +264,12 @@ func seed(t *testing.T, st *store.Store, m seedMonitor) int64 {
 	if m.status != "exploring" && m.status != "exploration_failed" && m.status != "awaiting_confirmation" {
 		next := sql.NullString{}
 		if m.nextCheckIn != 0 {
-			next = ns(ts(t0.Add(m.nextCheckIn)))
+			next = ns(ts(now.Add(m.nextCheckIn)))
 		}
 		must(q.StartMonitoring(ctx, db.StartMonitoringParams{
 			Condition:       ns("the condition holds"),
 			IntervalMinutes: sql.NullInt64{Int64: m.interval, Valid: true},
-			ActiveSince:     ns(ts(t0.Add(-24 * time.Hour))),
+			ActiveSince:     ns(ts(now.Add(-24 * time.Hour))),
 			NextCheckAt:     next,
 			ID:              mon.ID,
 		}))
@@ -278,7 +284,7 @@ func seed(t *testing.T, st *store.Store, m seedMonitor) int64 {
 		must(q.MarkStale(ctx, mon.ID))
 	}
 	if m.checkedAgo != 0 {
-		at := t0.Add(-m.checkedAgo)
+		at := now.Add(-m.checkedAgo)
 		c, err := q.InsertCheck(ctx, db.InsertCheckParams{MonitorID: mon.ID, Kind: "routine", StartedAt: ts(at.Add(-5 * time.Second))})
 		must(err)
 		must(q.FinishCheckOutcome(ctx, db.FinishCheckOutcomeParams{
@@ -288,7 +294,7 @@ func seed(t *testing.T, st *store.Store, m seedMonitor) int64 {
 	if m.failedNotifications {
 		_, err := q.InsertNotification(ctx, db.InsertNotificationParams{
 			MonitorID: sql.NullInt64{Int64: mon.ID, Valid: true}, Kind: "condition", Title: "t", Message: "m",
-			Status: "failed", CreatedAt: ts(t0),
+			Status: "failed", CreatedAt: ts(now),
 		})
 		must(err)
 	}

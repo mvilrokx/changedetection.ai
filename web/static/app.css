@@ -61,6 +61,7 @@ main {
 
 .topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
@@ -69,10 +70,10 @@ main {
   border-bottom: 1px solid var(--border);
 }
 
-.brand { font-weight: 600; color: var(--text); text-decoration: none; }
+.brand { font-weight: 600; color: var(--text); text-decoration: none; white-space: nowrap; }
 
 .topbar nav { display: flex; gap: 1.25rem; }
-.topbar nav a { color: var(--muted); text-decoration: none; }
+.topbar nav a { color: var(--muted); text-decoration: none; white-space: nowrap; }
 .topbar nav a:hover { color: var(--text); }
 .topbar nav a[aria-current="page"] { color: var(--text); font-weight: 600; }
 
@@ -177,7 +178,11 @@ button.danger:hover { border-color: var(--danger); }
 
 /* Monitor rows */
 
+/* Rows share the list's columns through subgrid, so a row with wider buttons doesn't shift the others. */
 .monitors {
+  display: grid;
+  grid-template-columns: minmax(12rem, 2fr) minmax(12rem, 2fr) minmax(9rem, 1fr) auto;
+  column-gap: 1.25rem;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -187,9 +192,10 @@ button.danger:hover { border-color: var(--danger); }
 }
 
 .monitor {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: minmax(12rem, 2fr) minmax(12rem, 2fr) minmax(9rem, 1fr) auto;
-  gap: 0.5rem 1.25rem;
+  grid-template-columns: subgrid;
+  row-gap: 0.5rem;
   align-items: start;
   padding: 0.9rem 1.25rem;
   border-top: 1px solid var(--border);
@@ -219,7 +225,7 @@ button.danger:hover { border-color: var(--danger); }
   justify-content: flex-end;
 }
 
-.empty { padding: 2rem 1.25rem; color: var(--muted); text-align: center; }
+.empty { grid-column: 1 / -1; padding: 2rem 1.25rem; color: var(--muted); text-align: center; }
 
 /* Badges */
 
@@ -246,7 +252,7 @@ button.danger:hover { border-color: var(--danger); }
 }
 
 @media (max-width: 52rem) {
-  .monitor { grid-template-columns: 1fr; }
+  .monitors { grid-template-columns: 1fr; }
   .m-actions { justify-content: flex-start; }
   .toolbar { flex-wrap: wrap; }
 }

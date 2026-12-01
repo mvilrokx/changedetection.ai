@@ -88,6 +88,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /static/{file}", serveStatic)
 	mux.HandleFunc("GET /{$}", s.dashboard)
+	mux.HandleFunc("GET /stream/dashboard", s.dashboardStream)
 
 	mux.HandleFunc("POST /monitors", s.requireAI(s.create))
 	mux.HandleFunc("POST /monitors/{id}/check", s.action(Actions.CheckNow))
@@ -101,7 +102,7 @@ func (s *Server) Handler() http.Handler {
 	return hostCheck(s.publicPort, http.NewCrossOriginProtection().Handler(http.MaxBytesHandler(mux, maxBodyBytes)))
 }
 
-// Timeouts bound how long a client may take. Streams clear the read and write deadlines for themselves.
+// Timeouts bound how long a client may take. Streams lift the write deadline for themselves.
 type Timeouts struct {
 	ReadHeader, Read, Write, Idle time.Duration
 }
