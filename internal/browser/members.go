@@ -36,6 +36,9 @@ const (
 	// clickSettle gives the effects of a click or a form input, such as a navigation, time to start before the next
 	// call reads the page.
 	clickSettle = 500 * time.Millisecond
+	// scrollSettle covers the frames Chromium takes to move the page after it has acknowledged a wheel event, which
+	// were up to 150 ms in tests.
+	scrollSettle = 500 * time.Millisecond
 )
 
 // The defaults the tool documents for inputs the model leaves out.
@@ -427,7 +430,7 @@ func (s *Session) Scroll(ctx context.Context, x, y float64, direction string, am
 	if err := wheel.Do(s.onTab(ctx)); err != nil {
 		return fmt.Errorf("scroll at (%.0f, %.0f): %w", x, y, err)
 	}
-	return nil
+	return sleep(ctx, scrollSettle)
 }
 
 // scrollDelta is the wheel movement of amount notches in direction.
