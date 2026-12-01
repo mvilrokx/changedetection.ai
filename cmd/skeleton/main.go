@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"strings"
@@ -26,17 +27,19 @@ import (
 const (
 	cdpAddr       = "browser:9223"
 	screenshotDir = "out/skeleton"
+	// The program's name, the start URL and at least one word of the question.
+	minArgs = 3
 )
 
 func main() {
-	if err := run(); err != nil {
+	if err := run(os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "skeleton:", err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
-	if len(os.Args) < 3 {
+func run(out io.Writer) error {
+	if len(os.Args) < minArgs {
 		return errors.New("usage: skeleton <start-url> <question…>")
 	}
 	startURL, question := os.Args[1], strings.Join(os.Args[2:], " ")
@@ -55,14 +58,14 @@ func run() error {
 		return err
 	}
 
-	fmt.Printf("Exploring %s (site %s)\nQuestion: %s\n\n", startURL, site.Domain, question)
+	fmt.Fprintf(out, "Exploring %s (site %s)\nQuestion: %s\n\n", startURL, site.Domain, question)
 	// The skeleton has no store, so it runs without a budget or a live feed: a nil gate, ledger, step sink and event
 	// bus. It is the only caller allowed to.
 	explorer := agent.NewExplorer(agent.Config{
 		Client:        anthropic.NewClient(),
 		Browser:       b,
 		ScreenshotDir: screenshotDir,
-		Out:           os.Stdout,
+		Out:           out,
 		Now:           time.Now,
 	})
 	res, err := explorer.Explore(ctx, agent.ExploreRequest{
@@ -71,35 +74,35 @@ func run() error {
 		StartURL: startURL,
 		Site:     site,
 	})
-	printResult(res, err)
+	printResult(out, res, err)
 	return err
 }
 
-func printResult(res agent.ExploreResult, err error) {
-	fmt.Println()
+func printResult(out io.Writer, res agent.ExploreResult, err error) {
+	fmt.Fprintln(out)
 	switch {
 	case errors.Is(err, agent.ErrExplorationFailed):
-		fmt.Printf("Result: failed: %s\n", res.Failure)
+		fmt.Fprintf(out, "Result: failed: %s\n", res.Failure)
 	case err != nil:
-		fmt.Println("Result: the exploration stopped with an error (printed last)")
+		fmt.Fprintln(out, "Result: the exploration stopped with an error (printed last)")
 	default:
-		fmt.Println("Result: answered")
+		fmt.Fprintln(out, "Result: answered")
 	}
 	if res.Outcome != "" {
-		fmt.Printf("Outcome: %s\n", res.Outcome)
-		fmt.Printf("Answer: %s\n", res.Answer)
-		fmt.Printf("Condition: %s\n", res.Condition)
-		fmt.Printf("condition_met: %v\n", res.ConditionMet)
-		fmt.Printf("Interval: %d minutes (%s)\n", res.IntervalMinutes, res.IntervalReason)
+		fmt.Fprintf(out, "Outcome: %s\n", res.Outcome)
+		fmt.Fprintf(out, "Answer: %s\n", res.Answer)
+		fmt.Fprintf(out, "Condition: %s\n", res.Condition)
+		fmt.Fprintf(out, "condition_met: %v\n", res.ConditionMet)
+		fmt.Fprintf(out, "Interval: %d minutes (%s)\n", res.IntervalMinutes, res.IntervalReason)
 	}
 	if res.Recipe != nil {
-		fmt.Printf("Recipe URL: %s\n", res.Recipe.URL)
-		fmt.Printf("Recipe extract_js: %s\n", res.Recipe.ExtractJS)
-		fmt.Printf("Extract (the app ran the recipe): %s\n", res.Extract)
+		fmt.Fprintf(out, "Recipe URL: %s\n", res.Recipe.URL)
+		fmt.Fprintf(out, "Recipe extract_js: %s\n", res.Recipe.ExtractJS)
+		fmt.Fprintf(out, "Extract (the app ran the recipe): %s\n", res.Extract)
 	}
 	if res.ScreenshotPath != "" {
-		fmt.Printf("Screenshot: %s\n", res.ScreenshotPath)
+		fmt.Fprintf(out, "Screenshot: %s\n", res.ScreenshotPath)
 	}
-	fmt.Printf("Turns: %d\n", res.Turns)
-	fmt.Printf("Total: $%.4f\n", res.CostUSD)
+	fmt.Fprintf(out, "Turns: %d\n", res.Turns)
+	fmt.Fprintf(out, "Total: $%.4f\n", res.CostUSD)
 }
