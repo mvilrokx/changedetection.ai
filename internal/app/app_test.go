@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -85,6 +86,11 @@ func TestWithoutAKeyEveryModelCallIsRefused(t *testing.T) {
 	}
 }
 
+func testLogger(t *testing.T) *slog.Logger {
+	t.Helper()
+	return slog.New(slog.NewTextHandler(t.Output(), nil))
+}
+
 // freeAddr returns a local port that nothing listens on now.
 func freeAddr(t *testing.T) *net.TCPAddr {
 	t.Helper()
@@ -96,12 +102,13 @@ func freeAddr(t *testing.T) *net.TCPAddr {
 	return l.Addr().(*net.TCPAddr)
 }
 
-func startApp(t *testing.T, cfg Config) (baseURL string, stop func() error) {
+// startApp runs the app in the background and returns its base URL and a function that stops it.
+func startApp(t *testing.T, cfg Config) (string, func() error) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- Run(ctx, cfg) }()
-	stop = func() error {
+	go func() { done <- Run(ctx, cfg, testLogger(t)) }()
+	stop := func() error {
 		cancel()
 		select {
 		case err := <-done:
@@ -178,7 +185,7 @@ func TestRunFailsOnADatabaseItCantMigrate(t *testing.T) {
 	err := Run(t.Context(), Config{
 		Port: port, PublicPort: port, DataDir: dir, BrowserCDP: freeAddr(t).String(),
 		SandboxCIDR: netip.MustParsePrefix("172.30.0.0/24"),
-	})
+	}, testLogger(t))
 	if err == nil || !strings.Contains(err.Error(), "migrat") {
 		t.Errorf("Run on a file that isn't a database = %v, want an error about the migration", err)
 	}
