@@ -13,7 +13,9 @@ import (
 )
 
 const (
-	aiBannerText      = "AI features are off"
+	aiBannerText = "AI features are off"
+	// docker compose restart doesn't read .env again, so only make up applies a new key.
+	aiFixText         = "Add it to .env and run make up"
 	browserBannerText = "The browser isn't reachable"
 )
 
@@ -108,8 +110,8 @@ func TestWithoutAnAPIKeyAIActionsAnswer409AndEveryPageShowsTheBanner(t *testing.
 	e.health.aiEnabled = false
 
 	for _, path := range []string{"/", "/monitors/new", "/settings"} {
-		if body := pageText(t, e, path); !strings.Contains(body, aiBannerText) {
-			t.Errorf("%s doesn't show the no-API-key banner", path)
+		if body := pageText(t, e, path); !strings.Contains(body, aiBannerText) || !strings.Contains(body, aiFixText) {
+			t.Errorf("%s doesn't show the no-API-key banner, saying %q", path, aiFixText)
 		}
 	}
 	for _, tt := range []struct {
@@ -124,8 +126,9 @@ func TestWithoutAnAPIKeyAIActionsAnswer409AndEveryPageShowsTheBanner(t *testing.
 		if rec.Code != http.StatusConflict {
 			t.Errorf("POST %s without an API key: status %d, want 409", tt.path, rec.Code)
 		}
-		if !strings.Contains(rec.Body.String(), "ANTHROPIC_API_KEY") {
-			t.Errorf("POST %s without an API key: message %q, want it to name ANTHROPIC_API_KEY", tt.path, rec.Body.String())
+		if !strings.Contains(rec.Body.String(), "ANTHROPIC_API_KEY") || !strings.Contains(rec.Body.String(), aiFixText) {
+			t.Errorf("POST %s without an API key: message %q, want it to name ANTHROPIC_API_KEY and say %q", tt.path,
+				rec.Body.String(), aiFixText)
 		}
 	}
 	if calls := e.actions.called(); len(calls) != 0 {

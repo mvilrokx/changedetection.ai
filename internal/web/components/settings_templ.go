@@ -126,7 +126,7 @@ func SettingsPage(p Page, v SettingsView) templ.Component {
 					return templ_7745c5c3_Err
 				}
 			} else {
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "<span class=\"badge failed\">Missing</span> AI features are off. Add ANTHROPIC_API_KEY to .env and restart the app.")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 8, "<span class=\"badge failed\">Missing</span> AI features are off. Add ANTHROPIC_API_KEY to .env and run make up.")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

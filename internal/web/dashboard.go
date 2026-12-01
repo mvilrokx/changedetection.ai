@@ -35,7 +35,7 @@ func (s *Server) banners() []components.Banner {
 	if !s.health.AIEnabled() {
 		banners = append(banners, components.Banner{Text: "AI features are off: ANTHROPIC_API_KEY isn't set. " +
 			"Routine checks still run, but creating monitors, re-exploring and editing conditions need the key. " +
-			"Add it to .env and restart the app."})
+			"Add it to .env and run make up."})
 	}
 	if s.health.Browser() == BrowserUnreachable {
 		banners = append(banners, components.Banner{Text: "The browser isn't reachable. " +

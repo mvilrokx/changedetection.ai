@@ -165,5 +165,5 @@ func TestSettingsPageSaysWhetherTheAPIKeyIsSetButNeverShowsIt(t *testing.T) {
 	wantText(t, "the API key", element(parse(t, rec.Body.String()), "api-key"), "Set")
 
 	e.health.aiEnabled = false
-	wantText(t, "the API key", element(settingsDoc(t, e), "api-key"), "Missing")
+	wantText(t, "the API key", element(settingsDoc(t, e), "api-key"), "Missing", "Add ANTHROPIC_API_KEY to .env and run make up")
 }

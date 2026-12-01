@@ -17,7 +17,7 @@ import (
 	"changedetection/internal/web/components"
 )
 
-const aiDisabledMessage = "AI features are off because ANTHROPIC_API_KEY isn't set. Add it to .env and restart the app."
+const aiDisabledMessage = "AI features are off because ANTHROPIC_API_KEY isn't set. Add it to .env and run make up."
 
 // requireAI answers 409 when the app runs without an API key, before next can start anything that needs Claude.
 func (s *Server) requireAI(next http.HandlerFunc) http.HandlerFunc {
