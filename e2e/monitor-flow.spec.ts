@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -9,6 +9,18 @@ const productURL = 'http://shop.e2e.test/e2e-product.html';
 // nginx serves the live copy at productURL (e2e/nginx.conf), so the committed page never changes.
 const committedPage = join(__dirname, '..', 'testpages', 'e2e-product.html');
 const livePage = join(__dirname, '..', 'testpages', 'e2e-product.live.html');
+
+type Step = { text: string; live: boolean };
+
+// What the test keeps on the page's window.
+declare global {
+  interface Window {
+    // Set by mark().
+    e2eMark?: boolean;
+    // Set by the test's init script, before the page's own scripts run.
+    e2eSteps: Step[];
+  }
+}
 
 function setStock(stock: 'Sold out' | 'In stock') {
   const soldOut = '<span id="stock">Sold out</span>';
@@ -22,29 +34,33 @@ function setStock(stock: 'Sold out' | 'In stock') {
 // A reload or a navigation would lose the mark, so a page that still has it was updated in place.
 async function mark(page: Page) {
   await page.evaluate(() => {
-    (window as any).e2eMark = true;
+    window.e2eMark = true;
   });
 }
 
 async function expectStillMarked(page: Page) {
-  expect(await page.evaluate(() => (window as any).e2eMark), 'the page was reloaded').toBe(true);
+  expect(await page.evaluate(() => window.e2eMark), 'the page was reloaded').toBe(true);
 }
 
-type Step = { text: string; live: boolean };
+// fakeclaude's GET /notifications: the body of every notification it has received.
+async function notifications(request: APIRequestContext): Promise<string[]> {
+  const response = await request.get(`${fakeClaude}/notifications`);
+  return (await response.json()) as string[];
+}
 
 test('a monitor explores, starts, sees a change and notifies', async ({ page, request }) => {
   // The monitor page swaps the feed out once the exploration ends, so record each step as it appears, and whether it
   // came over the live stream rather than in the page's first HTML.
   await page.addInitScript(() => {
-    const steps: { text: string; live: boolean }[] = [];
-    (window as any).e2eSteps = steps;
+    const steps: Step[] = [];
+    window.e2eSteps = steps;
     new MutationObserver((mutations) => {
       const live = document.readyState !== 'loading';
       for (const m of mutations) {
         for (const node of m.addedNodes) {
           if (!(node instanceof Element)) continue;
           const texts = node.matches('.feed-text') ? [node] : Array.from(node.querySelectorAll('.feed-text'));
-          for (const t of texts) steps.push({ text: t.textContent ?? '', live });
+          for (const t of texts) steps.push({ text: t.textContent, live });
         }
       }
     }).observe(document, { childList: true, subtree: true });
@@ -71,12 +87,13 @@ test('a monitor explores, starts, sees a change and notifies', async ({ page, re
 
     await expect(page.locator('#monitor-header').getByText('Awaiting confirmation')).toBeVisible({ timeout: 90_000 });
     await expect(page.locator('#proposal .m-current')).toContainText('Sold out');
-    const steps: Step[] = await page.evaluate(() => (window as any).e2eSteps);
+    const steps = await page.evaluate(() => window.e2eSteps);
     expect(steps.map((s) => s.text)).toEqual([`Opened ${productURL}`, "Read the page's text", 'Testing the recipe']);
     expect(steps.filter((s) => s.live).length, 'no step arrived over the live stream').toBeGreaterThan(0);
   });
 
-  const id = page.url().split('/').pop();
+  // The monitor page's URL ends in its id.
+  const id = page.url().replace(/.*\//, '');
 
   await test.step('start monitoring', async () => {
     await mark(page);
@@ -99,7 +116,7 @@ test('a monitor explores, starts, sees a change and notifies', async ({ page, re
 
   await test.step('the notification arrives', async () => {
     await expect
-      .poll(async () => (await request.get(`${fakeClaude}/notifications`)).json(), { timeout: 60_000 })
+      .poll(() => notifications(request), { timeout: 60_000 })
       .toEqual([expect.stringMatching(/In stock|Is the e2e product in stock\?/)]);
   });
 
