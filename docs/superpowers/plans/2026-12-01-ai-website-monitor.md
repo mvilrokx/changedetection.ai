@@ -30,8 +30,10 @@ answer changes.
   TestSiteOf -v`.
 - **Test levels:**
   - `go test ./...` runs unit tests, with no Docker and no network.
-  - `go test -tags integration ./...` needs `docker compose -f deploy/compose.test.yaml up -d` (test pages, browser
-    and proxy with `PROXY_ALLOW_CIDRS`).
+  - `go test -tags integration ./...` needs the test stack running:
+    `sudo docker compose -f deploy/compose.yaml -f deploy/compose.test.yaml up -d`. `compose.test.yaml` is an
+    override that adds test pages and `PROXY_ALLOW_CIDRS`. Use `sudo` on the VPS, where the user isn't in the docker
+    group.
   - `go test -tags live ./...` calls the real API and costs money. It runs only when the task says so, and only after
     asking the user.
 - **Code generation** uses go.mod tool directives:
@@ -174,6 +176,9 @@ later phases extend, not throwaway code.
     `--user-data-dir` on tmpfs, `--no-first-run`.
   - Chromium is the main process.
 
+- `deploy/proxy/Dockerfile`: a multi-stage build onto distroless static, running as non-root. It moved here from
+  Task 10.1, because compose needs the proxy image in Task 1.4.
+
 **Check:** `docker build deploy/browser` succeeds, and `chromium --version` prints the pinned version.
 
 **Commit:** `feat(deploy): browser image with headed Chromium and CDP forwarder`.
@@ -193,8 +198,9 @@ later phases extend, not throwaway code.
 - `deploy/tests/isolation.sh`: run with `docker compose exec browser`.
 
 **`isolation.sh` asserts:**
-- It **can't** reach `app:9999`, the gateway IP on any port, `169.254.169.254`, or a LAN address passed in as an
-  argument.
+- It **can't** reach the gateway IP on any port, `169.254.169.254`, or a LAN address passed in as an argument.
+- The check that it can't reach `app:9999` is added in Task 10.1. That protection is the app's listener filter (Task
+  9.1), which doesn't exist yet.
 - `curl -x http://proxy:3128 https://example.com` **works**.
 - A direct `curl https://example.com` **fails** (no route).
 
@@ -202,6 +208,27 @@ later phases extend, not throwaway code.
 and enforced.
 
 **Commit:** `feat(deploy): sandbox network and isolation test`.
+
+### Task 1.4b: Hardening from the Task 1.3/1.4 findings
+
+1. **`PROXY_DENY_CIDRS`** (TDD in `internal/proxy`): an optional extra deny list, checked before `AllowCIDRs`. It's
+   needed on hosts with a public IP, such as the VPS, where the host's own address is "public". Without it, the
+   browser could reach host services through the proxy, appearing to come from a private source address. Compose
+   passes `${PROXY_DENY_CIDRS:-}`. `isolation.sh` checks that the host's public IP through the proxy gets 403 when it
+   is set.
+2. **Chromium's own sandbox:** try running without `--no-sandbox`, using a seccomp profile that allows the user
+   namespaces Chromium's sandbox needs (`security_opt: seccomp=…`), plus whatever AppArmor setting the Ubuntu 24.04
+   host requires. Adopt it if Chromium runs and `chrome://sandbox` reports the namespace sandbox; otherwise record
+   why not. A renderer exploit then stays inside Chromium's sandbox instead of owning the container.
+3. **Background traffic:** add `--disable-background-networking`, `--disable-component-update` and
+   `--disable-sync`. Check that the idle proxy log shows no Google hosts.
+4. **Chromium version:** install the latest `chromium` at build time instead of pinning it. A pinned browser misses
+   security fixes, and Debian's mirrors only carry the current version, so a pin breaks the build anyway. Record the
+   installed version as an image label and print it at start-up.
+5. **A root `.dockerignore`** that excludes `.env`, `.git`, `spike/`, `data/` and `out/`. Build hosts without buildx
+   ignore the per-Dockerfile ignore files.
+
+**Commit:** `fix(deploy): harden proxy and browser after skeleton findings`.
 
 ### Task 1.5: The minimal browser driver
 
@@ -661,7 +688,7 @@ API server for Claude.
 **Files:**
 - `deploy/app/Dockerfile`: a multi-stage build producing a static Go binary on a distroless base, running as
   non-root.
-- `deploy/proxy/Dockerfile`
+- `deploy/tests/isolation.sh`: add the check that the browser can't reach `app:9999`
 - `deploy/compose.yaml`: the real `app` service on `127.0.0.1:${PORT:-9999}`, `env_file: .env`, volume `data`, and
   networks `sandbox` and `egress`.
 - `deploy/compose.gvisor.yaml`
