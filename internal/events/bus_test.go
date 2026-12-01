@@ -108,7 +108,7 @@ func TestSlowSubscriberKeepsNewestEvents(t *testing.T) {
 	}
 }
 
-func TestConcurrentUse(t *testing.T) {
+func TestConcurrentUse(_ *testing.T) {
 	b := New()
 	var wg sync.WaitGroup
 	for range 4 {
