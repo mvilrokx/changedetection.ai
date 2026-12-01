@@ -366,3 +366,14 @@ p.tl-error { font-size: 0.85rem; color: var(--danger); }
 @media (max-width: 52rem) {
   .m-grid, .proposal-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* The settings page */
+
+.notify-tests { list-style: none; margin: 0.75rem 0 0; padding: 0; }
+.notify-tests li { padding: 0.5rem 0; border-top: 1px solid var(--border); }
+.notify-tests li:first-child { border-top: 0; }
+.notify-tests .form-message { margin-top: 0.35rem; font-size: 0.9rem; }
+.test-form { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.test-form code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 0.85rem; }
+#api-key { margin: 0; }
+#api-key .badge { margin-right: 0.35rem; }

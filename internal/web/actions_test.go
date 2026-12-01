@@ -107,8 +107,10 @@ func TestWithoutAnAPIKeyAIActionsAnswer409AndEveryPageShowsTheBanner(t *testing.
 	e := newEnv(t)
 	e.health.aiEnabled = false
 
-	if body := pageText(t, e, "/"); !strings.Contains(body, aiBannerText) {
-		t.Error("the dashboard doesn't show the no-API-key banner")
+	for _, path := range []string{"/", "/monitors/new", "/settings"} {
+		if body := pageText(t, e, path); !strings.Contains(body, aiBannerText) {
+			t.Errorf("%s doesn't show the no-API-key banner", path)
+		}
 	}
 	for _, tt := range []struct {
 		path string

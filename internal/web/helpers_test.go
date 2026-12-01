@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"changedetection/internal/events"
+	"changedetection/internal/notify"
 	"changedetection/internal/spend"
 	"changedetection/internal/store"
 	"changedetection/internal/store/db"
@@ -161,6 +162,26 @@ func (b *recordingBus) subscriptions() int {
 	return b.open
 }
 
+// fakeSender records what it sends and answers every send with err.
+type fakeSender struct {
+	mu   sync.Mutex
+	err  error
+	urls []string
+}
+
+func (f *fakeSender) Send(url, _, _ string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.urls = append(f.urls, url)
+	return f.err
+}
+
+func (f *fakeSender) sent() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.urls...)
+}
+
 type testEnv struct {
 	server      *Server
 	handler     http.Handler
@@ -171,6 +192,8 @@ type testEnv struct {
 	health      *Health
 	ledger      *spend.Ledger
 	screenshots string
+	// sender is behind the real notifier that sends the settings page's tests.
+	sender *fakeSender
 }
 
 func newEnv(t *testing.T) *testEnv {
@@ -190,13 +213,15 @@ func newEnv(t *testing.T) *testEnv {
 	if err := os.Mkdir(screenshots, 0o750); err != nil {
 		t.Fatal(err)
 	}
+	sender := &fakeSender{}
+	notifier := notify.New(st, bus.Bus, sender, spend.NewGate(ledger, clock.Now), ledger, clock)
 	s := New(Options{
 		PublicPort: 9999, Store: st.Q(), Spend: ledger, Actions: actions, Bus: bus, Health: health, Clock: clock,
-		ScreenshotDir: screenshots,
+		ScreenshotDir: screenshots, Notifier: notifier,
 	})
 	return &testEnv{
 		server: s, handler: s.Handler(), store: st, actions: actions, clock: clock, bus: bus, health: health,
-		ledger: ledger, screenshots: screenshots,
+		ledger: ledger, screenshots: screenshots, sender: sender,
 	}
 }
 

@@ -46,6 +46,12 @@ type Store interface {
 	ListUnchangedCheckTimes(ctx context.Context, arg db.ListUnchangedCheckTimesParams) ([]string, error)
 	ListMonitorNotifications(ctx context.Context, monitorID sql.NullInt64) ([]db.Notification, error)
 	GetCurrentRecipe(ctx context.Context, monitorID int64) (db.Recipe, error)
+	UpdateSettings(ctx context.Context, arg db.UpdateSettingsParams) error
+}
+
+// Notifier sends the settings page's test messages. *notify.Notifier is the real one; its error is redacted.
+type Notifier interface {
+	SendTest(ctx context.Context, url string) error
 }
 
 // Spender sums the AI spend. *spend.Ledger is the real one.
@@ -77,6 +83,7 @@ type Options struct {
 	Clock      Clock
 	// ScreenshotDir is the only directory screenshots are served from.
 	ScreenshotDir string
+	Notifier      Notifier
 }
 
 type Server struct {
@@ -88,12 +95,13 @@ type Server struct {
 	health        *Health
 	clock         Clock
 	screenshotDir string
+	notifier      Notifier
 }
 
 func New(o Options) *Server {
 	return &Server{
 		publicPort: o.PublicPort, store: o.Store, spend: o.Spend, actions: o.Actions, bus: o.Bus, health: o.Health,
-		clock: o.Clock, screenshotDir: o.ScreenshotDir,
+		clock: o.Clock, screenshotDir: o.ScreenshotDir, notifier: o.Notifier,
 	}
 }
 
@@ -110,6 +118,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /monitors/{id}", s.monitorPage)
 	mux.HandleFunc("GET /monitors/{id}/screenshot", s.screenshot)
 	mux.HandleFunc("GET /stream/monitors/{id}", s.monitorStream)
+	mux.HandleFunc("GET /settings", s.settingsPage)
+	mux.HandleFunc("POST /settings", s.saveSettings)
+	mux.HandleFunc("POST /settings/test", s.sendTest)
 
 	mux.HandleFunc("POST /monitors", s.requireAI(s.create))
 	mux.HandleFunc("POST /monitors/{id}/confirm", s.confirm)

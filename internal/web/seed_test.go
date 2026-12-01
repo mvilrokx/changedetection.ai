@@ -50,7 +50,8 @@ func TestSeedForVisualCheck(t *testing.T) {
 	active := seedActiveAt(t, st, now)
 	broken := seedBrokenAt(t, st, now)
 	if err := st.Q().UpdateSettings(t.Context(), db.UpdateSettingsParams{
-		DefaultNotifyUrls: "ntfy://ntfy.sh/my-monitor-alerts\ngeneric+https://hooks.example.com/notify", MonthlyBudgetUsd: 10,
+		DefaultNotifyUrls: "ntfy://ntfy.example.com/house-alerts\ngeneric+https://hooks.example.com/notify/T0001/abcdef123456",
+		MonthlyBudgetUsd:  10,
 	}); err != nil {
 		t.Fatal(err)
 	}
