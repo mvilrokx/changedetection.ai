@@ -1,4 +1,4 @@
-package agent
+package spend
 
 import (
 	"encoding/json"
@@ -29,7 +29,7 @@ func TestAttemptsPricesEachIterationAtItsOwnModel(t *testing.T) {
 				"cache_read_input_tokens": 0, "output_tokens": 0}
 		]}}`)
 
-	got := attempts(m)
+	got := Attempts(m)
 	if len(got) != 2 {
 		t.Fatalf("attempts = %+v, want 2", got)
 	}
@@ -51,7 +51,7 @@ func TestAttemptsPricesAnOpus5FallbackAtItsOwnRate(t *testing.T) {
 				"cache_read_input_tokens": 1000000, "output_tokens": 1000000}
 		]}}`)
 
-	got := attempts(m)
+	got := Attempts(m)
 	// $5 input + $6.25 cache write + $0.50 cache read + $25 output.
 	if len(got) != 1 || !near(got[0].CostUSD, 36.75) {
 		t.Errorf("attempts = %+v, want one claude-opus-5 attempt at $36.75", got)
@@ -62,7 +62,7 @@ func TestAttemptsFallsBackToTopLevelUsageWithoutIterations(t *testing.T) {
 	m := message(t, `{"model": "claude-opus-5-5", "usage": {
 		"input_tokens": 1000, "output_tokens": 500, "cache_creation_input_tokens": 2000, "cache_read_input_tokens": 3000}}`)
 
-	got := attempts(m)
+	got := Attempts(m)
 	want := Attempt{Model: "claude-opus-5-5", InputTokens: 1000, CacheWriteTokens: 2000, CacheReadTokens: 3000,
 		OutputTokens: 500, CostUSD: (1000*4 + 2000*5 + 3000*0.20 + 500*20) / 1e6}
 	if len(got) != 1 || got[0].Model != want.Model || got[0].InputTokens != want.InputTokens ||
@@ -81,7 +81,7 @@ func TestAttemptsPricesAnIterationWithoutModelAtTheResponseModel(t *testing.T) {
 				"cache_read_input_tokens": 0, "output_tokens": 0}
 		]}}`)
 
-	got := attempts(m)
+	got := Attempts(m)
 	if len(got) != 1 || got[0].Model != "claude-opus-5-5" || !near(got[0].CostUSD, 4) {
 		t.Errorf("attempts = %+v, want one claude-opus-5-5 attempt at $4", got)
 	}

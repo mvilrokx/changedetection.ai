@@ -12,6 +12,7 @@ import (
 
 	"changedetection/internal/browser"
 	"changedetection/internal/policy"
+	"changedetection/internal/spend"
 )
 
 // Limits per exploration. Hitting any of them fails it.
@@ -38,7 +39,7 @@ type ExploreResult struct {
 	Outcome
 	Failure  string
 	Turns    int
-	Attempts []Attempt
+	Attempts []spend.Attempt
 	// Screenshot is the exploration's tab at the end, as a PNG.
 	Screenshot []byte
 }
@@ -102,7 +103,7 @@ func (e *Explorer) loop(ctx context.Context, x executor, req ExploreRequest, res
 		if err != nil {
 			return "", fmt.Errorf("agent: turn %d: %w", res.Turns, err)
 		}
-		res.Attempts = append(res.Attempts, attempts(*msg)...)
+		res.Attempts = append(res.Attempts, spend.Attempts(*msg)...)
 		// Appended unchanged, thinking blocks included: Opus 5.5 rejects an edited history.
 		params.Messages = append(params.Messages, msg.ToParam())
 		fmt.Fprintf(e.out, "turn %d (%s, $%.4f so far)\n", res.Turns, msg.StopReason, res.CostUSD())

@@ -1,4 +1,7 @@
-package agent
+// Package spend prices Claude responses, records what they cost in the append-only spend ledger, and keeps
+// model calls inside the monthly budget. The explorer and the judge both go through it, so every call is priced and
+// gated the same way.
+package spend
 
 import (
 	"log/slog"
@@ -31,10 +34,10 @@ type Attempt struct {
 	CostUSD          float64
 }
 
-// attempts prices a response per attempt. With a refusal fallback the top-level usage covers only the attempt that
+// Attempts prices a response per attempt. With a refusal fallback the top-level usage covers only the attempt that
 // produced the message, and the fallback model may cost more, so each entry of usage.iterations is priced at its own
 // model.
-func attempts(m anthropic.BetaMessage) []Attempt {
+func Attempts(m anthropic.BetaMessage) []Attempt {
 	u := m.Usage
 	// Without iterations the response had a single attempt, which the top-level usage describes.
 	if len(u.Iterations) == 0 {
@@ -58,7 +61,7 @@ func attempts(m anthropic.BetaMessage) []Attempt {
 func newAttempt(model string, input, cacheWrite, cacheRead, output int64) Attempt {
 	p, ok := prices[model]
 	if !ok {
-		slog.Error("agent: no price for this model; it is priced at the highest rates", "model", model)
+		slog.Error("spend: no price for this model; it is priced at the highest rates", "model", model)
 		p = highestPrice()
 	}
 	return Attempt{

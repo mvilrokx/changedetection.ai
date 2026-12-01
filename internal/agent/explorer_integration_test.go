@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -96,6 +97,8 @@ func turn(t *testing.T, n int, block map[string]any) string {
 	}
 	return string(data)
 }
+
+func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
 
 func memberUse(n int, name string, input any) map[string]any {
 	return map[string]any{
