@@ -21,7 +21,7 @@ func send(t *testing.T, params anthropic.BetaMessageNewParams) anthropic.BetaMes
 		t.Fatalf("marshal the request: %v", err)
 	}
 	var req request
-	if err := json.Unmarshal(body, &req); err != nil {
+	if err = json.Unmarshal(body, &req); err != nil {
 		t.Fatalf("the fake can't read the request %s: %v", body, err)
 	}
 	reply, err := respond(req, 7)
