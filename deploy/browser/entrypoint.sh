@@ -21,7 +21,7 @@ socat "TCP-LISTEN:9223,bind=${sandbox_ip},fork,reuseaddr" TCP:127.0.0.1:9222 &
 # update.googleapis.com), so not every Google host in the proxy log comes from a page.
 exec xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" \
   chromium \
-  --proxy-server=http://proxy:3128 \
+  --proxy-server=http://172.30.0.2:3128 \
   '--proxy-bypass-list=<-loopback>' \
   --webrtc-ip-handling-policy=disable_non_proxied_udp \
   --remote-debugging-port=9222 \

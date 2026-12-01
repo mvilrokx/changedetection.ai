@@ -5,7 +5,12 @@ services:
     build:
       context: ..
       dockerfile: deploy/proxy/Dockerfile
-    networks: [sandbox, egress]
+    networks:
+      sandbox:
+        # A fixed address: Chromium resolves the proxy once, so a recreated proxy on a new address would leave
+        # every check failing until the browser restarted.
+        ipv4_address: 172.30.0.2
+      egress: {}
     environment:
       # On a host with a public IP, set this to that address (for example 203.0.113.7/32). The proxy counts it as
       # public, so without this the browser could reach the host's own web services through the proxy.
@@ -51,6 +56,8 @@ networks:
     ipam:
       config:
         - subnet: 172.30.0.0/24
+          # Automatic addresses come only from the upper half, so the proxy's fixed .2 is never taken first.
+          ip_range: 172.30.0.128/25
           # In isolated mode Docker leaves this address off the bridge, and without naming it here it hands .1 to a
           # container. Reserving it keeps "nothing answers on the gateway address" true.
           gateway: 172.30.0.1
