@@ -8,6 +8,9 @@ import (
 
 	"github.com/chromedp/cdproto/accessibility"
 	"github.com/chromedp/cdproto/cdp"
+	jsonv2 "github.com/chromedp/cdproto/cdp/jsonv2"
+	"github.com/chromedp/cdproto/input"
+	"github.com/chromedp/chromedp"
 )
 
 func TestAXLine(t *testing.T) {
@@ -21,6 +24,19 @@ func TestAXLine(t *testing.T) {
 		if got := axLine(tt.role, tt.name, tt.ref); got != tt.want {
 			t.Errorf("axLine(%q, %q, %q) = %q, want %q", tt.role, tt.name, tt.ref, got, tt.want)
 		}
+	}
+}
+
+// Chromium rejects a mouseWheel event that lacks deltaX or deltaY, so a zero delta must be sent, not left out.
+func TestWheelParamsKeepAZeroDelta(t *testing.T) {
+	data, err := jsonv2.Marshal(wheelParams{Type: input.DispatchMouseEventTypeMouseWheel, X: 640, Y: 360, DeltaY: 300},
+		chromedp.DefaultMarshalOptions)
+	if err != nil {
+		t.Fatalf("encode the wheel event: %v", err)
+	}
+	want := `{"type":"mouseWheel","x":640,"y":360,"deltaX":0,"deltaY":300}`
+	if string(data) != want {
+		t.Errorf("wheel event = %s, want %s", data, want)
 	}
 }
 

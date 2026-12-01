@@ -63,13 +63,14 @@ func (b *Browser) NewSession(ctx context.Context, site policy.Site) (*Session, e
 	if err != nil {
 		return nil, err
 	}
-	// Raw CDP, because chromedp's WithNewBrowserContext fails against this browser.
-	contextID, err := target.CreateBrowserContext().Do(onConn(conn, ctx))
+	// Raw CDP rather than chromedp's WithNewBrowserContext, so that downloads are denied in the context before its tab
+	// exists.
+	created, err := cdp.Call(ctx, cdpBrowser(conn), target.CreateBrowserContext, target.CreateBrowserContextParams{})
 	if err != nil {
 		b.removeSession()
 		return nil, fmt.Errorf("browser: create browser context: %w", err)
 	}
-	s := &Session{browser: b, conn: conn, site: site, contextID: contextID}
+	s := &Session{browser: b, conn: conn, site: site, contextID: created.BrowserContextID}
 	if err := s.openTab(ctx); err != nil {
 		return nil, errors.Join(err, s.Close())
 	}
@@ -79,29 +80,37 @@ func (b *Browser) NewSession(ctx context.Context, site policy.Site) (*Session, e
 func (s *Session) openTab(ctx context.Context) error {
 	// With events on, Chromium reports a denied download as one that begins and is cancelled at once, which is how
 	// tests see the denial.
-	err := cdpbrowser.SetDownloadBehavior(cdpbrowser.SetDownloadBehaviorBehaviorDeny).
-		WithBrowserContextID(s.contextID).
-		WithEventsEnabled(true).
-		Do(s.onBrowser(ctx))
+	_, err := cdp.Call(ctx, s.cdpBrowser(), cdpbrowser.SetDownloadBehavior, cdpbrowser.SetDownloadBehaviorParams{
+		Behavior:         cdpbrowser.SetDownloadBehaviorBehaviorDeny,
+		BrowserContextID: s.contextID,
+		EventsEnabled:    new(true),
+	})
 	if err != nil {
 		return fmt.Errorf("browser: deny downloads: %w", err)
 	}
-	s.targetID, err = target.CreateTarget("about:blank").
-		WithBrowserContextID(s.contextID).
-		WithNewWindow(true).
-		Do(s.onBrowser(ctx))
+	tab, err := cdp.Call(ctx, s.cdpBrowser(), target.CreateTarget, target.CreateTargetParams{
+		URL:              "about:blank",
+		BrowserContextID: s.contextID,
+		NewWindow:        new(true),
+	})
 	if err != nil {
 		return fmt.Errorf("browser: create tab: %w", err)
 	}
-	s.tabCtx, s.cancelTab = chromedp.NewContext(s.conn, chromedp.WithTargetID(s.targetID))
-	// Before the first Run, which attaches to the tab, so that no event is missed.
-	chromedp.ListenTarget(s.tabCtx, s.onTabEvent)
+	s.targetID = tab.TargetID
+	// The listener goes in before the first call, which attaches to the tab, so that no event is missed.
+	s.tabCtx, s.cancelTab = chromedp.NewContext(s.conn, chromedp.WithTargetID(s.targetID),
+		chromedp.WithListener(s.onTabEvent))
 
-	// The first Run attaches to the tab, and the tab's event loop lasts as long as that Run's context, so it runs on
+	// The first call attaches to the tab, and the tab's event loop lasts as long as that call's context, so it runs on
 	// the tab's own context. ctx can still cut the attach short.
 	stop := context.AfterFunc(ctx, s.cancelTab)
 	// The window size alone leaves a smaller viewport, because the window's frame takes part of it.
-	err = chromedp.Run(s.tabCtx, emulation.SetDeviceMetricsOverride(viewportWidth, viewportHeight, 1, false))
+	_, err = chromedp.Call(s.tabCtx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
+		Width:             viewportWidth,
+		Height:            viewportHeight,
+		DeviceScaleFactor: 1,
+		Mobile:            false,
+	})
 	if !stop() {
 		return fmt.Errorf("browser: open tab: %w", ctx.Err())
 	}
@@ -127,7 +136,9 @@ func (s *Session) close() error {
 	}
 	ctx, cancel := context.WithTimeout(s.conn, disposeTimeout)
 	defer cancel()
-	if err := target.DisposeBrowserContext(s.contextID).Do(s.onBrowser(ctx)); err != nil {
+	_, err := cdp.Call(ctx, s.cdpBrowser(), target.DisposeBrowserContext,
+		target.DisposeBrowserContextParams{BrowserContextID: s.contextID})
+	if err != nil {
 		errs = append(errs, fmt.Errorf("browser: dispose browser context: %w", err))
 	}
 	s.browser.removeSession()
@@ -153,7 +164,7 @@ func (s *Session) onTabEvent(ev any) {
 func (s *Session) closeExtraTab(id target.ID) {
 	ctx, cancel := context.WithTimeout(s.conn, hygieneTimeout)
 	defer cancel()
-	err := target.CloseTarget(id).Do(s.onBrowser(ctx))
+	_, err := cdp.Call(ctx, s.cdpBrowser(), target.CloseTarget, target.CloseTargetParams{TargetID: id})
 	var cdpErr *cdproto.Error
 	if errors.As(err, &cdpErr) && cdpErr.Message == "No target with given id found" {
 		// The page closed it first, as scripts that test for a popup blocker do.
@@ -172,7 +183,8 @@ func (s *Session) dismissDialog(kind page.DialogType) {
 	// beforeunload is accepted: dismissing it cancels the navigation, so a page could keep the tab, even off the site
 	// when the site lock sends it to about:blank.
 	accept := kind == page.DialogTypeBeforeunload
-	if err := page.HandleJavaScriptDialog(accept).Do(s.onTab(ctx)); err != nil {
+	_, err := cdp.Call(ctx, s.cdpTab(), page.HandleJavaScriptDialog, page.HandleJavaScriptDialogParams{Accept: accept})
+	if err != nil {
 		s.noteErr(fmt.Errorf("browser: dismiss a %s dialog: %w", kind, err))
 		return
 	}
@@ -210,34 +222,37 @@ func (s *Session) Navigate(ctx context.Context, url string) error {
 }
 
 // runNavigation runs a chromedp navigation action and waits for the page's load event, for up to 30 seconds.
-func (s *Session) runNavigation(ctx context.Context, action chromedp.Action) error {
+func (s *Session) runNavigation(ctx context.Context, action chromedp.Action[chromedp.Void]) error {
 	// chromedp's navigation actions find the tab through chromedp's own context, so they run under the tab's context,
 	// which ends at the timeout or when ctx does.
 	navCtx, cancel := context.WithTimeout(s.tabCtx, navigateTimeout)
 	defer cancel()
 	defer context.AfterFunc(ctx, cancel)()
-	return chromedp.Run(navCtx, action)
+	return chromedp.Do(navCtx, action)
 }
 
 // Screenshot returns a PNG of the viewport.
 func (s *Session) Screenshot(ctx context.Context) ([]byte, error) {
-	data, err := page.CaptureScreenshot().WithFormat(page.CaptureScreenshotFormatPng).Do(s.onTab(ctx))
+	shot, err := cdp.Call(ctx, s.cdpTab(), page.CaptureScreenshot,
+		page.CaptureScreenshotParams{Format: page.CaptureScreenshotFormatPng})
 	if err != nil {
 		return nil, fmt.Errorf("browser: screenshot: %w", err)
 	}
-	return data, nil
+	return shot.Data, nil
 }
 
 // Eval evaluates js in the page and returns its result decoded from JSON. A thrown exception is an error.
 func (s *Session) Eval(ctx context.Context, js string) (any, error) {
-	res, exc, err := runtime.Evaluate(js).WithReturnByValue(true).Do(s.onTab(ctx))
+	evaluated, err := cdp.Call(ctx, s.cdpTab(), runtime.Evaluate,
+		runtime.EvaluateParams{Expression: js, ReturnByValue: new(true)})
 	if err != nil {
 		return nil, fmt.Errorf("browser: evaluate: %w", err)
 	}
-	if exc != nil {
-		return nil, fmt.Errorf("browser: evaluate: %w", exc)
+	if exc := evaluated.ExceptionDetails; exc != nil {
+		return nil, fmt.Errorf("browser: evaluate: %w", &chromedp.ExceptionError{ExceptionDetails: exc})
 	}
-	if res.Type == runtime.TypeUndefined {
+	res := evaluated.Result
+	if res.Type == runtime.RemoteObjectTypeUndefined {
 		return nil, nil
 	}
 	var v any
@@ -247,12 +262,12 @@ func (s *Session) Eval(ctx context.Context, js string) (any, error) {
 	return v, nil
 }
 
-// onBrowser returns ctx with the session's connection as the executor of raw CDP commands.
-func (s *Session) onBrowser(ctx context.Context) context.Context {
-	return onConn(s.conn, ctx)
+// cdpBrowser returns the browser's CDP session on the session's connection, for raw CDP commands.
+func (s *Session) cdpBrowser() *chromedp.Browser {
+	return cdpBrowser(s.conn)
 }
 
-// onTab returns ctx with the tab as the executor of raw CDP commands.
-func (s *Session) onTab(ctx context.Context) context.Context {
-	return cdp.WithExecutor(ctx, chromedp.FromContext(s.tabCtx).Target)
+// cdpTab returns the tab's CDP session, for raw CDP commands.
+func (s *Session) cdpTab() *chromedp.Target {
+	return chromedp.FromContext(s.tabCtx).Target
 }

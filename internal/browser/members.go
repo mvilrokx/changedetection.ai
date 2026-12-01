@@ -89,28 +89,30 @@ func (s *Session) GoTo(ctx context.Context, to string) error {
 // history moves through the tab's history by delta entries. chromedp's NavigateBack waits for a load event, which a
 // page restored from the back/forward cache never fires, so this waits until the entry is current and loaded.
 func (s *Session) history(ctx context.Context, delta int64) error {
-	tab := s.onTab(ctx)
-	current, entries, err := page.GetNavigationHistory().Do(tab)
+	tab := s.cdpTab()
+	navHistory, err := cdp.Call(ctx, tab, page.GetNavigationHistory, cdp.Empty{})
 	if err != nil {
 		return err
 	}
-	want := current + delta
-	if want < 0 || want >= int64(len(entries)) {
+	want := navHistory.CurrentIndex + delta
+	if want < 0 || want >= int64(len(navHistory.Entries)) {
 		return errors.New("there is no page in that direction of the history")
 	}
-	if err := page.NavigateToHistoryEntry(entries[want].ID).Do(tab); err != nil {
+	_, err = cdp.Call(ctx, tab, page.NavigateToHistoryEntry,
+		page.NavigateToHistoryEntryParams{EntryID: navHistory.Entries[want].ID})
+	if err != nil {
 		return err
 	}
 	deadline := time.Now().Add(navigateTimeout)
 	for {
 		// While the tab switches documents, and sometimes renderer processes, these calls can fail, so an error
 		// means "not yet" until the deadline.
-		now, _, err := page.GetNavigationHistory().Do(tab)
+		now, err := cdp.Call(ctx, tab, page.GetNavigationHistory, cdp.Empty{})
 		var state any
 		if err == nil {
 			state, err = s.Eval(ctx, "document.readyState")
 		}
-		if err == nil && now == want && state == "complete" {
+		if err == nil && now.CurrentIndex == want && state == "complete" {
 			return nil
 		}
 		if time.Now().After(deadline) {
@@ -183,14 +185,14 @@ func (s *Session) axTree(ctx context.Context) (axTree, error) {
 	if err := s.syncRefs(ctx); err != nil {
 		return axTree{}, err
 	}
-	nodes, err := accessibility.GetFullAXTree().Do(s.onTab(ctx))
+	tree, err := cdp.Call(ctx, s.cdpTab(), accessibility.GetFullAXTree, accessibility.GetFullAXTreeParams{})
 	if err != nil {
 		return axTree{}, fmt.Errorf("read the accessibility tree: %w", err)
 	}
-	if len(nodes) == 0 {
+	if len(tree.Nodes) == 0 {
 		return axTree{}, errors.New("the page has no accessibility tree")
 	}
-	return newAXTree(nodes), nil
+	return newAXTree(tree.Nodes), nil
 }
 
 // axTree is a page's accessibility tree. Its first node is the document's root.
@@ -439,14 +441,16 @@ func (s *Session) ClickRef(ctx context.Context, ref string) error {
 	if err != nil {
 		return err
 	}
-	tab := s.onTab(ctx)
-	if err := dom.ScrollIntoViewIfNeeded().WithBackendNodeID(id).Do(tab); err != nil {
+	tab := s.cdpTab()
+	_, err = cdp.Call(ctx, tab, dom.ScrollIntoViewIfNeeded, dom.ScrollIntoViewIfNeededParams{BackendNodeID: id})
+	if err != nil {
 		return fmt.Errorf("scroll %s into view: %w", ref, err)
 	}
-	box, err := dom.GetBoxModel().WithBackendNodeID(id).Do(tab)
+	model, err := cdp.Call(ctx, tab, dom.GetBoxModel, dom.GetBoxModelParams{BackendNodeID: id})
 	if err != nil {
 		return fmt.Errorf("find %s on the page: %w", ref, err)
 	}
+	box := model.Model
 	// The border box, because an element's content box can be empty while its padding is clickable.
 	var x, y float64
 	for i := 0; i < len(box.Border); i += 2 {
@@ -459,13 +463,13 @@ func (s *Session) ClickRef(ctx context.Context, ref string) error {
 
 // ClickAt is left_click on a viewport coordinate.
 func (s *Session) ClickAt(ctx context.Context, x, y float64) error {
-	tab := s.onTab(ctx)
-	for _, ev := range []*input.DispatchMouseEventParams{
-		input.DispatchMouseEvent(input.MouseMoved, x, y),
-		input.DispatchMouseEvent(input.MousePressed, x, y).WithButton(input.Left).WithClickCount(1),
-		input.DispatchMouseEvent(input.MouseReleased, x, y).WithButton(input.Left).WithClickCount(1),
+	tab := s.cdpTab()
+	for _, ev := range []input.DispatchMouseEventParams{
+		{Type: input.DispatchMouseEventTypeMouseMoved, X: x, Y: y},
+		{Type: input.DispatchMouseEventTypeMousePressed, X: x, Y: y, Button: input.MouseButtonLeft, ClickCount: 1},
+		{Type: input.DispatchMouseEventTypeMouseReleased, X: x, Y: y, Button: input.MouseButtonLeft, ClickCount: 1},
 	} {
-		if err := ev.Do(tab); err != nil {
+		if _, err := cdp.Call(ctx, tab, input.DispatchMouseEvent, ev); err != nil {
 			return fmt.Errorf("click at (%.0f, %.0f): %w", x, y, err)
 		}
 	}
@@ -478,11 +482,23 @@ func (s *Session) Scroll(ctx context.Context, x, y float64, direction string, am
 	if err != nil {
 		return err
 	}
-	wheel := input.DispatchMouseEvent(input.MouseWheel, x, y).WithDeltaX(dx).WithDeltaY(dy)
-	if err := wheel.Do(s.onTab(ctx)); err != nil {
+	wheel := wheelParams{Type: input.DispatchMouseEventTypeMouseWheel, X: x, Y: y, DeltaX: dx, DeltaY: dy}
+	if _, err := cdp.Call(ctx, s.cdpTab(), dispatchWheel, wheel); err != nil {
 		return fmt.Errorf("scroll at (%.0f, %.0f): %w", x, y, err)
 	}
 	return sleep(ctx, scrollSettle)
+}
+
+// dispatchWheel is Input.dispatchMouseEvent with parameters of its own, because cdproto's leave out a zero deltaX or
+// deltaY, and Chromium rejects a mouseWheel event that lacks either.
+var dispatchWheel = cdp.Command[wheelParams, cdp.Empty]{Method: input.CommandDispatchMouseEvent}
+
+type wheelParams struct {
+	Type   input.DispatchMouseEventType `json:"type"`
+	X      float64                      `json:"x"`
+	Y      float64                      `json:"y"`
+	DeltaX float64                      `json:"deltaX"`
+	DeltaY float64                      `json:"deltaY"`
 }
 
 // scrollDelta is the wheel movement of amount notches in direction.
@@ -563,29 +579,33 @@ func (s *Session) FormInput(ctx context.Context, ref string, value any) (err err
 	if err != nil {
 		return err
 	}
-	tab := s.onTab(ctx)
-	obj, err := dom.ResolveNode().WithBackendNodeID(id).WithObjectGroup(formInputGroup).Do(tab)
+	tab := s.cdpTab()
+	resolved, err := cdp.Call(ctx, tab, dom.ResolveNode,
+		dom.ResolveNodeParams{BackendNodeID: id, ObjectGroup: formInputGroup})
 	if err != nil {
 		return fmt.Errorf("find %s on the page: %w", ref, err)
 	}
 	defer func() {
-		if releaseErr := runtime.ReleaseObjectGroup(formInputGroup).Do(tab); releaseErr != nil {
+		_, releaseErr := cdp.Call(ctx, tab, runtime.ReleaseObjectGroup,
+			runtime.ReleaseObjectGroupParams{ObjectGroup: formInputGroup})
+		if releaseErr != nil {
 			err = errors.Join(err, fmt.Errorf("browser: release %s: %w", ref, releaseErr))
 		}
 	}()
-	res, exc, err := runtime.CallFunctionOn(setFieldJS).
-		WithObjectID(obj.ObjectID).
-		WithArguments([]*runtime.CallArgument{{Value: arg}}).
-		WithReturnByValue(true).
-		Do(tab)
+	called, err := cdp.Call(ctx, tab, runtime.CallFunctionOn, runtime.CallFunctionOnParams{
+		FunctionDeclaration: setFieldJS,
+		ObjectID:            resolved.Object.ObjectID,
+		Arguments:           []*runtime.CallArgument{{Value: arg}},
+		ReturnByValue:       new(true),
+	})
 	if err != nil {
 		return fmt.Errorf("set %s: %w", ref, err)
 	}
-	if exc != nil {
-		return fmt.Errorf("set %s: %w", ref, exc)
+	if exc := called.ExceptionDetails; exc != nil {
+		return fmt.Errorf("set %s: %w", ref, &chromedp.ExceptionError{ExceptionDetails: exc})
 	}
 	var problem string
-	if err := json.Unmarshal(res.Value, &problem); err != nil {
+	if err := json.Unmarshal(called.Result.Value, &problem); err != nil {
 		return fmt.Errorf("set %s: decode the result: %w", ref, err)
 	}
 	if problem != "" {
@@ -672,11 +692,11 @@ func (s *Session) CheckSite(ctx context.Context) error {
 
 // Tab returns the tab's title and URL.
 func (s *Session) Tab(ctx context.Context) (title, url string, err error) {
-	info, err := target.GetTargetInfo().WithTargetID(s.targetID).Do(s.onBrowser(ctx))
+	res, err := cdp.Call(ctx, s.cdpBrowser(), target.GetTargetInfo, target.GetTargetInfoParams{TargetID: s.targetID})
 	if err != nil {
 		return "", "", fmt.Errorf("browser: read the tab: %w", err)
 	}
-	return info.Title, info.URL, nil
+	return res.TargetInfo.Title, res.TargetInfo.URL, nil
 }
 
 // frameURL is the URL of the main frame's document. For a document that failed to load, it is the URL that failed,
@@ -699,11 +719,11 @@ func documentURL(frame *cdp.Frame) string {
 }
 
 func (s *Session) mainFrame(ctx context.Context) (*cdp.Frame, error) {
-	tree, err := page.GetFrameTree().Do(s.onTab(ctx))
+	res, err := cdp.Call(ctx, s.cdpTab(), page.GetFrameTree, cdp.Empty{})
 	if err != nil {
 		return nil, fmt.Errorf("browser: read the frame tree: %w", err)
 	}
-	return tree.Frame, nil
+	return res.FrameTree.Frame, nil
 }
 
 // capText cuts text to at most limit bytes, at a line break when there is one, and ends it with notice.

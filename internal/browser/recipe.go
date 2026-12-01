@@ -58,8 +58,8 @@ var errBrowserLost = errors.New("lost the connection to the browser")
 // It waits for the main document's DOMContentLoaded rather than its load event, because images and video don't
 // change an extract. The main document must be on the session's site.
 func (s *Session) RunRecipe(ctx context.Context, r Recipe) RecipeOutcome {
-	// chromedp ends the tab's context when the connection to the browser is lost, and a CDP command on a lost
-	// connection would otherwise wait for ctx.
+	// chromedp ends the tab's context when the connection to the browser is lost. The run ends with it, so that a
+	// wait between attempts ends too and the outcome names the loss.
 	work, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	defer context.AfterFunc(s.tabCtx, func() { cancel(errBrowserLost) })()
@@ -155,7 +155,7 @@ func (s *Session) loadDocument(ctx context.Context, url string) (int64, string, 
 	)
 	listenCtx, stopListening := context.WithCancel(s.tabCtx)
 	defer stopListening()
-	chromedp.ListenTarget(listenCtx, func(ev any) {
+	err = chromedp.Listen(listenCtx, func(ev any) {
 		mu.Lock()
 		defer mu.Unlock()
 		switch ev := ev.(type) {
@@ -173,11 +173,15 @@ func (s *Session) loadDocument(ctx context.Context, url string) (int64, string, 
 			}
 		}
 	})
-
-	_, loaderID, errorText, _, err := page.Navigate(url).Do(s.onTab(ctx))
 	if err != nil {
 		return 0, "", causeOf(ctx, err)
 	}
+
+	nav, err := cdp.Call(ctx, s.cdpTab(), page.Navigate, page.NavigateParams{URL: url})
+	if err != nil {
+		return 0, "", causeOf(ctx, err)
+	}
+	loaderID, errorText := nav.LoaderID, nav.ErrorText
 	for {
 		mu.Lock()
 		status, done := statuses[loaderID], ready[loaderID]

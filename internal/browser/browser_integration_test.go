@@ -6,18 +6,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/target"
 )
 
 // targetIDs lists every target the browser has, such as the blank tab it starts with.
 func targetIDs(t *testing.T, b *Browser) map[target.ID]bool {
 	t.Helper()
-	infos, err := target.GetTargets().Do(b.onBrowser(t.Context()))
+	res, err := cdp.Call(t.Context(), b.cdpBrowser(), target.GetTargets, target.GetTargetsParams{})
 	if err != nil {
 		t.Fatalf("Target.getTargets: %v", err)
 	}
 	ids := map[target.ID]bool{}
-	for _, info := range infos {
+	for _, info := range res.TargetInfos {
 		ids[info.TargetID] = true
 	}
 	return ids
