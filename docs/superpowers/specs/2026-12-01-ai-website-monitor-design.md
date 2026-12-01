@@ -159,7 +159,7 @@ All three are started by one `docker compose up` and work on Docker Desktop (Mac
 cmd/app/            app entry point
 cmd/proxy/          egress proxy entry point
 internal/web/       handlers, Datastar SSE streams, templ components, Host/Origin/CSRF checks
-internal/store/     SQLite (modernc.org/sqlite, WAL), embedded migrations, queries
+internal/store/     SQLite (modernc.org/sqlite, WAL); goose migrations (embedded) and sqlc queries
 internal/scheduler/ due-check selection, workers, per-site spacing
 internal/agent/     exploration loop, report_result tool, pricing, cost and budget gate
 internal/browser/   chromedp driver: contexts, actions, accessibility-tree read_page, recipe runner
@@ -182,7 +182,16 @@ spike/              the 2026-11-30 Python spike, for reference; not built or shi
 | `github.com/chromedp/chromedp` | CDP |
 | `github.com/containrrr/shoutrrr` | notifications |
 | `modernc.org/sqlite` | SQLite |
+| `github.com/sqlc-dev/sqlc` | build-time tool: Go code from SQL queries |
+| `github.com/pressly/goose/v3` | migrations |
 | `golang.org/x/net/publicsuffix` | registrable domains |
+
+**Database access uses sqlc, not an ORM.**
+- Queries are plain SQL in `internal/store/queries/*.sql`.
+- sqlc reads the schema from the goose migrations in `internal/store/migrations/*.sql`, so the migrations are the only
+  definition of the schema.
+- The generated Go code is committed.
+- `sqlc generate` and `templ generate` are the project's two code-generation steps.
 
 The Go SDK has every browser toolset type: `BetaBrowserToolset20260801Param`, the member input types, and
 `BetaBrowserStateBlockParam`. It has **no** driver helper; those exist in Python and TypeScript only. So
