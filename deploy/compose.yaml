@@ -6,6 +6,10 @@ services:
       context: ..
       dockerfile: deploy/proxy/Dockerfile
     networks: [sandbox, egress]
+    environment:
+      # On a host with a public IP, set this to that address (for example 203.0.113.7/32). The proxy counts it as
+      # public, so without this the browser could reach the host's own web services through the proxy.
+      PROXY_DENY_CIDRS: ${PROXY_DENY_CIDRS:-}
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
@@ -21,7 +25,12 @@ services:
     tmpfs:
       - /tmp:mode=1777,size=1g
     cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
+    security_opt:
+      # Docker's default profile (moby/profiles v0.1.0, as in Docker 29.1.3) plus three rules at the end: clone and
+      # unshare may create user, PID and network namespaces, and chroot is allowed. Chromium's own sandbox needs them,
+      # so a renderer exploit stays inside that sandbox instead of owning the container.
+      - seccomp=./browser/seccomp.json
+      - no-new-privileges:true
     mem_limit: 2g
     cpus: 2
     # Chromium is the main process, so a crash or a CDP Browser.close ends the container and this starts a fresh one.

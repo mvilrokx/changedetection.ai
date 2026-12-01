@@ -1,14 +1,13 @@
 FROM debian:trixie-slim
 
-# Debian's mirrors keep only the current version of a package, so this pin must be bumped when a security update
-# replaces it; until then the build fails rather than silently installing a different Chromium.
-ARG CHROMIUM_VERSION=156.0.8078.114-1~deb13u1
-
+# Unpinned on purpose: Debian's mirrors carry only the current chromium, and a rebuild should pick up its security
+# fixes. The version this build got is recorded for the entrypoint to print.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      chromium=${CHROMIUM_VERSION} \
+      chromium \
       xvfb xauth socat fonts-liberation ca-certificates iproute2 curl \
- && rm -rf /var/lib/apt/lists/*
+ && rm -rf /var/lib/apt/lists/* \
+ && chromium --version > /etc/chromium-version
 
 RUN useradd --uid 1000 --home-dir /tmp/home --no-create-home --shell /usr/sbin/nologin browser
 

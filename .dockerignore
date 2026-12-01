@@ -1,0 +1,10 @@
+# Builds with the repo root as the context. Without buildx, Docker ignores the per-Dockerfile ignore files, so this
+# keeps secrets and bulky directories out of every such build context.
+.env
+.env.*
+.git
+spike/
+data/
+out/
+**/node_modules
+test-results/

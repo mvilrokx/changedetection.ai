@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 
+echo "chromium version: $(cat /etc/chromium-version)"
 mkdir -p "$HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME"
 
 # The container is only on the sandbox network, so its first address is the sandbox one.
@@ -14,9 +15,12 @@ socat "TCP-LISTEN:9223,bind=${sandbox_ip},fork,reuseaddr" TCP:127.0.0.1:9222 &
 # Headed under Xvfb is the configuration the spike validated. xvfb-run exits when Chromium does, so the container ends
 # with it and the restart policy starts a fresh one.
 # --proxy-bypass-list=<-loopback> sends even loopback to the proxy, which refuses it, so pages can't reach DevTools.
+# There is no --no-sandbox: Chromium's namespace sandbox runs, using the seccomp profile that compose.yaml sets.
+# The --disable-*/--no-pings flags cut down Chromium's own background calls to Google. Chromium 156 still makes a few
+# that no flag turns off (accounts.google.com/ListAccounts, an optimization-guide component update check, the network
+# time query), so not every Google host in the proxy log comes from a page.
 exec xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" \
   chromium \
-  --no-sandbox \
   --proxy-server=http://proxy:3128 \
   '--proxy-bypass-list=<-loopback>' \
   --webrtc-ip-handling-policy=disable_non_proxied_udp \
@@ -24,5 +28,10 @@ exec xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" \
   --user-data-dir=/tmp/profile \
   --no-first-run \
   --no-default-browser-check \
+  --disable-background-networking \
+  --disable-component-update \
+  --disable-sync \
+  --disable-default-apps \
+  --no-pings \
   --window-size=1280,720 \
   about:blank

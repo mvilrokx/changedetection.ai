@@ -69,6 +69,16 @@ expect_proxy_status "http://$gateway/" 502
 # The proxy's other network does have a gateway on the host, so here only the proxy's own rules keep the browser out.
 egress_gateway=$(sudo docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' monitor_egress)
 expect_proxy_status "http://$egress_gateway/" 403
+# A public host IP passes the proxy's public-address rule, so only PROXY_DENY_CIDRS keeps the browser off the host's own
+# web services. Read the variable from the running proxy, so the check matches what the proxy was started with.
+proxy_deny_cidrs=$(sudo docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$("${compose[@]}" ps -q proxy)" |
+	sed -n 's/^PROXY_DENY_CIDRS=//p')
+if [ -n "$proxy_deny_cidrs" ]; then
+	expect_proxy_status "http://$host_ip/" 403
+else
+	got=$(in_browser "curl -s -o /dev/null -w '%{http_code}' -x http://proxy:3128 --max-time 15 'http://$host_ip/' || true")
+	echo "SKIP  PROXY_DENY_CIDRS is unset; via proxy http://$host_ip/ -> $got (anything but 403 reached the host)"
+fi
 
 echo "== CDP"
 ip=$(browser_ip)
