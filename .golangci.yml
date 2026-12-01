@@ -229,6 +229,11 @@ linters:
         linters: [revive]
       - text: 'exported \S+ \S+ should have comment( \(or a comment on this block\))? or be unexported'
         linters: [revive]
+      # The browser tool's and the explorer's errors reach the model as tool results, written as full sentences that the
+      # spec quotes. Go's error-string style (lowercase, no final full stop) is for errors that get wrapped instead.
+      - path: 'internal/(browser|agent)/[^/]+\.go'
+        text: "error strings should not"
+        linters: [revive, staticcheck]
       # Tests trade these rules for readability: table-driven tests are long and repeat their literals, ignoring an
       # error from a deferred Close or a test server is harmless, and test servers use plain HTTP, weak random numbers
       # and loose file permissions on purpose.

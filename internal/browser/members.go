@@ -80,7 +80,6 @@ func (s *Session) GoTo(ctx context.Context, to string) error {
 			to = "https://" + to
 		}
 		if !s.site.Allows(to) {
-			//nolint:revive,staticcheck // The model reads this error, so it is written as full sentences.
 			return fmt.Errorf("%s is not on %s. Stay on %s.", to, s.site.Domain, s.site.Domain)
 		}
 		err = s.runNavigation(ctx, chromedp.Navigate(to))
@@ -147,13 +146,11 @@ type ReadPageOptions struct {
 // then.
 func (s *Session) ReadPage(ctx context.Context, opts ReadPageOptions) (string, error) {
 	if opts.Depth < 1 {
-		//nolint:revive,staticcheck // The model reads this error, so it is written as full sentences.
 		return "", fmt.Errorf("depth must be at least 1, not %d.", opts.Depth)
 	}
 	switch opts.Filter {
 	case "", "interactive", "all":
 	default:
-		//nolint:revive,staticcheck // The model reads this error, so it is written as full sentences.
 		return "", fmt.Errorf(`unknown filter %q; use "interactive", "all" or none.`, opts.Filter)
 	}
 	var refNode cdp.BackendNodeID
@@ -170,7 +167,6 @@ func (s *Session) ReadPage(ctx context.Context, opts ReadPageOptions) (string, e
 	root := tree.nodes[0]
 	if opts.Ref != "" {
 		if root = tree.nodeOf(refNode); root == nil {
-			//nolint:revive,staticcheck // The model reads this error, so it is written as full sentences.
 			return "", fmt.Errorf("%s is no longer on the page. Call read_page for current refs.", opts.Ref)
 		}
 	}
@@ -409,7 +405,6 @@ func (s *Session) nodeOfRef(ctx context.Context, ref string) (cdp.BackendNodeID,
 	}
 	id, ok := s.refs[ref]
 	if !ok {
-		//nolint:revive,staticcheck // The model reads this error, so it is written as full sentences.
 		return 0, fmt.Errorf("unknown ref %s; the page may have changed. Call read_page for current refs.", ref)
 	}
 	return id, nil
@@ -516,7 +511,6 @@ type wheelParams struct {
 // scrollDelta is the wheel movement of amount notches in direction, as deltaX and deltaY.
 func scrollDelta(direction string, amount int64) (float64, float64, error) {
 	if amount < 1 || amount > maxScrollAmount {
-		//nolint:revive,staticcheck // The model reads this error, so it is written as full sentences.
 		return 0, 0, fmt.Errorf("scroll_amount must be between 1 and %d, not %d.", maxScrollAmount, amount)
 	}
 	d := float64(amount * scrollNotch)
@@ -530,7 +524,6 @@ func scrollDelta(direction string, amount int64) (float64, float64, error) {
 	case "right":
 		return d, 0, nil
 	}
-	//nolint:revive,staticcheck // The model reads this error, so it is written as full sentences.
 	return 0, 0, fmt.Errorf("unknown scroll_direction %q; use up, down, left or right.", direction)
 }
 
@@ -583,7 +576,6 @@ func (s *Session) FormInput(ctx context.Context, ref string, value any) (err err
 	switch value.(type) {
 	case string, float64, bool:
 	default:
-		//nolint:revive,staticcheck // The model reads this error, so it is written as full sentences.
 		return errors.New("value must be a string, a number or a boolean.")
 	}
 	arg, err := json.Marshal(value)
@@ -632,7 +624,6 @@ func (s *Session) FormInput(ctx context.Context, ref string, value any) (err err
 // Wait is the wait member.
 func (s *Session) Wait(ctx context.Context, seconds float64) error {
 	if seconds < 0 || seconds > maxWaitSeconds {
-		//nolint:revive,staticcheck // The model reads this error, so it is written as full sentences.
 		return fmt.Errorf("duration must be between 0 and %d seconds, not %g.", maxWaitSeconds, seconds)
 	}
 	return sleep(ctx, time.Duration(seconds*float64(time.Second)))
@@ -703,7 +694,6 @@ func (s *Session) CheckSite(ctx context.Context) error {
 	if err := s.Navigate(ctx, blankPage); err != nil {
 		return fmt.Errorf("browser: close a page that left %s: %w", s.site.Domain, err)
 	}
-	//nolint:revive,staticcheck // The model reads this error, so it is written as full sentences.
 	return fmt.Errorf("The page left %s; it was closed. Stay on %s.", s.site.Domain, s.site.Domain)
 }
 

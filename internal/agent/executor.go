@@ -66,7 +66,6 @@ func (x *browserExecutor) member(
 		return nil, fmt.Errorf("%s: bad input: %w", name, err)
 	}
 	if common.TabID != "" && common.TabID != tabID {
-		//nolint:revive,staticcheck // The model reads this error, so it is written as full sentences.
 		return nil, fmt.Errorf("there is no tab %q; the only tab is %s.", common.TabID, tabID)
 	}
 
@@ -100,7 +99,6 @@ func (x *browserExecutor) member(
 	case "javascript_exec":
 		return x.execJS(ctx, input)
 	}
-	//nolint:revive,staticcheck // The model reads this error, so it is written as full sentences.
 	return nil, fmt.Errorf("the %s member isn't available.", name)
 }
 
@@ -169,7 +167,6 @@ func (x *browserExecutor) leftClick(
 		return nil, fmt.Errorf("left_click: bad input: %w", err)
 	}
 	if in.Modifiers != "" {
-		//nolint:revive,staticcheck // The model reads this error, so it is written as full sentences.
 		return nil, errors.New("left_click doesn't support modifiers.")
 	}
 	var err error
@@ -179,7 +176,6 @@ func (x *browserExecutor) leftClick(
 	case "coordinate":
 		err = x.session.ClickAt(ctx, float64(in.Target.X), float64(in.Target.Y))
 	default:
-		//nolint:revive,staticcheck // The model reads this error, so it is written as full sentences.
 		err = fmt.Errorf("left_click: unknown target type %q.", in.Target.Type)
 	}
 	if err != nil {
@@ -197,7 +193,6 @@ func (x *browserExecutor) scroll(
 		return nil, fmt.Errorf("scroll: bad input: %w", err)
 	}
 	if !in.Target.JSON.X.Valid() || !in.Target.JSON.Y.Valid() {
-		//nolint:revive,staticcheck // The model reads this error, so it is written as full sentences.
 		return nil, errors.New("scroll needs a coordinate target: {\"type\": \"coordinate\", \"x\": …, \"y\": …}.")
 	}
 	amount := in.ScrollAmount
