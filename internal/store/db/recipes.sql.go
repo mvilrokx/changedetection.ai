@@ -66,6 +66,41 @@ func (q *Queries) GetCurrentRecipe(ctx context.Context, monitorID int64) (Recipe
 	return i, err
 }
 
+const listMonitorRecipes = `-- name: ListMonitorRecipes :many
+SELECT id, monitor_id, url, extract_js, created_by_check_id, created_at, retired_at FROM recipes WHERE monitor_id = ? ORDER BY id
+`
+
+func (q *Queries) ListMonitorRecipes(ctx context.Context, monitorID int64) ([]Recipe, error) {
+	rows, err := q.db.QueryContext(ctx, listMonitorRecipes, monitorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Recipe
+	for rows.Next() {
+		var i Recipe
+		if err := rows.Scan(
+			&i.ID,
+			&i.MonitorID,
+			&i.Url,
+			&i.ExtractJs,
+			&i.CreatedByCheckID,
+			&i.CreatedAt,
+			&i.RetiredAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const retireRecipe = `-- name: RetireRecipe :exec
 UPDATE recipes SET retired_at = ? WHERE id = ?
 `

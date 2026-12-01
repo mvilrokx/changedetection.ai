@@ -27,27 +27,29 @@ type Check struct {
 }
 
 type Monitor struct {
-	ID                      int64
-	Question                string
-	StartUrl                string
-	Site                    string
-	Condition               sql.NullString
-	IntervalMinutes         sql.NullInt64
-	NotifyRule              string
-	Status                  string
-	Stale                   bool
-	Muted                   bool
-	NotifyOverrideUrls      sql.NullString
-	CurrentRecipeID         sql.NullInt64
-	LastExtract             sql.NullString
-	LastAnswer              sql.NullString
-	LastConditionMet        sql.NullBool
-	ConsecutiveFailures     int64
-	LastSuccessAt           sql.NullString
-	NextCheckAt             sql.NullString
-	LastCrosscheckAt        sql.NullString
-	LastUnjudgedExtractHash sql.NullString
-	CreatedAt               string
+	ID                        int64
+	Question                  string
+	StartUrl                  string
+	Site                      string
+	Condition                 sql.NullString
+	IntervalMinutes           sql.NullInt64
+	NotifyRule                string
+	Status                    string
+	Stale                     bool
+	Muted                     bool
+	NotifyOverrideUrls        sql.NullString
+	CurrentRecipeID           sql.NullInt64
+	LastExtract               sql.NullString
+	LastAnswer                sql.NullString
+	LastConditionMet          sql.NullBool
+	ConsecutiveFailures       int64
+	LastSuccessAt             sql.NullString
+	NextCheckAt               sql.NullString
+	LastCrosscheckAt          sql.NullString
+	LastUnjudgedExtractHash   sql.NullString
+	CreatedAt                 string
+	ConsecutiveRepairFailures int64
+	ActiveSince               sql.NullString
 }
 
 type Notification struct {

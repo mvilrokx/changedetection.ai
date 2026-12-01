@@ -10,3 +10,6 @@ WHERE monitors.id = sqlc.arg(monitor_id);
 
 -- name: RetireRecipe :exec
 UPDATE recipes SET retired_at = ? WHERE id = ?;
+
+-- name: ListMonitorRecipes :many
+SELECT * FROM recipes WHERE monitor_id = ? ORDER BY id;

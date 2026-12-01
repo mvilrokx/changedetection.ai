@@ -10,6 +10,24 @@ import (
 	"database/sql"
 )
 
+const countChecksSince = `-- name: CountChecksSince :one
+SELECT count(*) FROM checks
+WHERE monitor_id = ? AND kind = ? AND started_at >= CAST(?3 AS TEXT)
+`
+
+type CountChecksSinceParams struct {
+	MonitorID int64
+	Kind      string
+	Since     string
+}
+
+func (q *Queries) CountChecksSince(ctx context.Context, arg CountChecksSinceParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countChecksSince, arg.MonitorID, arg.Kind, arg.Since)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteOldUnchangedChecks = `-- name: DeleteOldUnchangedChecks :execrows
 DELETE FROM checks
 WHERE kind = 'routine' AND outcome = 'unchanged' AND started_at < ?1
@@ -161,5 +179,19 @@ type SetCheckObservationParams struct {
 
 func (q *Queries) SetCheckObservation(ctx context.Context, arg SetCheckObservationParams) error {
 	_, err := q.db.ExecContext(ctx, setCheckObservation, arg.Answer, arg.ConditionMet, arg.ID)
+	return err
+}
+
+const setCheckScreenshot = `-- name: SetCheckScreenshot :exec
+UPDATE checks SET screenshot_path = ? WHERE id = ?
+`
+
+type SetCheckScreenshotParams struct {
+	ScreenshotPath sql.NullString
+	ID             int64
+}
+
+func (q *Queries) SetCheckScreenshot(ctx context.Context, arg SetCheckScreenshotParams) error {
+	_, err := q.db.ExecContext(ctx, setCheckScreenshot, arg.ScreenshotPath, arg.ID)
 	return err
 }

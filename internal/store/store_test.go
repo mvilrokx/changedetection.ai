@@ -143,40 +143,50 @@ func TestMonitorRoundTripsEveryField(t *testing.T) {
 	if err := q.UpdateMonitorAfterCheck(ctx, after); err != nil {
 		t.Fatalf("UpdateMonitorAfterCheck: %v", err)
 	}
+	activeSince := sql.NullString{String: ts(created.Add(30 * time.Minute)), Valid: true}
+	if err := q.SetActiveSince(ctx, db.SetActiveSinceParams{ActiveSince: activeSince, ID: m.ID}); err != nil {
+		t.Fatalf("SetActiveSince: %v", err)
+	}
+	if n, err := q.CountRepairFailure(ctx, m.ID); err != nil || n != 1 {
+		t.Fatalf("CountRepairFailure = %d, %v, want 1, nil", n, err)
+	}
 
 	got, err := q.GetMonitor(ctx, m.ID)
 	if err != nil {
 		t.Fatalf("GetMonitor: %v", err)
 	}
 	want := db.Monitor{
-		ID:                      m.ID,
-		Question:                "Is the Firewalla Purple in stock?",
-		StartUrl:                "https://firewalla.com/products/purple",
-		Site:                    "firewalla.com",
-		Condition:               sql.NullString{String: "it is in stock", Valid: true},
-		IntervalMinutes:         sql.NullInt64{Int64: 30, Valid: true},
-		NotifyRule:              "any_change",
-		Status:                  "active",
-		Stale:                   true,
-		Muted:                   true,
-		NotifyOverrideUrls:      sql.NullString{String: "ntfy://ntfy.sh/topic", Valid: true},
-		CurrentRecipeID:         sql.NullInt64{Int64: r.ID, Valid: true},
-		LastExtract:             after.LastExtract,
-		LastAnswer:              after.LastAnswer,
-		LastConditionMet:        after.LastConditionMet,
-		ConsecutiveFailures:     1,
-		LastSuccessAt:           after.LastSuccessAt,
-		NextCheckAt:             after.NextCheckAt,
-		LastCrosscheckAt:        after.LastCrosscheckAt,
-		LastUnjudgedExtractHash: after.LastUnjudgedExtractHash,
-		CreatedAt:               ts(created),
+		ID:                        m.ID,
+		Question:                  "Is the Firewalla Purple in stock?",
+		StartUrl:                  "https://firewalla.com/products/purple",
+		Site:                      "firewalla.com",
+		Condition:                 sql.NullString{String: "it is in stock", Valid: true},
+		IntervalMinutes:           sql.NullInt64{Int64: 30, Valid: true},
+		NotifyRule:                "any_change",
+		Status:                    "active",
+		Stale:                     true,
+		Muted:                     true,
+		NotifyOverrideUrls:        sql.NullString{String: "ntfy://ntfy.sh/topic", Valid: true},
+		CurrentRecipeID:           sql.NullInt64{Int64: r.ID, Valid: true},
+		LastExtract:               after.LastExtract,
+		LastAnswer:                after.LastAnswer,
+		LastConditionMet:          after.LastConditionMet,
+		ConsecutiveFailures:       1,
+		LastSuccessAt:             after.LastSuccessAt,
+		NextCheckAt:               after.NextCheckAt,
+		LastCrosscheckAt:          after.LastCrosscheckAt,
+		LastUnjudgedExtractHash:   after.LastUnjudgedExtractHash,
+		CreatedAt:                 ts(created),
+		ConsecutiveRepairFailures: 1,
+		ActiveSince:               activeSince,
 	}
 	if got != want {
 		t.Fatalf("GetMonitor:\n got %+v\nwant %+v", got, want)
 	}
 
 	// A new monitor starts exploring, with the defaults the spec names.
-	if m.Status != "exploring" || m.NotifyRule != "becomes_true" || m.Stale || m.Muted || m.ConsecutiveFailures != 0 {
+	if m.Status != "exploring" || m.NotifyRule != "becomes_true" || m.Stale || m.Muted || m.ConsecutiveFailures != 0 ||
+		m.ConsecutiveRepairFailures != 0 || m.ActiveSince.Valid {
 		t.Errorf("CreateMonitor defaults: %+v", m)
 	}
 

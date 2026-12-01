@@ -23,3 +23,10 @@ UPDATE checks SET answer = ?, condition_met = ? WHERE id = ?;
 
 -- name: FinishCheckOutcome :exec
 UPDATE checks SET finished_at = ?, outcome = ?, error = ? WHERE id = ?;
+
+-- name: CountChecksSince :one
+SELECT count(*) FROM checks
+WHERE monitor_id = ? AND kind = ? AND started_at >= CAST(sqlc.arg(since) AS TEXT);
+
+-- name: SetCheckScreenshot :exec
+UPDATE checks SET screenshot_path = ? WHERE id = ?;
