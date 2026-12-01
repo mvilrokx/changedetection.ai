@@ -17,9 +17,15 @@ fail() {
   failures=$((failures + 1))
 }
 
-in_browser() { "${compose[@]}" exec -T browser sh -c "$1"; }
-from_client() { sudo docker run --rm --network monitor_sandbox curlimages/curl "$@"; }
 browser_id() { "${compose[@]}" ps -q browser; }
+# The browser image carries no test tools, so the checks from the browser container run in a throwaway container that
+# joins its network namespace instead: the same addresses, routes and DNS as Chromium, with netshoot's curl and ss.
+in_browser_netns() {
+  local id
+  id=$(browser_id)
+  sudo docker run --rm --network "container:${id}" nicolaka/netshoot:v0.17 sh -c "$1"
+}
+from_client() { sudo docker run --rm --network monitor_sandbox curlimages/curl:8.23.0 "$@"; }
 sandbox_ip() { sudo docker inspect -f '{{(index .NetworkSettings.Networks "monitor_sandbox").IPAddress}}' "$1"; }
 browser_ip() {
   local id
@@ -36,7 +42,7 @@ proxy_env() {
 # num_connects tells "refused, unreachable or timed out" apart from "connected but the service wasn't HTTP".
 expect_no_connect() {
   local url=$1 connects
-  connects=$(in_browser "curl -s -o /dev/null -w '%{num_connects}' --noproxy '*' --max-time 5 '${url}' || true")
+  connects=$(in_browser_netns "curl -s -o /dev/null -w '%{num_connects}' --noproxy '*' --max-time 5 '${url}' || true")
   if [[ ${connects} == 0 ]]; then pass "no direct connection to ${url}"; else fail "connected directly to ${url}"; fi
 }
 
@@ -44,8 +50,8 @@ expect_no_connect() {
 # empty reply (exit 52) or a reset (exit 56). Any other failure means the connection never reached that filter.
 expect_dropped() {
   local url=$1 code status=0
-  # shellcheck disable=SC2310 # in_browser is one command, so set -e being off inside it changes nothing.
-  code=$(in_browser "curl -s -o /dev/null -w '%{http_code}' --noproxy '*' --max-time 5 '${url}'") || status=$?
+  # shellcheck disable=SC2310 # curl's exit status is the result; a failed browser_id inside makes docker run fail too.
+  code=$(in_browser_netns "curl -s -o /dev/null -w '%{http_code}' --noproxy '*' --max-time 5 '${url}'") || status=$?
   if [[ ${code} != 000 ]]; then
     fail "${url} answered HTTP ${code}"
   elif [[ ${status} == 52 || ${status} == 56 ]]; then
@@ -57,7 +63,7 @@ expect_dropped() {
 
 expect_proxy_status() {
   local url=$1 want=$2 got
-  got=$(in_browser "curl -s -o /dev/null -w '%{http_code}' -x http://proxy:3128 --max-time 15 '${url}' || true")
+  got=$(in_browser_netns "curl -s -o /dev/null -w '%{http_code}' -x http://proxy:3128 --max-time 15 '${url}' || true")
   if [[ ${got} == "${want}" ]]; then
     pass "via proxy ${url} -> ${got}"
   else
@@ -116,7 +122,8 @@ proxy_deny_cidrs=$(proxy_env PROXY_DENY_CIDRS)
 if [[ -n ${proxy_deny_cidrs} ]]; then
   expect_proxy_status "http://${host_ip}/" 403
 else
-  got=$(in_browser "curl -s -o /dev/null -w '%{http_code}' -x http://proxy:3128 --max-time 15 'http://${host_ip}/' || true")
+  got=$(in_browser_netns \
+    "curl -s -o /dev/null -w '%{http_code}' -x http://proxy:3128 --max-time 15 'http://${host_ip}/' || true")
   echo "SKIP  PROXY_DENY_CIDRS is unset; via proxy http://${host_ip}/ -> ${got} (anything but 403 reached the host)"
 fi
 
@@ -136,7 +143,7 @@ if grep -qF '"webSocketDebuggerUrl"' <<<"${version}"; then
 else
   fail "CDP /json/version did not answer on ${ip}:9223"
 fi
-listeners=$(in_browser 'ss -Hltn')
+listeners=$(in_browser_netns 'ss -Hltn')
 echo "${listeners}" | grep -E ':922[23] ' | sed 's/^/      /'
 bound_9222=$(echo "${listeners}" | awk '$4 ~ /:9222$/ {print $4}' | sort -u | tr '\n' ' ')
 bound_9223=$(echo "${listeners}" | awk '$4 ~ /:9223$/ {print $4}' | sort -u | tr '\n' ' ')

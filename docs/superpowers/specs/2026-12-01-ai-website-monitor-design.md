@@ -166,6 +166,8 @@ newer is required.
     wrapper keeps its shared memory in `/tmp` too, so `/dev/shm`'s size doesn't matter.
   - `cap_drop: [ALL]` and `no-new-privileges`
   - memory and CPU limits, defaulting to 2 GB and 2 CPUs
+  - no test tooling, such as `curl` or `ss`. `deploy/tests/isolation.sh` runs its checks from throwaway containers
+    that share the browser container's network namespace.
 - **Chromium's own sandbox is on.** There's no `--no-sandbox`.
   - The custom seccomp profile `deploy/browser/seccomp.json` is Docker's default profile plus three rules:
     - `clone` and `unshare` may create user, PID and network namespaces only
@@ -682,7 +684,7 @@ Tests come first throughout (TDD).
     host gateway.
   - A test resolver that answers public, then private, can't get through.
   - A public host is allowed.
-- **Compose-level isolation,** run from inside the browser container:
+- **Compose-level isolation,** run from the browser container's network namespace:
   - It can't reach the app's UI port, the host gateway, a LAN address or the metadata IP.
   - It can reach a public host only through the proxy.
 

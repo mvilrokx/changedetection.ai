@@ -2,10 +2,12 @@ FROM debian:trixie-slim
 
 # Unpinned on purpose: Debian's mirrors carry only the current chromium, and a rebuild should pick up its security
 # fixes. The version this build got is recorded for the entrypoint to print.
+# No curl, ss or other test tools: this container loads untrusted pages, and deploy/tests/isolation.sh runs its checks
+# from containers that share its network namespace.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       chromium \
-      xvfb xauth socat fonts-liberation ca-certificates iproute2 curl \
+      xvfb xauth socat fonts-liberation ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && chromium --version > /etc/chromium-version
 
