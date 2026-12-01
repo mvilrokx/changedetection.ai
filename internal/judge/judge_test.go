@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -456,7 +457,7 @@ func TestConditionMetTruncatesThePageText(t *testing.T) {
 
 func TestAnswersDiffer(t *testing.T) {
 	for _, want := range []bool{true, false} {
-		t.Run(fmt.Sprint(want), func(t *testing.T) {
+		t.Run(strconv.FormatBool(want), func(t *testing.T) {
 			h := newHarness(t, structured(t, map[string]any{"answers_differ": want}))
 			oldAnswer, newAnswer := "No. It is sold out.", "Yes. It is in stock."
 
@@ -511,6 +512,7 @@ func calls() []call {
 		{
 			name: "ConditionMet",
 			reply: func(t *testing.T) reply {
+				t.Helper()
 				return structured(t, map[string]any{"condition_met": true, "answer": "Yes."})
 			},
 			run: func(j *Judge, monitorID, checkID int64) error {
@@ -523,6 +525,7 @@ func calls() []call {
 		{
 			name: "AnswersDiffer",
 			reply: func(t *testing.T) reply {
+				t.Helper()
 				return structured(t, map[string]any{"answers_differ": true})
 			},
 			run: func(j *Judge, monitorID, checkID int64) error {

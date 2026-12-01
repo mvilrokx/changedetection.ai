@@ -237,6 +237,9 @@ func (j *Judge) ask(
 		return fmt.Errorf("judge: %s: %s", call, reason)
 	case anthropic.BetaStopReasonMaxTokens:
 		return fmt.Errorf("judge: %s: the reply was cut off at max_tokens (%d)", call, maxTokens)
+	case anthropic.BetaStopReasonStopSequence, anthropic.BetaStopReasonToolUse, anthropic.BetaStopReasonPauseTurn,
+		anthropic.BetaStopReasonCompaction, anthropic.BetaStopReasonModelContextWindowExceeded:
+		fallthrough
 	default:
 		return fmt.Errorf("judge: %s: the reply stopped with %s", call, msg.StopReason)
 	}
@@ -246,15 +249,18 @@ func (j *Judge) ask(
 	return nil
 }
 
+// schemaType is the JSON Schema keyword for a value's type.
+const schemaType = "type"
+
 var (
-	boolType   = map[string]any{"type": "boolean"}
-	stringType = map[string]any{"type": "string"}
+	boolType   = map[string]any{schemaType: "boolean"}
+	stringType = map[string]any{schemaType: "string"}
 )
 
 // objectSchema is a strict output schema: every property required and no others allowed.
 func objectSchema(properties map[string]any) map[string]any {
 	return map[string]any{
-		"type":                 "object",
+		schemaType:             "object",
 		"properties":           properties,
 		"required":             slices.Sorted(maps.Keys(properties)),
 		"additionalProperties": false,
