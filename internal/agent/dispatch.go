@@ -49,19 +49,9 @@ func dispatch(ctx context.Context, x executor, site policy.Site, calls []toolCal
 ) ([]anthropic.BetaToolResultBlockParam, *accepted, error) {
 	var results []anthropic.BetaToolResultBlockParam
 	failed := false
-	fail := func(r anthropic.BetaToolResultBlockParam, text string) {
-		failed = true
-		results = append(results, r)
-		fmt.Fprintf(out, "    error: %s\n", text)
-	}
 	for _, c := range calls {
-		isMember := c.ToolsetName == toolsetName
 		if failed {
-			if isMember {
-				results = append(results, memberError(c.ID, skipText))
-			} else {
-				results = append(results, toolError(c.ID, skipText))
-			}
+			results = append(results, skipped(c))
 			continue
 		}
 		// A cancelled exploration stops before its next call, rather than after the turn.
@@ -72,46 +62,75 @@ func dispatch(ctx context.Context, x executor, site policy.Site, calls []toolCal
 			return nil, nil, err
 		}
 		fmt.Fprintf(out, "  %s %s\n", c.Name, shortInput(c.Input))
+		result, accepted, failure, err := runCall(ctx, x, site, c)
 		switch {
-		case isMember:
-			content, err := x.Member(ctx, c.Name, c.Input)
-			// A call cut short by the end of the exploration is not the model's to fix.
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return nil, nil, ctxErr
-			}
-			if err != nil {
-				fail(memberError(c.ID, err.Error()), err.Error())
-				continue
-			}
-			title, url, err := x.Tab(ctx)
-			if err != nil {
-				return nil, nil, fmt.Errorf("agent: read the tab after %s: %w", c.Name, err)
-			}
-			results = append(results, memberSuccess(c.ID, content, browserState(title, url)))
-		case c.ToolsetName == "" && c.Name == reportToolName:
-			accepted, rejection, err := acceptReport(ctx, x, site, c.Input)
-			if err != nil {
-				return nil, nil, fmt.Errorf("agent: check report_result: %w", err)
-			}
-			if rejection != "" {
-				fail(toolError(c.ID, rejection), rejection)
-				continue
-			}
+		case err != nil:
+			return nil, nil, err
+		case accepted != nil:
 			return results, accepted, nil
-		default:
-			text := fmt.Sprintf("There is no tool named %s outside the browser toolset.", c.Name)
-			fail(toolError(c.ID, text), text)
+		case failure != "":
+			failed = true
+			fmt.Fprintf(out, "    error: %s\n", failure)
 		}
+		results = append(results, result)
 	}
 	return results, nil, nil
 }
 
+// skipped is the result of a call that didn't run because an earlier call in its turn failed.
+func skipped(c toolCall) anthropic.BetaToolResultBlockParam {
+	if c.ToolsetName == toolsetName {
+		return memberError(c.ID, skipText)
+	}
+	return toolError(c.ID, skipText)
+}
+
+// runCall runs one call and returns its result. failure is the result's text when the call failed in a way the model
+// can fix. accepted is set, with no result, when the call is a report_result that was accepted. An error ends the
+// exploration.
+func runCall(
+	ctx context.Context,
+	x executor,
+	site policy.Site,
+	c toolCall,
+) (anthropic.BetaToolResultBlockParam, *accepted, string, error) {
+	var none anthropic.BetaToolResultBlockParam
+	switch {
+	case c.ToolsetName == toolsetName:
+		content, err := x.Member(ctx, c.Name, c.Input)
+		// A call cut short by the end of the exploration is not the model's to fix.
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return none, nil, "", ctxErr
+		}
+		if err != nil {
+			return memberError(c.ID, err.Error()), nil, err.Error(), nil
+		}
+		title, url, err := x.Tab(ctx)
+		if err != nil {
+			return none, nil, "", fmt.Errorf("agent: read the tab after %s: %w", c.Name, err)
+		}
+		return memberSuccess(c.ID, content, browserState(title, url)), nil, "", nil
+	case c.ToolsetName == "" && c.Name == reportToolName:
+		accepted, rejection, err := acceptReport(ctx, x, site, c.Input)
+		if err != nil {
+			return none, nil, "", fmt.Errorf("agent: check report_result: %w", err)
+		}
+		if rejection != "" {
+			return toolError(c.ID, rejection), nil, rejection, nil
+		}
+		return none, accepted, "", nil
+	default:
+		text := fmt.Sprintf("There is no tool named %s outside the browser toolset.", c.Name)
+		return toolError(c.ID, text), nil, text, nil
+	}
+}
+
 // shortInput is a one-line preview of a call's input for the step log.
 func shortInput(input json.RawMessage) string {
-	const max = 160
+	const maxRunes = 160
 	s := string(input)
-	if r := []rune(s); len(r) > max {
-		s = string(r[:max]) + "…"
+	if r := []rune(s); len(r) > maxRunes {
+		s = string(r[:maxRunes]) + "…"
 	}
 	return s
 }

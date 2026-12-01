@@ -28,7 +28,7 @@ Finish by calling report_result: with outcome "answered" and the recipe when you
 
 // prompts returns the system prompt and the first user message of req's exploration. A repair gets its old recipe and
 // last answer as context. Every other kind starts from nothing.
-func prompts(req ExploreRequest) (system, task string) {
+func prompts(req ExploreRequest) (string, string) {
 	if req.Kind == KindRepair {
 		return systemPrompt, repairTask(req)
 	}

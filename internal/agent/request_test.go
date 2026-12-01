@@ -49,8 +49,7 @@ func checkConfigs(t *testing.T, configs map[string]any) {
 func sdkMembers() []string {
 	var names []string
 	typ := reflect.TypeFor[anthropic.BetaBrowserToolsetConfigsParam]()
-	for i := range typ.NumField() {
-		f := typ.Field(i)
+	for f := range typ.Fields() {
 		if f.Anonymous {
 			continue
 		}

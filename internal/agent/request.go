@@ -75,6 +75,8 @@ func browserToolset() anthropic.BetaBrowserToolset20260801Param {
 
 // reportTool is report_result. Strict tools don't support minimum, so the interval's range is checked in code, and
 // recipe is nullable because only an answered exploration has one.
+//
+//nolint:goconst // A JSON schema reads best with its keywords, such as "type" and "description", written out.
 func reportTool() anthropic.BetaToolParam {
 	str := func(description string) map[string]any {
 		return map[string]any{"type": "string", "description": description}

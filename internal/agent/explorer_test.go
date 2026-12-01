@@ -253,6 +253,7 @@ func (c *fakeClock) Now() time.Time          { return c.now }
 func (c *fakeClock) advance(d time.Duration) { c.now = c.now.Add(d) }
 
 func fakeClient(t *testing.T, fake *fakeClaude) anthropic.Client {
+	t.Helper()
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
 	return anthropic.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test-key"))
@@ -439,6 +440,21 @@ func TestExploreAnswers(t *testing.T) {
 	}
 
 	wantSteps := []string{"Opened https://shop.example/", "Read the page", "Ran a script", "Testing the recipe"}
+	checkStepsPublished(t, h, wantSteps)
+
+	if len(h.claude.requests) != 4 {
+		t.Fatalf("the fake received %d requests, want 4", len(h.claude.requests))
+	}
+	checkRequest(t, h.claude.requests[0])
+	if text := firstText(t, lastToolResult(t, h.claude.requests[3].body)); text != "javascript_exec ok" {
+		t.Errorf("javascript_exec's result = %q, want the member's text", text)
+	}
+}
+
+// checkStepsPublished checks that the exploration of check 42 of monitor 7 recorded wantSteps, and published an event
+// for each.
+func checkStepsPublished(t *testing.T, h *harness, wantSteps []string) {
+	t.Helper()
 	if got := h.steps.texts(); !slices.Equal(got, wantSteps) {
 		t.Errorf("steps = %q, want %q", got, wantSteps)
 	}
@@ -455,14 +471,6 @@ func TestExploreAnswers(t *testing.T) {
 		if e.Kind != events.KindExplorationStep || e.MonitorID != 7 || !e.At.Equal(h.clock.now) {
 			t.Errorf("event = %+v, want an exploration step of monitor 7 at %s", e, h.clock.now)
 		}
-	}
-
-	if len(h.claude.requests) != 4 {
-		t.Fatalf("the fake received %d requests, want 4", len(h.claude.requests))
-	}
-	checkRequest(t, h.claude.requests[0])
-	if text := firstText(t, lastToolResult(t, h.claude.requests[3].body)); text != "javascript_exec ok" {
-		t.Errorf("javascript_exec's result = %q, want the member's text", text)
 	}
 }
 

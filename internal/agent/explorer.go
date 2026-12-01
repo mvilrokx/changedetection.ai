@@ -35,8 +35,9 @@ const (
 // people. Any other error from Explore is a bug or a broken dependency.
 var ErrExplorationFailed = errors.New("agent: the exploration failed")
 
-// outcomeFailures are the reasons shown for the outcomes that can't become a monitor.
+// outcomeFailures are the reasons shown for the outcomes that can't become a monitor. Answered can, so it has none.
 var outcomeFailures = map[Outcome]string{
+	OutcomeAnswered:   "",
 	OutcomeBlocked:    "a bot check didn't clear",
 	OutcomeNeedsLogin: "the answer is only shown after signing in, and monitors can't sign in",
 	OutcomeNotFound:   "the page doesn't contain what the question asks about",
@@ -156,7 +157,8 @@ func NewExplorer(c Config) *Explorer {
 // Explore runs one exploration. A failure, a reported outcome other than answered included, returns an error wrapping
 // ErrExplorationFailed, with Failure set. Any other error means the exploration couldn't run to an end. Either way the
 // result holds what was found and spent, and the browser session is closed.
-func (e *Explorer) Explore(ctx context.Context, req ExploreRequest) (res ExploreResult, err error) {
+func (e *Explorer) Explore(ctx context.Context, req ExploreRequest) (ExploreResult, error) {
+	var res ExploreResult
 	if err := req.check(); err != nil {
 		return res, err
 	}
@@ -169,21 +171,32 @@ func (e *Explorer) Explore(ctx context.Context, req ExploreRequest) (res Explore
 	if err != nil {
 		return res, interrupted(ctx, runCtx, &res, err)
 	}
-	defer func() { err = errors.Join(err, x.Close()) }()
+	err = e.explore(ctx, runCtx, x, req, start, &res)
+	return res, errors.Join(err, x.Close())
+}
 
-	a, err := e.loop(runCtx, x, req, start, &res)
+// explore runs the exploration in x's session and fills in res. ctx is the caller's context and runCtx the
+// exploration's.
+func (e *Explorer) explore(
+	ctx, runCtx context.Context,
+	x executor,
+	req ExploreRequest,
+	start time.Time,
+	res *ExploreResult,
+) error {
+	a, err := e.loop(runCtx, x, req, start, res)
 	if err != nil {
-		return res, interrupted(ctx, runCtx, &res, err)
+		return interrupted(ctx, runCtx, res, err)
 	}
 	r := a.report
 	res.Outcome, res.Answer, res.Condition, res.ConditionMet = r.Outcome, r.Answer, r.Condition, r.ConditionMet
 	res.IntervalMinutes, res.IntervalReason, res.Extract = r.IntervalMinutes, r.IntervalReason, a.extract
 	if r.Outcome != OutcomeAnswered {
-		return res, failed(&res, outcomeFailures[r.Outcome], nil)
+		return failed(res, outcomeFailures[r.Outcome], nil)
 	}
 	res.Recipe = &browser.Recipe{URL: r.Recipe.URL, ExtractJS: r.Recipe.ExtractJS}
 	res.ScreenshotPath, err = e.saveScreenshot(ctx, x, req.CheckID)
-	return res, err
+	return err
 }
 
 func (r ExploreRequest) check() error {
@@ -241,56 +254,19 @@ func (e *Explorer) loop(
 	step := func(ctx context.Context, c toolCall) error { return e.step(ctx, req, c) }
 	nudged := false
 	for {
-		if res.Turns == maxTurns {
-			return nil, failed(res, fmt.Sprintf("reached the %d-turn limit", maxTurns), nil)
+		if err := e.checkLimits(ctx, start, inputTokens, res); err != nil {
+			return nil, err
 		}
-		if e.now().Sub(start) >= maxRunTime {
-			return nil, failed(res, timeLimitFailure, nil)
-		}
-		if e.gate != nil {
-			err := e.gate.Allow(ctx, spend.WorstCase(model, inputTokens, maxTokens))
-			if errors.Is(err, spend.ErrBudgetExhausted) {
-				return nil, failed(res, "the monthly AI budget is used up", err)
-			}
-			if err != nil {
-				return nil, fmt.Errorf("agent: turn %d: %w", res.Turns+1, err)
-			}
-		}
-		res.Turns++
 		sent := len(params.Messages)
-		msg, err := e.client.Beta.Messages.New(ctx, params)
+		msg, err := e.turn(ctx, req, &params, res)
 		if err != nil {
-			return nil, fmt.Errorf("agent: turn %d: %w", res.Turns, err)
-		}
-		attempts := spend.Attempts(*msg)
-		for _, a := range attempts {
-			res.CostUSD += a.CostUSD
-		}
-		if e.ledger != nil {
-			// The money is spent whether or not the exploration has been cancelled or run out of time, so the record
-			// must not be cut short with it.
-			if _, err := e.ledger.Record(
-				context.WithoutCancel(ctx),
-				optionalID(req.MonitorID),
-				optionalID(req.CheckID),
-				attempts,
-			); err != nil {
-				return nil, fmt.Errorf("agent: turn %d: %w", res.Turns, err)
-			}
-		}
-		// Appended unchanged, thinking blocks included: Opus 5.5 rejects an edited history.
-		params.Messages = append(params.Messages, msg.ToParam())
-		fmt.Fprintf(e.out, "turn %d (%s, %s, $%.4f so far)\n", res.Turns, msg.StopReason, models(attempts), res.CostUSD)
-		printText(e.out, msg)
-
-		if res.CostUSD > maxCostUSD {
-			return nil, failed(res, fmt.Sprintf("spent $%.2f, over the $%.2f limit", res.CostUSD, maxCostUSD), nil)
+			return nil, err
 		}
 		switch msg.StopReason {
 		case anthropic.BetaStopReasonToolUse:
-			results, accepted, err := dispatch(ctx, x, req.Site, toolCalls(msg), step, e.out)
-			if err != nil {
-				return nil, err
+			results, accepted, dispatchErr := dispatch(ctx, x, req.Site, toolCalls(msg), step, e.out)
+			if dispatchErr != nil {
+				return nil, dispatchErr
 			}
 			if accepted != nil {
 				return accepted, nil
@@ -306,11 +282,10 @@ func (e *Explorer) loop(
 				anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(nudgeText)),
 			)
 		case anthropic.BetaStopReasonRefusal:
-			reason := "Claude declined to continue"
-			if c := msg.StopDetails.Category; c != "" {
-				reason += fmt.Sprintf(" (%s)", c)
-			}
-			return nil, failed(res, reason, nil)
+			return nil, failed(res, refusalFailure(msg), nil)
+		case anthropic.BetaStopReasonMaxTokens, anthropic.BetaStopReasonStopSequence, anthropic.BetaStopReasonPauseTurn,
+			anthropic.BetaStopReasonCompaction, anthropic.BetaStopReasonModelContextWindowExceeded:
+			fallthrough
 		default:
 			return nil, failed(res, fmt.Sprintf("the response stopped with %s", msg.StopReason), nil)
 		}
@@ -318,6 +293,76 @@ func (e *Explorer) loop(
 			return nil, fmt.Errorf("agent: turn %d: %w", res.Turns, err)
 		}
 	}
+}
+
+// checkLimits fails the exploration when it has used up its turns or its time, or when the next turn, of about
+// inputTokens, could take the month's spend over the budget.
+func (e *Explorer) checkLimits(ctx context.Context, start time.Time, inputTokens int64, res *ExploreResult) error {
+	if res.Turns == maxTurns {
+		return failed(res, fmt.Sprintf("reached the %d-turn limit", maxTurns), nil)
+	}
+	if e.now().Sub(start) >= maxRunTime {
+		return failed(res, timeLimitFailure, nil)
+	}
+	if e.gate != nil {
+		err := e.gate.Allow(ctx, spend.WorstCase(model, inputTokens, maxTokens))
+		if errors.Is(err, spend.ErrBudgetExhausted) {
+			return failed(res, "the monthly AI budget is used up", err)
+		}
+		if err != nil {
+			return fmt.Errorf("agent: turn %d: %w", res.Turns+1, err)
+		}
+	}
+	return nil
+}
+
+// turn sends the conversation in params, records what the response cost and appends the response to params. It fails
+// the exploration once the cost is over the limit.
+func (e *Explorer) turn(
+	ctx context.Context,
+	req ExploreRequest,
+	params *anthropic.BetaMessageNewParams,
+	res *ExploreResult,
+) (*anthropic.BetaMessage, error) {
+	res.Turns++
+	msg, err := e.client.Beta.Messages.New(ctx, *params)
+	if err != nil {
+		return nil, fmt.Errorf("agent: turn %d: %w", res.Turns, err)
+	}
+	attempts := spend.Attempts(*msg)
+	for _, a := range attempts {
+		res.CostUSD += a.CostUSD
+	}
+	if e.ledger != nil {
+		// The money is spent whether or not the exploration has been cancelled or run out of time, so the record
+		// must not be cut short with it.
+		if _, err := e.ledger.Record(
+			context.WithoutCancel(ctx),
+			optionalID(req.MonitorID),
+			optionalID(req.CheckID),
+			attempts,
+		); err != nil {
+			return nil, fmt.Errorf("agent: turn %d: %w", res.Turns, err)
+		}
+	}
+	// Appended unchanged, thinking blocks included: Opus 5.5 rejects an edited history.
+	params.Messages = append(params.Messages, msg.ToParam())
+	fmt.Fprintf(e.out, "turn %d (%s, %s, $%.4f so far)\n", res.Turns, msg.StopReason, models(attempts), res.CostUSD)
+	printText(e.out, msg)
+
+	if res.CostUSD > maxCostUSD {
+		return nil, failed(res, fmt.Sprintf("spent $%.2f, over the $%.2f limit", res.CostUSD, maxCostUSD), nil)
+	}
+	return msg, nil
+}
+
+// refusalFailure is the failure reason for a response that Claude refused to finish.
+func refusalFailure(msg *anthropic.BetaMessage) string {
+	reason := "Claude declined to continue"
+	if c := msg.StopDetails.Category; c != "" {
+		reason += fmt.Sprintf(" (%s)", c)
+	}
+	return reason
 }
 
 // step records a tool call in the exploration's live feed and tells the open pages about it.
@@ -343,10 +388,11 @@ func (e *Explorer) saveScreenshot(ctx context.Context, x executor, checkID int64
 	if err != nil {
 		return "", fmt.Errorf("agent: screenshot: %w", err)
 	}
-	if err := os.MkdirAll(e.screenshotDir, 0o755); err != nil {
+	if err := os.MkdirAll(e.screenshotDir, 0o750); err != nil {
 		return "", fmt.Errorf("agent: screenshot: %w", err)
 	}
 	path := filepath.Join(e.screenshotDir, fmt.Sprintf("%d-%d.png", checkID, e.now().Unix()))
+	//nolint:gosec // A screenshot isn't secret, and make skeleton writes it as root for the host user to open.
 	if err := os.WriteFile(path, png, 0o644); err != nil {
 		return "", fmt.Errorf("agent: screenshot: %w", err)
 	}

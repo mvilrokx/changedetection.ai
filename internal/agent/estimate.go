@@ -10,6 +10,9 @@ import (
 // The budget gate needs a request's input size before the request is sent. Counting it exactly would take a call per
 // turn, so it is estimated at about 3 bytes a token, which errs high for English text and JSON.
 
+// bytesPerToken is the estimate's ratio of a request's JSON bytes to its tokens.
+const bytesPerToken = 3
+
 // toolsetTokens covers the tool definitions in the first request, which the prompt's length doesn't show.
 const toolsetTokens = 8000
 
@@ -20,7 +23,7 @@ const maxImageTokens = 4784
 
 func firstInputTokens(req ExploreRequest) int64 {
 	system, task := prompts(req)
-	return int64(len(system)+len(task))/3 + toolsetTokens
+	return int64(len(system)+len(task))/bytesPerToken + toolsetTokens
 }
 
 // nextInputTokens estimates the next request's input: all the input the last response read, plus the messages
@@ -32,21 +35,29 @@ func nextInputTokens(last anthropic.BetaUsage, added []anthropic.BetaMessagePara
 		if err != nil {
 			return 0, fmt.Errorf("agent: estimate the next request's input: %w", err)
 		}
-		size := len(data)
-		// Images reach the model only in tool results, which only user messages carry.
-		if u := m.OfUser; u != nil {
-			for _, b := range u.Content {
-				if r := b.OfToolResult; r != nil {
-					for _, c := range r.Content {
-						if img := c.OfImage; img != nil {
-							size -= len(img.Source.OfBase64.Data)
-							tokens += maxImageTokens
-						}
-					}
+		imageBytes, imageTokens := images(m)
+		tokens += int64(len(data)-imageBytes)/bytesPerToken + imageTokens
+	}
+	return tokens, nil
+}
+
+// images returns the bytes of m's base64 image data, and the most tokens those images can cost.
+func images(m anthropic.BetaMessageParam) (int, int64) {
+	// Images reach the model only in tool results, which only user messages carry.
+	if m.OfUser == nil {
+		return 0, 0
+	}
+	var size int
+	var tokens int64
+	for _, b := range m.OfUser.Content {
+		if r := b.OfToolResult; r != nil {
+			for _, c := range r.Content {
+				if img := c.OfImage; img != nil {
+					size += len(img.Source.OfBase64.Data)
+					tokens += maxImageTokens
 				}
 			}
 		}
-		tokens += int64(size) / 3
 	}
-	return tokens, nil
+	return size, tokens
 }

@@ -132,6 +132,36 @@ func TestExploreAgainstAFakeClaude(t *testing.T) {
 		t.Fatalf("Explore: %v", err)
 	}
 
+	checkLiveResult(t, res)
+	checkLiveSpend(t, ls)
+	checkLiveSteps(t, ls, published)
+	checkLiveScreenshot(t, res.ScreenshotPath, dir, ls.checkID)
+
+	if len(fake.requests) != 4 {
+		t.Fatalf("the fake received %d requests, want 4", len(fake.requests))
+	}
+
+	t.Run("request", func(t *testing.T) { checkRequest(t, fake.requests[0]) })
+
+	t.Run("navigate result", func(t *testing.T) { checkNavigateResult(t, fake.requests[1].body) })
+
+	t.Run("read_page result", func(t *testing.T) {
+		text := firstText(t, lastToolResult(t, fake.requests[2].body))
+		if !strings.Contains(text, `button "Sold out" [ref_`) {
+			t.Errorf("read_page text does not list the Sold out button with a ref:\n%s", text)
+		}
+	})
+
+	t.Run("javascript_exec result", func(t *testing.T) {
+		if text := firstText(t, lastToolResult(t, fake.requests[3].body)); text != "sold out" {
+			t.Errorf("javascript_exec text = %q, want %q", text, "sold out")
+		}
+	})
+}
+
+// checkLiveResult checks the result of the scripted exploration.
+func checkLiveResult(t *testing.T, res ExploreResult) {
+	t.Helper()
 	if res.Outcome != OutcomeAnswered || res.Failure != "" {
 		t.Fatalf("result = %+v, want an answer", res)
 	}
@@ -150,6 +180,11 @@ func TestExploreAgainstAFakeClaude(t *testing.T) {
 	if !near(res.CostUSD, 4*0.006) {
 		t.Errorf("cost = $%.4f, want $%.4f", res.CostUSD, 4*0.006)
 	}
+}
+
+// checkLiveSpend checks that the store recorded the cost of each of the scripted exploration's four turns.
+func checkLiveSpend(t *testing.T, ls liveStore) {
+	t.Helper()
 	rows, err := ls.store.Q().ListSpend(t.Context())
 	if err != nil {
 		t.Fatalf("ListSpend: %v", err)
@@ -162,7 +197,11 @@ func TestExploreAgainstAFakeClaude(t *testing.T) {
 			t.Errorf("spend row = %+v, want $0.006 for monitor %d and check %d", r, ls.monitorID, ls.checkID)
 		}
 	}
+}
 
+// checkLiveSteps checks that the store recorded the scripted exploration's steps, and that each was published.
+func checkLiveSteps(t *testing.T, ls liveStore, published <-chan events.Event) {
+	t.Helper()
 	steps, err := ls.store.Q().ListSteps(t.Context(), ls.checkID)
 	if err != nil {
 		t.Fatalf("ListSteps: %v", err)
@@ -190,12 +229,15 @@ func TestExploreAgainstAFakeClaude(t *testing.T) {
 			t.Errorf("event = %+v, want an exploration step of monitor %d", e, ls.monitorID)
 		}
 	}
+}
 
-	if filepath.Dir(res.ScreenshotPath) != dir ||
-		!strings.HasPrefix(filepath.Base(res.ScreenshotPath), fmt.Sprintf("%d-", ls.checkID)) {
-		t.Errorf("screenshot path = %q, want %s/%d-<unix>.png", res.ScreenshotPath, dir, ls.checkID)
+// checkLiveScreenshot checks that the screenshot of check checkID is a 1280x720 PNG in dir.
+func checkLiveScreenshot(t *testing.T, path, dir string, checkID int64) {
+	t.Helper()
+	if filepath.Dir(path) != dir || !strings.HasPrefix(filepath.Base(path), fmt.Sprintf("%d-", checkID)) {
+		t.Errorf("screenshot path = %q, want %s/%d-<unix>.png", path, dir, checkID)
 	}
-	if f, err := os.Open(res.ScreenshotPath); err != nil {
+	if f, err := os.Open(path); err != nil {
 		t.Errorf("open the screenshot: %v", err)
 	} else {
 		cfg, err := png.DecodeConfig(f)
@@ -204,46 +246,28 @@ func TestExploreAgainstAFakeClaude(t *testing.T) {
 			t.Errorf("screenshot = %dx%d, %v; want a 1280x720 PNG", cfg.Width, cfg.Height, err)
 		}
 	}
+}
 
-	if len(fake.requests) != 4 {
-		t.Fatalf("the fake received %d requests, want 4", len(fake.requests))
+// checkNavigateResult checks the request that carried the navigate call's result back to Claude.
+func checkNavigateResult(t *testing.T, req map[string]any) {
+	t.Helper()
+	messages := req["messages"].([]any)
+	// The member's tool_use goes back as it came, toolset_name included.
+	use := messages[1].(map[string]any)["content"].([]any)[0].(map[string]any)
+	if use["toolset_name"] != "browser" {
+		t.Errorf("echoed tool_use = %v, want toolset_name browser", use)
 	}
-
-	t.Run("request", func(t *testing.T) { checkRequest(t, fake.requests[0]) })
-
-	t.Run("navigate result", func(t *testing.T) {
-		req := fake.requests[1].body
-		messages := req["messages"].([]any)
-		// The member's tool_use goes back as it came, toolset_name included.
-		use := messages[1].(map[string]any)["content"].([]any)[0].(map[string]any)
-		if use["toolset_name"] != "browser" {
-			t.Errorf("echoed tool_use = %v, want toolset_name browser", use)
-		}
-		result := lastToolResult(t, req)
-		if result["toolset_name"] != "browser" || result["is_error"] != nil {
-			t.Errorf("tool_result = %v, want toolset_name browser and no is_error", result)
-		}
-		content := result["content"].([]any)
-		state := content[len(content)-1].(map[string]any)
-		tab := state["tabs"].([]any)[0].(map[string]any)
-		if state["type"] != "browser_state" || tab["url"] != productPage || tab["title"] != "Test Switch - Shop" ||
-			tab["active"] != true {
-			t.Errorf("last content block = %v, want browser_state for the product page", state)
-		}
-	})
-
-	t.Run("read_page result", func(t *testing.T) {
-		text := firstText(t, lastToolResult(t, fake.requests[2].body))
-		if !strings.Contains(text, `button "Sold out" [ref_`) {
-			t.Errorf("read_page text does not list the Sold out button with a ref:\n%s", text)
-		}
-	})
-
-	t.Run("javascript_exec result", func(t *testing.T) {
-		if text := firstText(t, lastToolResult(t, fake.requests[3].body)); text != "sold out" {
-			t.Errorf("javascript_exec text = %q, want %q", text, "sold out")
-		}
-	})
+	result := lastToolResult(t, req)
+	if result["toolset_name"] != "browser" || result["is_error"] != nil {
+		t.Errorf("tool_result = %v, want toolset_name browser and no is_error", result)
+	}
+	content := result["content"].([]any)
+	state := content[len(content)-1].(map[string]any)
+	tab := state["tabs"].([]any)[0].(map[string]any)
+	if state["type"] != "browser_state" || tab["url"] != productPage || tab["title"] != "Test Switch - Shop" ||
+		tab["active"] != true {
+		t.Errorf("last content block = %v, want browser_state for the product page", state)
+	}
 }
 
 func TestExploreTellsClaudeWhyARecipeReturnedNothing(t *testing.T) {

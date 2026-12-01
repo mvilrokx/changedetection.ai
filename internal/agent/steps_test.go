@@ -85,7 +85,7 @@ func TestStepLogRecordsStepsInOrder(t *testing.T) {
 	log := NewStepLog(s, func() time.Time { return at.Add(500 * time.Millisecond).In(time.FixedZone("CET", 3600)) })
 
 	for _, text := range []string{"Opened https://shop.example/", "Read the page"} {
-		if err := log.Step(ctx, c.ID, text); err != nil {
+		if err = log.Step(ctx, c.ID, text); err != nil {
 			t.Fatalf("Step(%q): %v", text, err)
 		}
 	}
