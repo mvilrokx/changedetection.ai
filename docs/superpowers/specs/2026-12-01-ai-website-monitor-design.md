@@ -1,6 +1,7 @@
 # AI website monitor: design
 
-Date: 2026-12-01. Status: design approved in conversation; this document is awaiting review.
+Date: 2026-12-01. Status: design approved in conversation. Revision 2 includes the findings of an independent review
+(Claude Fable 5.1). This document is awaiting the user's review.
 
 ## 1. Goal
 
@@ -16,11 +17,14 @@ user-facing features are a good reference. Its fetching and browser approach is 
 
 ### What the spike established
 
-The spike ran on 2026-11-30. Its code is in `spike/`.
+The spike ran on 2026-11-30. Its code is currently in the repo root and moves to `spike/` in the first implementation
+step.
 
 - **Getting past bot protection.**
-  - Debian Chromium in a Docker container, headless or headed, loads firewalla.com without the Cloudflare challenge.
+  - Debian Chromium in a Docker container, headed under Xvfb, loads firewalla.com without the Cloudflare challenge.
   - `curl` from the same machine gets `403` with `cf-mitigated: challenge`.
+  - Headless page loads and routine checks also passed. But the spike's Opus explorations all ran **headed**, and
+    headless Chromium sends `HeadlessChrome` in its User-Agent.
 - **Answers.** Claude Opus 5.5, driving that browser through the browser use toolset, answered correctly:
   - Switch SE: OUT_OF_STOCK.
   - Switch X: IN_STOCK.
@@ -37,6 +41,15 @@ The spike ran on 2026-11-30. Its code is in `spike/`.
   - A recipe that loads only a data file takes about 0.8 s, so about 78 checks a minute one at a time. Running more
     at once was *slower* overall.
 
+**Not validated by the spike.** The first implementation step is a walking skeleton that checks these (see section
+10):
+- the proxy hop
+- chromedp
+- accessibility-tree `read_page`
+- gVisor
+- the laptop's network
+- a site harder than a Shopify store
+
 ## 2. Scope
 
 ### In v1
@@ -44,19 +57,22 @@ The spike ran on 2026-11-30. Its code is in `spike/`.
 - **Monitors:** create one from a question and a URL, explore it, confirm it, then list, pause, resume, check now,
   re-explore and delete.
 - **Dashboard:** a live status overview through Datastar SSE.
-- **Locked to one site:** each monitor is locked to the URL's site (its registrable domain and subdomains).
-- **The question is the condition.** Exploration turns it into a "notify when" condition, which the user can edit at
-  confirmation.
+- **Locked to one site:** each monitor is locked to the URL's site (its registrable domain and subdomains). The lock
+  is enforced on every navigation, including redirects and clicked links, and on every recipe run.
+- **The question is the condition.** Exploration turns it into a "notify when" condition, which the user can edit.
 - **Interval:** proposed by Claude and editable, with a minimum of 5 minutes and ±10% jitter.
-- **Self-repair:** a broken recipe triggers re-exploration. The user is alerted only when repair fails. There is also
-  a weekly re-check.
+- **Self-repair:** a broken recipe triggers re-exploration. The user is alerted only when repair fails, or when a
+  monitor has gone stale.
+- **A weekly cross-check:** cheap, run by Haiku, and escalated to Opus only when the answers disagree.
 - **Notifications:** shoutrrr, with global defaults and a per-monitor override.
   - The model writes the message text.
   - Retries survive restarts. Failures are visible in the UI.
   - Mute is supported.
 - **History:** a timeline of answer changes, notifications, repairs and errors. Explorations include a screenshot.
-- **Cost controls:** a monthly AI budget with alerts at 80% and 100%. Cost is shown per monitor.
-- **One local user. No login:** the app is reachable only on localhost and protected by Host, Origin and CSRF checks.
+- **Cost controls:** a monthly AI budget kept as an append-only spend ledger, with alerts at 80% and 100%. Cost is
+  shown per monitor.
+- **One local user. No login:** the app is reachable only on localhost and protected by Host and cross-origin checks.
+- **Requires Docker 28 or newer.** Older versions let LAN hosts reach ports published on `127.0.0.1`.
 
 ### Out of v1
 
@@ -64,7 +80,8 @@ The spike ran on 2026-11-30. Its code is in `spike/`.
 - Groups and tags, time-of-day windows, RSS, a REST API or MCP server, import/export, price charts.
 - Pages behind a login. That would need a container per monitor, which v1 doesn't build.
 - Per-monitor host allowlists in the proxy. v1 allows any public host.
-- Running on a server or behind HTTPS. The same stack would run there, but v1 doesn't support it.
+- Running on a server or behind HTTPS.
+- Configurable worker counts.
 
 ### Gap analysis against changedetection.io (0.71.1)
 
@@ -74,6 +91,7 @@ The features we take on, and how:
 - **Pause and mute.**
 - **History.**
 - **AI cost controls.**
+- **Error alerts:** our version is self-repair plus stale and broken alerts.
 
 Things we deliberately don't need, because Claude replaces them:
 - the filter, trigger and condition settings
@@ -87,46 +105,60 @@ fixed, user-configured fetch. Here Claude decides what to fetch and extract, and
 
 ### Containers
 
-All three are started by one `docker compose up` and work on Docker Desktop (Mac/Windows) and on Linux.
+All three are started by one `docker compose up` and work on Docker Desktop (Mac/Windows) and on Linux. Docker 28 or
+newer is required.
 
 ```
                  127.0.0.1:9999 only
  your browser ───────────────────────► app ──────────────► internet (Claude API, notification services)
-                                        │ CDP, network "sandbox" (internal: no route out)
+                                        │ CDP, network "sandbox" (internal, fixed subnet, no route out)
                                         ▼
                                      browser ────► proxy ────► public websites
-                                                    ✗ loopback, private, link-local, the host
+                                                    ✗ loopback, private, link-local, the host, reserved ranges
 ```
 
 **`app`: one Go binary**
-- **Network:** port 9999, published as `127.0.0.1:9999:9999`. It sits on network `sandbox` and on a normal network
-  with internet access.
+- **Networks:**
+  - Port 9999, published as `127.0.0.1:9999:9999`.
+  - `sandbox`, used only to reach the browser's CDP forwarder.
+  - A normal network with internet access.
+- **The UI listener drops every connection whose source address is in the `sandbox` subnet.** That subnet is fixed
+  in `compose.yaml`. This means a compromised browser can't reach the UI, which Host and cross-origin checks alone
+  would not prevent, since a raw client can forge headers.
 - **What it does:** the web UI, the scheduler, the workers, the exploration loop, the judge, notifications.
 - **Storage:** SQLite plus screenshots, on volume `data`, mounted at `/data`.
 - **The only container with secrets:**
   - `ANTHROPIC_API_KEY`, from `.env`.
   - The notification URLs, stored in SQLite.
 
-**`browser`: Debian `chromium`, headless (new headless mode)**
-- **Network:** only on `sandbox`, which is `internal: true`, so the container has no route to the internet.
+**`browser`: a pinned Debian `chromium` package, run headed under Xvfb (the configuration the spike validated)**
+- **Network:** only on `sandbox`, which is `internal: true` and has `com.docker.network.bridge.gateway_mode_ipv4:
+  isolated`, so it can't reach host services through the bridge gateway. The walking skeleton verifies this option.
 - **Contents:** no secrets, no mounts from the host.
 - **Chromium flags:**
   - `--proxy-server=http://proxy:3128`
   - `--proxy-bypass-list=<-loopback>`: even loopback goes to the proxy, which refuses it. This protects the
     DevTools port.
-  - `--force-webrtc-ip-handling-policy=disable_non_proxied_udp`
-  - `--window-size=1280,720` at device scale factor 1
+  - `--webrtc-ip-handling-policy=disable_non_proxied_udp`
+  - `--remote-debugging-port=9222`, which binds loopback only
   - No `--remote-allow-origins`, so pages can't open CDP WebSockets.
-- **CDP** is reachable on `sandbox` only, by `app`.
+- **The CDP forwarder** (`socat` in the browser container):
+  - It listens only on the container's `sandbox` address, port 9223, and forwards to `127.0.0.1:9222`.
+  - It's needed because Chromium ignores `--remote-debugging-address`.
+  - The app connects by IP address, because CDP rejects a `Host: browser:9222` header.
 - **Hardening:**
+  - `init: true` and `shm_size: 1gb`
   - a non-root user
   - a read-only root filesystem, with `tmpfs` for `/tmp` and the profile directory
   - `cap_drop: [ALL]` and `no-new-privileges`
-  - memory and CPU limits, configurable, defaulting to 2 GB and 2 CPUs
+  - memory and CPU limits, defaulting to 2 GB and 2 CPUs
   - `--no-sandbox`: the container is the sandbox. Isolation comes from gVisor where it's available (an optional
     compose override, `runtime: runsc`, Linux only), or from Docker Desktop's VM otherwise.
-- **Restarts:** `restart: always`. The app recycles the browser about every hour, while no check is running, by
-  sending CDP `Browser.close`. Docker then starts a fresh one.
+- **Restarts:**
+  - The container's main process is Chromium, under `xvfb-run`, so the container exits when Chromium does.
+    `restart: always` then starts a fresh one.
+  - About every hour, while no check is running, the app sends CDP `Browser.close` to recycle it. This limits how
+    long a compromised or leaking browser lives.
 
 **`proxy`: a small Go HTTP forward proxy with CONNECT support (`cmd/proxy`)**
 - **Network:** on `sandbox` and a network with internet access. It's the browser's only way out.
@@ -134,38 +166,43 @@ All three are started by one `docker compose up` and work on Docker Desktop (Mac
 - **How it checks a connection:**
   1. Resolve the hostname.
   2. Refuse if *any* resolved address is non-public. That means:
-     - loopback
+     - loopback and `0.0.0.0/8`
      - RFC 1918 private ranges
      - `100.64.0.0/10`
      - link-local `169.254.0.0/16` and `fe80::/10`
      - `fc00::/7`
-     - multicast and unspecified addresses
+     - multicast, unspecified and reserved addresses, including `240.0.0.0/4`
+     - NAT64 `64:ff9b::/96`, 6to4 `2002::/16` and Teredo `2001::/32`
+     - IPv4-mapped IPv6 addresses, checked as IPv4
      - Docker's host gateway
   3. Connect to the vetted IP itself, never re-resolving it, so DNS rebinding doesn't work.
 - **Allowed in v1:** every other public host. Pages need CDNs, and per-monitor allowlists come later.
-- **Logging:** it logs every connection.
+- **Logging:** it logs every connection with its host. This is where to look for "which hosts did a check touch?"
+- **Testing:** a test-only environment variable, `PROXY_ALLOW_CIDRS`, lets integration tests reach local test pages.
+  `compose.yaml` never sets it.
 
 ### Who limits what
 
 | Threat | Limits |
 | --- | --- |
-| Claude | The tool list is browser-only, 11 actions. `navigate` is locked to the monitor's site. `javascript_exec` only runs on that site. There are turn, time and cost limits per exploration. |
-| A malicious page | The browser container and the proxy, plus gVisor or Docker Desktop's VM. The page can't reach the app or the host. Recipe JavaScript only ever runs inside the browser container. |
-| Other sites in the user's normal browser | The app listens on localhost only. It rejects any Host other than `localhost:9999` or `127.0.0.1:9999` (port configurable), checks Origin on state-changing requests, and requires CSRF tokens. The monthly budget is a hard spending ceiling. |
+| Claude | The tool list is browser-only, 9 actions. The site lock is checked before `navigate` and on the main-frame URL after every action. `javascript_exec` only runs on the site. There are turn, time and cost limits per exploration. |
+| A malicious page | The browser container, the proxy, and the isolated gateway, plus gVisor or Docker Desktop's VM. The page can't reach the app UI (source-subnet drop), the host or the LAN. Recipe JavaScript only ever runs inside the browser container. |
+| Other sites in the user's normal browser | The app listens on localhost only. It rejects any Host other than `localhost:9999` or `127.0.0.1:9999` (port configurable), and Go's `http.CrossOriginProtection` checks state-changing requests. The monthly budget is a hard spending ceiling. |
+| Leaking secrets | Notification URLs carry tokens. Every error from shoutrrr is redacted before it's stored or logged, replacing each configured URL's credentials and path with `***`. The API key is never logged or shown. |
 
 ### Go packages
 
 ```
 cmd/app/            app entry point
 cmd/proxy/          egress proxy entry point
-internal/web/       handlers, Datastar SSE streams, templ components, Host/Origin/CSRF checks
+internal/web/       handlers, Datastar SSE streams, templ components, Host / cross-origin checks, listener filter
 internal/store/     SQLite (modernc.org/sqlite, WAL); goose migrations (embedded) and sqlc queries
-internal/scheduler/ due-check selection, workers, per-site spacing
-internal/agent/     exploration loop, report_result tool, pricing, cost and budget gate
-internal/browser/   chromedp driver: contexts, actions, accessibility-tree read_page, recipe runner
-internal/policy/    site lock, URL parsing, non-public address rules (shared by app and proxy)
-internal/judge/     Haiku judge
-internal/notify/    shoutrrr sender and retry queue
+internal/scheduler/ due-check selection, workers, per-site spacing, exploration queue with priorities
+internal/agent/     exploration loop, report_result tool, pricing, spend ledger, budget gate
+internal/browser/   chromedp driver: contexts, actions, accessibility-tree read_page, site-lock checks, recipe runner
+internal/policy/    site lock (normalisation, IDNA, public suffix), non-public address rules (shared by app and proxy)
+internal/judge/     Haiku judge (change judging, condition re-evaluation, weekly cross-check)
+internal/notify/    shoutrrr sender, retry queue, error redaction
 internal/events/    in-app event bus
 web/static/         CSS and a pinned datastar.js, embedded in the binary
 deploy/             Dockerfiles (app, browser, proxy), compose.yaml, compose.gvisor.yaml
@@ -184,7 +221,7 @@ spike/              the 2026-11-30 Python spike, for reference; not built or shi
 | `modernc.org/sqlite` | SQLite |
 | `github.com/sqlc-dev/sqlc` | build-time tool: Go code from SQL queries |
 | `github.com/pressly/goose/v3` | migrations |
-| `golang.org/x/net/publicsuffix` | registrable domains |
+| `golang.org/x/net/publicsuffix` and `golang.org/x/net/idna` | registrable domains |
 
 **Database access uses sqlc, not an ORM.**
 - Queries are plain SQL in `internal/store/queries/*.sql`.
@@ -193,155 +230,204 @@ spike/              the 2026-11-30 Python spike, for reference; not built or shi
 - The generated Go code is committed.
 - `sqlc generate` and `templ generate` are the project's two code-generation steps.
 
-The Go SDK has every browser toolset type: `BetaBrowserToolset20260801Param`, the member input types, and
-`BetaBrowserStateBlockParam`. It has **no** driver helper; those exist in Python and TypeScript only. So
-`internal/agent` and `internal/browser` implement the client side of the tool themselves, following the wire contract
-in section 5.
+The Go SDK has every browser toolset type: `BetaBrowserToolset20260801Param`, the member input types,
+`BetaBrowserStateBlockParam`, and `ToolsetName`. It has **no** driver helper, and its tool runner dispatches by name
+only. So `internal/agent` and `internal/browser` implement the client side of the tool themselves, following the wire
+contract in section 5.
 
 ## 4. Monitor lifecycle
 
 ```
   create ──► exploring ──► awaiting_confirmation ──► active ◄────► paused
                 │                                     │  ▲
-                ▼                                     ▼  │ repaired
-        exploration_failed                         repairing ──► broken (alert)
+                ▼                                     ▼  │ repaired, or re-explore succeeded
+        exploration_failed                         repairing ──► broken ──(re-explore succeeds)──► active
         (reason shown, retry)
 ```
 
 1. **Create.**
    - The user gives a question and a URL.
-   - The URL must be `http(s)` and must not resolve to a non-public address.
-   - The monitor's **site** is the URL host's registrable domain, from the public suffix list. Navigation is allowed
-     on that domain and its subdomains.
-2. **Explore** (Opus; see section 5). It ends with a structured `report_result`:
-   - `answer`
-   - `condition`, a "notify when" sentence
-   - `condition_met`
-   - `recipe {url, extract_js}`
-   - `interval_minutes`
-   - `interval_reason`
-   - `blocked`
-   
-   The app **runs the recipe itself** before accepting it (see section 5). The extracted string it gets back is
-   stored as the monitor's last extract.
-   
-   If `blocked` is true, or the exploration hits a limit or a refusal, the status becomes `exploration_failed`, with
-   the reason shown.
+   - The URL must be `http(s)`.
+   - The host is **normalised**: lowercased, trailing dot removed, IDNA-encoded.
+   - IP-literal hosts are rejected, as is any host that resolves to a non-public address.
+   - The monitor's **site** is the normalised host's registrable domain, from the public suffix list.
+2. **Explore** (Opus; see section 5). It ends with a structured `report_result`.
+   - If `blocked` is true, or the exploration hits a limit or a refusal, the status becomes `exploration_failed`,
+     with the reason shown.
+   - Otherwise the app **runs the recipe itself** before accepting it (see section 5). The extracted string it gets
+     back becomes the monitor's `last_extract`.
 3. **Confirm.**
    - The user sees the answer, the condition (editable), the interval (editable, minimum 5 minutes), the screenshot
      and the recipe.
-   - They then choose **Start monitoring**, which sets the status to `active`, or **Discard**.
+   - They then choose **Start monitoring**, which sets the status to `active` and records the exploration's answer
+     as the baseline without notifying. Or they choose **Discard**.
 4. **Routine check.**
-   1. Run the recipe in a fresh context. Page load is limited to 30 s; the extraction is retried for up to 15 s while
-      it returns empty.
-   2. If the extract, trimmed, equals the last extract, record `unchanged` and stop. **There is no model call.**
-   3. If the extract changed, the judge returns `{condition_met, answer, answer_changed, message,
-      extract_answers_question}`. The check records the answer and `condition_met`, and the extract becomes the new
-      last extract.
-   4. Decide whether to notify. Under the monitor's rule `becomes_true` (the default), notify when `condition_met`
-      goes from false to true. Under `any_change`, notify when `answer_changed` is true.
-   5. A **recipe failure** is any of:
-      - a JavaScript exception
-      - an empty or `null` result after the retry window
-      - an HTTP status of 400 or above for the recipe URL
-      - `extract_answers_question = false`
-      
-      **Two consecutive** recipe failures start a **repair**. `consecutive_failures` goes back to 0 after any
-      successful routine check, whether `unchanged` or `changed`.
-   6. **Transient errors** don't count toward repair. They are a timeout, a network error, or the browser
-      restarting.
-5. **Repair.**
-   - An Opus exploration starts from the recipe URL, with the old recipe and the last answer as context.
-   - On success, the new recipe replaces the old one (the old one is kept, retired) and the status returns to
+   1. **Run the recipe** in a fresh context.
+      - Page load is limited to 30 s.
+      - The main-frame URL must still be on the site once it has loaded. A redirect off the site counts as a recipe
+        failure.
+      - The extraction is retried for up to 15 s while it throws or returns empty.
+   2. **Classify the outcome.**
+      - **Transient:** a timeout, a network error, the browser restarting, or HTTP 403, 429 or 5xx on the recipe URL.
+      - **Recipe failure:** a JavaScript exception or an empty or `null` result after the retry window, another HTTP
+        4xx, or a redirect off the site.
+      - **OK:** anything else.
+   3. **Unchanged.** If the extract, trimmed, equals `last_extract`, record `unchanged` and stop. **There is no model
+      call.**
+   4. **Changed.** Run the recipe a second time. If the second result differs from the first, record a transient
+      error ("page still loading or flapping") and stop.
+   5. **Judge.** The judge returns `{condition_met, answer, answer_changed, message, extract_answers_question}`.
+      - If `extract_answers_question = false`: this is a **recipe failure**. The extract is **not** stored and
+        nothing is notified.
+      - Otherwise: **apply the observation** (below), and the extract becomes `last_extract`.
+   6. **Counters.**
+      - `consecutive_failures` goes up on a recipe failure and back to 0 on any OK outcome.
+      - **Two consecutive recipe failures** start a repair.
+      - Transient errors don't change the counter.
+5. **Repair** (Opus, starting from the recipe URL, with the old recipe and the last answer as context).
+   - **On success:** the new recipe replaces the old one (the old one is kept, retired). The status returns to
+     `active`. The exploration's answer is **applied as an observation**, so a stock change discovered by a repair
+     notifies as usual.
+   - **After 2 failed repair attempts in a row:** the status becomes `broken`, and an alert is sent.
+   - **More than 3 repairs (successful or not) in 7 days:** the status becomes `broken`. This stops a flapping site
+     from burning the budget.
+   - **Leaving `broken`:** a successful Re-explore makes the monitor `active` again. Delete is always available.
+6. **Weekly cross-check** (Haiku). This replaces a weekly full exploration, which would cost $0.52–$2.17 per monitor
+   per month.
+   1. Every 7 days, load `start_url` in a fresh context and take its visible text, truncated to 20,000 characters.
+   2. Ask the judge whether the condition is met, from that text.
+   3. If it agrees with `last_condition_met`, record "cross-check OK".
+   4. If it disagrees, queue an Opus **re-explore**. If that confirms the disagreement, its new recipe replaces the old
+      one and its answer is applied as an observation. If the re-explore fails, record it in the timeline and change
+      nothing.
+7. **Stale.** If no routine check has succeeded for max(24 h, 3 × interval), the monitor is flagged **stale** in
+   "Needs attention", and one notification is sent.
+   - The flag clears on the next successful check.
+   - Paused monitors never become stale.
+   - On resume, the stale timer starts again from the moment of resuming.
+8. **Pause, Check now, Re-explore, Delete, Edit condition.**
+   - **Pause:** no scheduled checks, repairs or cross-checks run while paused.
+   - **Check now:** queues a routine check right away. It works on paused monitors too. A paused monitor counts recipe
+     failures, but its repair waits until it's resumed.
+   - **Re-explore:** runs an exploration. The monitor keeps its status and recipe until the exploration succeeds. A
+     successful re-explore replaces the recipe, applies its answer as an observation, and sets a `broken` monitor to
      `active`.
-   - After **2 failed repair attempts**, the status becomes `broken` and an alert is sent.
-6. **Weekly re-check.**
-   - Every 7 days after a monitor's last successful exploration, run a full exploration.
-   - If its `condition_met` differs from the monitor's `last_condition_met`, replace the recipe and record the event
-     in the timeline. If the two agree, keep the recipe.
-   - If the re-check itself fails, record the failure in the timeline, keep the current recipe, and send no alert.
-7. **Pause, Check now, Re-explore, Delete.**
-   - Pause stops scheduling.
-   - Check now queues a routine check right away. It works on paused monitors too.
-   - Re-explore runs an exploration. The monitor keeps its status and recipe until the exploration succeeds. A
-     failed re-explore is recorded in the timeline and changes nothing else.
-   - Delete removes the monitor, its checks, its notifications and its screenshots.
+   - **Delete:** removes the monitor, its checks, notifications and screenshots. Spend ledger rows are kept, with
+     `monitor_id` set to null.
+   - **Edit condition:** the judge re-evaluates `condition_met` on `last_extract`. The result is stored as a baseline,
+     **without** notifying. The edit is refused, with a message, while the budget is used up.
+9. **App restart while an exploration is running:**
+   - A new monitor's exploration becomes `exploration_failed` ("app restarted").
+   - A repair returns the monitor to `active`, with `consecutive_failures` unchanged, so the next recipe failure
+     triggers repair again.
+   - A Re-explore or cross-check escalation is recorded as failed.
+
+### Applying an observation (one routine for every path)
+
+Every path that produces an `{answer, condition_met}` goes through `applyObservation(monitor, observation, source)`.
+The paths are: a judged routine check, a successful repair, a re-explore, and a cross-check escalation.
+
+`applyObservation`:
+1. Records the observation in the timeline, with its source.
+2. Evaluates the notify rule against the previous state:
+   - **`becomes_true`** (the default) fires when `condition_met` goes from false to true.
+   - **`any_change`** fires when the answer meaningfully changed. For a routine check that's the judge's
+     `answer_changed`. For explorations, the judge compares the old and new answers.
+3. Updates `last_answer` and `last_condition_met`.
+
+The **baseline** paths don't notify:
+- Start monitoring
+- Edit condition
 
 ### Data model (SQLite)
 
 | Table | Columns (main) |
 | --- | --- |
-| `monitors` | id, question, start_url, site, condition, interval_minutes, notify_rule (`becomes_true`/`any_change`), status, muted, notify_override_urls (nullable), current_recipe_id, last_extract, last_answer, last_condition_met, consecutive_failures, next_check_at, last_explored_at, created_at |
+| `monitors` | id, question, start_url, site, condition, interval_minutes, notify_rule (`becomes_true`/`any_change`), status, stale, muted, notify_override_urls (nullable), current_recipe_id, last_extract, last_answer, last_condition_met, consecutive_failures, last_success_at, next_check_at, last_crosscheck_at, last_unjudged_extract_hash, created_at |
 | `recipes` | id, monitor_id, url, extract_js, created_by_check_id, created_at, retired_at |
-| `checks` | id, monitor_id, kind (`routine`/`exploration`/`repair`/`recheck`), started_at, finished_at, outcome (`unchanged`/`changed`/`recipe_failure`/`transient_error`/`succeeded`/`failed`), answer, condition_met, cost_usd, error, hosts_contacted (JSON), screenshot_path |
-| `notifications` | id, monitor_id, check_id, kind (`condition`/`broken`/`budget`/`budget_exhausted_change`), title, message, status (`pending`/`sent`/`muted`/`failed`), attempts, next_attempt_at, last_error |
-| `settings` | default_notify_urls, monthly_budget_usd (default 10), routine_workers (default 2) |
+| `checks` | id, monitor_id, kind (`routine`/`exploration`/`repair`/`reexplore`/`crosscheck`), started_at, finished_at, outcome (`unchanged`/`changed`/`recipe_failure`/`transient_error`/`succeeded`/`failed`), answer, condition_met, error, screenshot_path |
+| `spend` | id, at, monitor_id (nullable, set to null on delete), check_id (nullable), model, input_tokens, cache_write_tokens, cache_read_tokens, output_tokens, cost_usd. **Append-only**: never updated or deleted. |
+| `notifications` | id, monitor_id, check_id, kind (`condition`/`broken`/`stale`/`budget`/`budget_exhausted_change`), title, message, status (`pending`/`sent`/`muted`/`failed`), attempts, next_attempt_at, last_error (redacted) |
+| `settings` | default_notify_urls, monthly_budget_usd (default 10) |
 
-The listen port is a deployment setting, not stored in the database: the env var `PORT`, default 9999.
-
-The history timeline is built from `checks` (answer changes, repairs, errors) and `notifications`. Monthly spend is
-the sum of `checks.cost_usd` for the current calendar month, in UTC.
+**Other definitions:**
+- The listen port is the env var `PORT`, default 9999.
+- Monthly spend is the sum of `spend.cost_usd` for the current calendar month, in UTC.
+- Retention: routine `unchanged` checks older than 30 days are deleted daily. All other checks are kept.
 
 ## 5. Exploration loop and browser driver
 
 ### The browser driver (`internal/browser`)
 
 **One check uses one browser context and one tab.**
-- CDP `Target.createBrowserContext` creates the context, and it's disposed at the end, so every check starts with no
-  cookies or storage.
-- The tab's `tab_id` is `tab-1`. Any extra target the page opens (a popup or new tab) is closed at once.
+- **Creating the context**, as raw CDP calls (the chromedp helper `WithNewBrowserContext` fails, as the review
+  verified):
+  - `Target.createBrowserContext`
+  - `Target.createTarget{url:"about:blank", browserContextId, newWindow:true}`
+  - `chromedp.WithTargetID`
+- **The viewport:** `Emulation.setDeviceMetricsOverride{width:1280, height:720, deviceScaleFactor:1, mobile:false}`.
+  The window size alone gives a 1280×633 viewport, as the review verified.
+- **The tab's `tab_id`** is `tab-1`.
+- **Anything the page opens:**
+  - Extra targets in the context (a popup or new tab) are closed at once.
+  - Downloads are denied (`Browser.setDownloadBehavior` set to `deny`).
+  - Native dialogs are dismissed automatically. The next result tells Claude "A dialog was dismissed: <type>".
+- **At the end,** the context is disposed, so every check starts with no cookies or storage.
+- **The site lock is checked after every action.** After each member call, the driver reads the main-frame URL. If
+  it's off the site (a redirect, a clicked link, `back`), the driver navigates the tab to `about:blank` and returns an
+  error result: "The page left <site>; it was closed. Stay on <site>."
 
-**Network attribution.** The driver records request hosts from CDP Network events. These are stored as
-`checks.hosts_contacted`.
-
-**The 11 enabled members** (everything else is disabled explicitly in `configs`):
+**The 9 enabled members** (everything else is disabled explicitly in `configs`):
 
 | Member | Notes |
 | --- | --- |
-| `navigate` | A URL, or `back`, `forward`, `reload`. A URL with no scheme gets `https://`. The URL policy is checked first. |
+| `navigate` | A URL, or `back`, `forward`, `reload`. A URL with no scheme gets `https://`. The site lock is checked before (for URLs) and after (for everything). |
 | `read_page` | Built from the accessibility tree (`Accessibility.getFullAXTree`). Lines look like `role "name" [ref_N]`. Refs are stable per tab until it navigates. Supports `filter`, `depth` and `ref`. Output is capped at 50,000 characters, and the output says so when it's cut. |
-| `find` | Up to 20 matches, in the same line format with refs. |
 | `get_page_text` | Visible text. |
 | `screenshot` | A 1280×720 PNG, returned as an `image` block. |
 | `scroll` | Implemented as described in the tool docs. |
-| `scroll_to` | Implemented as described in the tool docs. |
 | `left_click` | By ref or by coordinate. |
 | `form_input` | By ref. |
 | `wait` | 0 to 30 s. |
-| `javascript_exec` | Allowed only while the tab's URL is on the monitor's site. Output is capped at 10,000 characters. |
+| `javascript_exec` | Allowed only while the tab's URL is on the site. Output is capped at 10,000 characters. |
 
 ### Rules from the browser tool's wire contract
 
 These are followed exactly:
 - Calls are dispatched by the pair (`toolset_name`, `name`).
-- **A successful result** is text (or an `image` block for `screenshot`) followed by one `browser_state` block:
-  `{"type":"browser_state","tabs":[{"tab_id":"tab-1","title":…,"url":…,"active":true}]}`.
+- **A successful member result** is text (or an `image` block for `screenshot`) followed by one `browser_state`
+  block: `{"type":"browser_state","tabs":[{"tab_id":"tab-1","title":…,"url":…,"active":true}]}`.
   - Control characters and Unicode line and paragraph separators are stripped.
   - Fields are capped at 4,096 characters.
   - `state_changes` is never sent empty.
-- **An error result** has `is_error: true`, plain text in our own words, no `browser_state`, and no local paths.
-- **Batches:** run the calls in order and stop at the first failure. Every later call in the same turn gets exactly
-  `Not executed: an earlier action in this turn failed.` with `is_error: true` and `toolset_name` echoed.
-- **URL policy:** parse with `net/url`. Accept only `http` and `https` on the monitor's site. Never use string-prefix
-  checks.
+- **An error member result** has `is_error: true`, plain text in our own words, no `browser_state`, and no local paths.
+- **Batches:** run the calls in order and stop at the first failure.
+  - Every later **member** call in the same turn gets exactly `Not executed: an earlier action in this turn failed.`
+    with `is_error: true` and `toolset_name: "browser"`.
+  - A skipped **`report_result`** call gets an `is_error` result **without** `toolset_name`. The API rejects
+    `toolset_name` on results for calls that aren't members.
 
 ### The agent loop (`internal/agent`)
 
-**A manual loop.** The Go tool runner doesn't dispatch toolset calls, so the loop is written by hand.
+**A manual loop.** The Go tool runner dispatches by name only, so the loop is written by hand.
 - **Model:** `claude-opus-5-5`, effort `medium`, adaptive thinking (Opus 5.5's default; it can't be disabled).
+- **`max_tokens`:** 8,000.
 - **Tool choice:** `auto` (forced tool choice is rejected on Opus 5.5).
-- **Prompt caching:** top-level `cache_control: {type: "ephemeral"}`.
+- **Prompt caching:** top-level `cache_control`, built with the SDK's constructor
+  (`NewBetaCacheControlEphemeralParam()`). A zero-value struct is silently left out of the request, as the review
+  verified.
 - **Fallback:** server-side refusal fallback (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`).
-- **Tools:** the browser toolset entry with the 11 members, plus a custom tool `report_result` with `strict: true` and
-  this schema:
+- **Tools:** the browser toolset entry with the 9 members, plus a custom tool `report_result` with `strict: true`.
+  - The schema has no `minimum`, because strict schemas don't support it. Ranges are validated in code instead.
+  - `recipe` is nullable.
 
 ```json
 {
   "answer": "string",
   "condition": "string",
   "condition_met": "boolean",
-  "recipe": {"url": "string", "extract_js": "string"},
-  "interval_minutes": "integer >= 5",
+  "recipe": {"url": "string", "extract_js": "string"} | null,
+  "interval_minutes": "integer",
   "interval_reason": "string",
   "blocked": "boolean"
 }
@@ -352,35 +438,54 @@ These are followed exactly:
 - prefer the lightest page that answers it, such as a product-data URL, for the recipe
 - test the recipe with `javascript_exec`
 - never submit forms, sign up, log in or add to cart
-- wait out bot checks for up to about 30 s, then report `blocked`
+- wait out bot checks for up to about 30 s, then call `report_result` with `blocked: true` and `recipe: null`
 - never try to solve a CAPTCHA
 - call `report_result` to finish
 
-**Validating `report_result`.** The app checks that the recipe URL is on the site, then runs the recipe in a fresh
-context. It accepts the result only if the extract is non-empty and at most 2,000 characters. Otherwise it returns an
-error `tool_result` explaining why, and the loop continues.
+**Validating `report_result`.**
+- **With `blocked: true`:** accepted as a failure, and no recipe is required.
+- **Otherwise, all of these must hold:**
+  - `recipe` is present.
+  - `interval_minutes` is at least 5.
+  - The recipe URL passes the site lock.
+  - The app runs the recipe in a fresh context, and the extract is non-empty and at most 2,000 characters.
+- **If any fails,** the app returns an error `tool_result` explaining why, and the loop continues.
+
+**Ending without `report_result`.** If Claude ends its turn without calling it, the app sends one user message, "Call
+report_result to finish." If Claude ends a second time without it, the exploration fails.
 
 **Limits per exploration:** 25 turns, 5 minutes wall-clock, $0.50. Hitting any of them fails the exploration. A
 `refusal` stop reason fails it with the category shown.
 
-**Cost.**
-- `usage` is converted to dollars using the price table, which is kept in one place:
+### Cost
 
-  | | Input | Cache write | Cache read | Output |
+- **Pricing each attempt:** each response is priced per attempt from `usage.iterations`, at **each attempt's own
+  model**. With fallbacks, the top-level `usage` covers only the final attempt, and a fallback model may cost more.
+- **The price table** is kept in one place and lists every model that can appear in `usage.iterations`. Known as of
+  2026-11, per million tokens:
+
+  | | Input | Cache write (5-minute) | Cache read | Output |
   | --- | --- | --- | --- | --- |
   | Opus 5.5 | $4 | $5 | $0.20 | $20 |
   | Haiku 5.5 | $0.10 | | | $0.50 |
-
-  All prices are per million tokens.
-- The budget gate runs before every request and refuses it if the worst-case cost would exceed the monthly budget.
+  
+  Opus 5, a possible fallback model, costs $5 input and $25 output. Its cache rates, and the rates of any other
+  fallback model, are copied from the official pricing page when the table is implemented.
+  
+  An unknown model is an error: it's logged, and the call is priced at the highest rates in the table.
+- **The spend ledger:** every priced attempt is written to the append-only `spend` table.
+- **The budget gate:** before every request, it computes the worst case: the estimated input tokens at the input
+  price, plus `max_tokens` at the output price, both at the most expensive model the request can fall back to. It
+  refuses the request if spend plus that worst case would exceed the monthly budget.
 
 ### The judge (`internal/judge`)
 
-- **Model:** `claude-haiku-5-5`, effort `low`.
-- **Output:** structured output (`output_config.format`) with `{condition_met: bool, answer: string, answer_changed:
-  bool, message: string, extract_answers_question: bool}`.
-- **Input:** the question, the condition, the previous answer, and the new extract. The extract is wrapped as marked
-  page data, never as instructions.
+- **Model:** `claude-haiku-5-5`, effort `low`, with structured output (`output_config.format`).
+- **Three uses:**
+  - **Change judging:** returns `{condition_met, answer, answer_changed, message, extract_answers_question}`.
+  - **Condition re-evaluation:** after the user edits the condition.
+  - **The weekly cross-check:** from page text, and comparing old and new answers for `any_change`.
+- **Input:** page-derived text is always wrapped as marked page data, never as instructions.
 - **The message:** at most 500 characters, with control characters stripped.
 
 ## 6. Web UI (`internal/web`)
@@ -389,10 +494,10 @@ error `tool_result` explaining why, and the loop continues.
 
 | Page | Contents |
 | --- | --- |
-| `/` dashboard | Summary bar: counts by status, monthly spend against budget, browser health, next check. Filters: All, Needs attention (broken, `exploration_failed`, failed notifications), Paused. One row per monitor: question, site, current answer, a condition-met badge, status, "checked Xs ago", interval, and buttons for Check now, Pause/Resume, Delete. |
+| `/` dashboard | Summary bar: counts by status, monthly spend against budget, browser health, next check. Filters: All, Needs attention (broken, stale, `exploration_failed`, failed notifications), Paused. One row per monitor: question, site, current answer, a condition-met badge, status, "checked Xs ago", interval, and buttons for Check now, Pause/Resume, Delete. |
 | `/monitors/new` | Question and URL, then **Explore**. This redirects to the monitor page. |
-| `/monitors/{id}` | **Exploring:** a live feed of Claude's actions, cost so far, and Cancel. **Awaiting confirmation:** the answer, the editable condition and interval, the screenshot, the recipe (collapsible), and Start monitoring or Discard. **Active, paused or broken:** the current answer, the timeline, the last check's details (including hosts contacted), cost this month, settings (interval, notify rule, mute, notification override), and Pause, Check now, Re-explore and Delete. |
-| `/settings` | Default notification URLs with **Send test**, the monthly budget, routine workers, and whether the API key is set. The key is never displayed. |
+| `/monitors/{id}` | **Exploring:** a live feed of Claude's actions, cost so far, and Cancel. **Awaiting confirmation:** the answer, the editable condition and interval, the screenshot, the recipe (collapsible), and Start monitoring or Discard. **Active, paused, stale or broken:** the current answer, the timeline, the last check's details, cost this month, settings (interval, notify rule, mute, notification override, condition), and Pause, Check now, Re-explore and Delete. |
+| `/settings` | Default notification URLs with **Send test**, the monthly budget, and whether the API key is set. The key is never displayed. |
 
 **Live updates**
 - **One stream per page:** every page opens a long-lived SSE stream on load, using the Datastar Go SDK.
@@ -403,17 +508,20 @@ error `tool_result` explaining why, and the loop continues.
   - each notification change
   - each spend change
   
-  Each open stream re-renders only the affected pieces (a monitor row, the summary bar, the exploration feed,
-  the timeline) and sends them with `PatchElements`.
-- **Actions:** these are ordinary requests carrying a CSRF token, and they answer `204`. The result reaches **every**
-  open tab through the stream.
+  Each open stream re-renders only the affected pieces and sends them with `PatchElements` (or `PatchElementTempl`).
+- **Actions:** these are ordinary requests checked by `http.CrossOriginProtection`, and they answer `204`. The
+  result reaches **every** open tab through the stream.
 - **Reconnecting:** on connect or reconnect, the stream first sends the full current state of the page's pieces. No
   replay is needed.
 - **Times:** relative times ("checked 40s ago") are re-rendered every 15 s.
 
-**Rendering:** templ components, which escape output by default. Questions, answers, titles and messages are
-untrusted page-derived text. Styling is plain CSS with no frontend build step. A pinned `datastar.js` that matches the
-Go SDK's protocol version is embedded and served by the app.
+**Rendering**
+- templ components, which escape output by default.
+- **Page-derived text** (questions, answers, titles, messages) **is only ever placed in element content or plain
+  attributes, never inside a Datastar `data-*` expression.** Those expressions are JavaScript, and templ's HTML
+  escaping doesn't protect them.
+- Plain CSS, with no frontend build step.
+- A pinned `datastar.js` that matches the Go SDK's protocol version is embedded and served by the app.
 
 ## 7. Notifications and scheduling
 
@@ -422,28 +530,34 @@ Go SDK's protocol version is embedded and served by the app.
 **Targets:** the global default URLs, or the monitor's override, which replaces them.
 
 **What triggers a notification:**
-- the condition rule firing
+- the condition rule firing in `applyObservation`
 - a monitor turning `broken`
-- the budget reaching 80% and 100%
-- an extract change while the budget is used up. The message is then a fixed text: "something changed on <monitor>,
-  but the AI budget is used up; open the app".
+- a monitor turning stale
+- the budget reaching 80% and 100%, each at most once per calendar month
+- an extract change while the budget is used up. The message is then a fixed text, sent once per distinct extract
+  (tracked through `last_unjudged_extract_hash`): "something changed on <monitor>, but the AI budget is used up; open
+  the app".
 
-A muted monitor records the notification with status `muted` and doesn't deliver it. The 80% and 100% budget alerts
-are each sent at most once per calendar month.
+A muted monitor records the notification with status `muted` and doesn't deliver it.
 
 **Delivery:**
 1. Every notification is written to SQLite first.
 2. A sender sends it.
 3. Retries come after 1 min, 5 min, 30 min and 2 h. After that it's marked `failed` and shown under "Needs attention".
 
+Error text is **redacted** before it's stored or logged.
+
 ### Scheduling (`internal/scheduler`)
 
 - **When a check is due:** `next_check_at` is the last check's time plus the interval, plus or minus up to 10% random
   jitter. The scheduler picks up due monitors every few seconds.
-- **Worker pools:**
-  - **Routine checks:** `routine_workers` at a time (default 2).
-  - **Explorations, repairs and re-checks:** 1 at a time, queued.
-- **Per-site politeness:** never two checks on the same site at once, and at least 30 s between checks on the same
+- **Worker pools,** fixed in v1:
+  - **Routine checks:** 2 at a time.
+  - **Explorations:** 1 at a time. The queue is **prioritised**:
+    1. user-initiated work (creating a monitor, Re-explore)
+    2. repairs
+    3. cross-check escalations
+- **Per-site politeness:** never two checks on the same site at once, and at least 10 s between checks on the same
   site.
 - **Browser health:** before each check, the app sends a CDP version call. If the browser is down, the check waits up
   to 60 s for Docker to restart it, then records a transient error.
@@ -453,75 +567,101 @@ are each sent at most once per calendar month.
 ### Budget
 
 - **Default:** $10 a month.
-- **At 100%:** every model call stops: exploration, repair, re-check and the judge. Routine browser-only checks
-  continue.
-- **An extract change while the budget is used up** sends the fixed notification above. The new extract is not
-  stored as the last extract, so the change is judged once the budget allows.
+- **At 100%:** every model call stops: exploration, repair, re-explore, the judge and the cross-check. Routine
+  browser-only checks continue.
+- **An extract change while the budget is used up:**
+  - It sends the one-time notification above.
+  - The new extract is **not** stored as `last_extract`, so the change is judged once the budget allows.
 
 ## 8. Error handling
 
 | Kind | Examples | Effect |
 | --- | --- | --- |
-| Transient | timeout, network error, browser restarting | Recorded. Doesn't count toward repair. The next check runs as scheduled. |
-| Recipe failure | JavaScript exception, empty result, HTTP status 400 or above, judge says the extract doesn't answer the question | Counts toward repair (rule in section 4). |
+| Transient | timeout, network error, browser restarting, HTTP 403/429/5xx on the recipe URL, a changed extract that didn't repeat | Recorded. Doesn't change the failure counter. Persistent transients surface through the **stale** flag. |
+| Recipe failure | a JavaScript exception or empty result after the 15 s window, another HTTP 4xx, a redirect off the site, the judge says the extract doesn't answer the question | Counts toward repair (section 4). |
 | Claude API | 429/5xx: the SDK retries twice, then it's treated as transient. 400: a bug in our code, so fail the exploration and log the full error. `refusal`: fail with the category shown. A limit reached: fail with the limit named. | Shown on the monitor. |
 | Start-up | no API key, migration failure, browser unreachable | A red banner in the UI plus a log line. With no key, AI features are disabled and routine checks still run. |
 
-Logging is structured (`log/slog`) to stdout. Nothing is silently swallowed.
+Logging is structured (`log/slog`) to stdout. Secrets are redacted. Nothing is silently swallowed.
 
 ## 9. Testing
 
 Tests come first throughout (TDD).
 
 **Unit tests:**
-- the site lock and URL policy: schemes, backslashes, lookalike domains, ports
-- the non-public address rules (IPv4, IPv6, mapped addresses)
-- building `browser_state` (sanitising, caps, never-empty `state_changes`)
-- stop-at-first-failure, including the exact skip text
-- `report_result` validation
-- pricing and the budget gate
-- jitter bounds and per-site spacing
-- the notification retry schedule
-- the notify-rule decisions
-- the judge's output handling
+- **The site lock:** normalisation (case, trailing dot, IDNA), IP literals, schemes, backslashes, lookalike domains,
+  ports, and the public suffix behaviour.
+- **The non-public address rules:** every listed range, IPv4-mapped addresses.
+- **Wire contract:** building `browser_state` (sanitising, caps, never-empty `state_changes`); stop-at-first-failure,
+  including the exact skip text and no `toolset_name` on a skipped `report_result`.
+- **`report_result` validation:** a blocked report, an interval below 5, a recipe off the site, a recipe that returns
+  empty.
+- **`applyObservation`** on every path, both notify rules, and the baselines that don't notify.
+- **Failure classification and counters:** repair triggers and caps, broken and stale.
+- **Pricing:** per-attempt pricing from `usage.iterations`, the spend ledger and the budget gate's worst case.
+- **Scheduling:** jitter bounds, per-site spacing, exploration queue priorities.
+- **Notifications:** the retry schedule, error redaction, once-per-extract budget messages.
 
-**Integration tests, using Docker and no API:**
-- Every enabled member against local test pages in a real Chromium:
+**Integration tests, using Docker and no API.** Local test pages are reachable through `PROXY_ALLOW_CIDRS`.
+- **The driver:** every enabled member in a real browser container:
   - refs
   - clicks
   - `form_input`
-  - screenshots
+  - 1280×720 screenshots
   - the `javascript_exec` site gate
-  - popups closing
-  - recipe runner timeouts
-- The proxy refusing `127.0.0.1`, `10.0.0.0/8`, `169.254.169.254`, `::1` and the host gateway, while allowing a
-  public host.
+  - the after-action site check (a redirect and a link off the site)
+  - popups closing, downloads denied, dialogs dismissed
+  - recipe runner timeouts and retries
+- **The proxy:**
+  - It refuses `127.0.0.1`, `0.0.0.0`, `10.0.0.0/8`, `169.254.169.254`, `::1`, IPv4-mapped private addresses and the
+    host gateway.
+  - A test resolver that answers public, then private, can't get through.
+  - A public host is allowed.
+- **Compose-level isolation,** run from inside the browser container:
+  - It can't reach the app's UI port, the host gateway, a LAN address or the metadata IP.
+  - It can reach a public host only through the proxy.
 
-**The agent loop against a fake Claude:** recorded API responses are replayed through the real loop and driver. This
-covers a successful exploration, a recipe rejected then fixed, a refusal, and hitting the turn limit.
+**The agent loop against a fake Claude:** recorded API responses are replayed through the real loop and driver,
+covering:
+- a successful exploration
+- a recipe that's rejected, then fixed
+- a blocked report
+- ending without `report_result`
+- a refusal
+- the turn limit
+- a repair that discovers a condition change and notifies
+- a fallback attempt priced at the fallback model's rate
 
-**Live acceptance test (opt-in, about $0.30):**
-- The Switch SE gives a not-met condition and a working recipe.
-- The Switch X gives a met condition and a working recipe.
-- One routine check on each gives `unchanged`.
+**Live acceptance test (opt-in, about $0.30):** explore the Switch SE and the Switch X. Each must produce a
+`condition_met` that **matches the store's product JSON at test time**, fetched through the proxied browser, plus a
+working recipe. Then one routine check on each gives `unchanged`.
 
 **UI:**
 - Playwright screenshots of every page.
 - A test that starts a check and sees the dashboard row update over SSE.
-- A test that a request with a foreign Host or Origin, or without a CSRF token, is rejected.
+- A test that a request with a foreign Host or a cross-origin request is rejected.
 
-## 10. Risks and open questions
+## 10. Risks and the first step
 
-- **gVisor overhead.** gVisor's CPU cost on a CPU-bound Chromium hasn't been measured. Measure it early. If it's
-  too slow, the browser container falls back to Docker's default runtime, and Docker Desktop's VM remains the
-  isolation layer.
-- **The CDP port.** Exposing it on `sandbox` with new headless Chromium may need a small forwarder inside the
-  browser container if Chromium won't bind a non-loopback address. Settle this at the start of implementation.
-- **Harder sites.** Only one site has been tested, a Shopify store. Ticket sellers have heavier bot protection and
-  messier pages, so explorations may cost more and recipes may break more often.
+**First implementation step: a walking skeleton in the target configuration.** Before any feature work, build the
+three containers and run a single exploration and routine check end to end against firewalla.com **and one harder
+site**, for example a ticket seller. It must confirm:
+- headed Debian Chromium under Xvfb behind the proxy still gets past Cloudflare
+- the CDP forwarder, connecting by IP
+- raw-CDP contexts with `newWindow:true`, on Debian's Chromium build
+- `read_page` from the accessibility tree working for Claude
+- the isolated gateway option on Docker Desktop and on Linux
+- gVisor's CPU overhead on Linux, measured. If it's too slow, the browser falls back to Docker's default runtime,
+  and Docker Desktop's VM remains the isolation layer.
+
+**Remaining risks**
+- **Harder sites.** Ticket sellers have heavier bot protection and messier pages. Explorations may cost more, and
+  recipes may break more often. The repair cap and stale alerts keep this visible and bounded.
 - **Prompt injection.** A page could steer Claude's answer or recipe. The damage is limited to wrong answers and
-  notifications for that monitor. Mitigations: the app-run recipe validation, the weekly re-check, the locked site,
-  no `type` or `key`, and the proxy rules.
+  notifications for that monitor. Mitigations: the app-run recipe validation, the weekly cross-check, the site lock on
+  every navigation, no `type` or `key`, and the proxy rules.
 - **Data leaving through the browser.** The v1 proxy allows any public host. The browser holds no secrets, so the
   exposure is public page content only.
+- **Standing cost.** Explorations cost about $0.12 each, plus repairs. The Haiku cross-check costs well under $0.01
+  per monitor per week. A $10 budget covers dozens of monitors, unless sites break often.
 - **Prices** are as of 2026-11 and live in one table.
