@@ -8,11 +8,16 @@ test:
 	go test ./...
 
 # The host has no route into the sandbox network, so these run in a container on it, with modules from the host's cache.
+# Integration tests need the test stack: test pages, and a proxy that allows them. Pass GOFLAGS=-p=1 on hosts with
+# little memory, where a parallel compile of the SDK is killed.
+test-stack:
+	sudo -E docker compose -f deploy/compose.yaml -f deploy/compose.test.yaml up -d --build
+
 test-integration:
 	sudo docker run --rm --network monitor_sandbox \
 		-v "$(CURDIR)":/src -w /src \
 		-v "$(shell go env GOMODCACHE)":/go/pkg/mod:ro \
-		-e GOPROXY=off -e GOTOOLCHAIN=local \
+		-e GOPROXY=off -e GOTOOLCHAIN=local -e GOFLAGS="$(GOFLAGS)" \
 		golang:1.26 go test -tags integration ./...
 
 # One live exploration, which costs money: make skeleton ARGS='<start-url> "<question>"'. It joins the sandbox network

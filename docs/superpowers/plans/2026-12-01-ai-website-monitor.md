@@ -79,6 +79,13 @@ func (j *Judge) AnswersDiffer(ctx context.Context, oldAnswer, newAnswer, questio
 // internal/monitor (lifecycle service; the domain logic lives here, not in the handlers)
 func (s *Service) ApplyObservation(ctx context.Context, m store.Monitor, o Observation, src Source) error
 
+// internal/spend (shared by the explorer and the judge)
+func Attempts(msg anthropic.BetaMessage) []Attempt
+func WorstCase(model string, estInputTokens, maxTokens int64) float64
+func (g *Gate) Allow(ctx context.Context, worstCaseUSD float64) error // wraps ErrBudgetExhausted
+func (g *Gate) Crossed(ctx context.Context, now time.Time) ([]int, error)
+func (l *Ledger) Record(ctx context.Context, monitorID, checkID *int64, attempts []Attempt) (float64, error)
+
 // internal/events
 func (b *Bus) Publish(e Event)
 func (b *Bus) Subscribe() (<-chan Event, func())
@@ -325,7 +332,7 @@ names differ from what exists, keep the existing files.
 
 ### Task 2.2: Pricing, the spend ledger and the budget gate
 
-**Files:** `internal/agent/pricing.go`, `pricing_test.go`, `budget.go`, `budget_test.go`.
+**Files:** `internal/spend/` (pricing, `Ledger`, `Gate`, `WorstCase`) and the migration `00002_budget_alerts.sql`. Pricing moved out of `internal/agent` so that the explorer and the judge share it. **Done:** `1759ee4`, `9e7fa48`.
 
 **Tests first:**
 - Pricing a usage with two iterations (Opus 5.5, then a fallback model) prices each one at its own model's rate.
