@@ -16,9 +16,9 @@ socat "TCP-LISTEN:9223,bind=${sandbox_ip},fork,reuseaddr" TCP:127.0.0.1:9222 &
 # with it and the restart policy starts a fresh one.
 # --proxy-bypass-list=<-loopback> sends even loopback to the proxy, which refuses it, so pages can't reach DevTools.
 # There is no --no-sandbox: Chromium's namespace sandbox runs, using the seccomp profile that compose.yaml sets.
-# The --disable-*/--no-pings flags cut down Chromium's own background calls to Google. Chromium 156 still makes a few
-# that no flag turns off (accounts.google.com/ListAccounts, an optimization-guide component update check, the network
-# time query), so not every Google host in the proxy log comes from a page.
+# The --disable-*/--no-pings flags, with the managed policies in the Dockerfile, cut down Chromium's own background
+# calls to Google. Two remain that nothing turns off (accounts.google.com/ListAccounts and an update check to
+# update.googleapis.com), so not every Google host in the proxy log comes from a page.
 exec xvfb-run --auto-servernum --server-args="-screen 0 1280x720x24" \
   chromium \
   --proxy-server=http://proxy:3128 \
