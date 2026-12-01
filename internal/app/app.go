@@ -91,6 +91,11 @@ func Run(ctx context.Context, cfg Config) error {
 	sched := scheduler.New(br, st.Q(), notifier, clock)
 	svc := monitor.New(st, bus, monitor.BrowserRunner{Browser: br}, judge.New(client, aiGate, ledger), explorer, sched,
 		net.DefaultResolver, clock, monitor.RandomJitter)
+	if len(cfg.MonitorAllowCIDRs) > 0 {
+		slog.Warn("app: MONITOR_ALLOW_CIDRS is set, so monitors may watch private hosts; it is for tests only",
+			"cidrs", cfg.MonitorAllowCIDRs)
+		svc.AllowCIDRs(cfg.MonitorAllowCIDRs)
+	}
 	ui := web.New(web.Options{
 		PublicPort: cfg.PublicPort, Store: st.Q(), Spend: ledger, Actions: svc, Bus: bus, Health: health, Clock: clock,
 		ScreenshotDir: screenshots, Notifier: notifier,

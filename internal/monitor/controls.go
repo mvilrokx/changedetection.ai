@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/netip"
 	"net/url"
 	"os"
 	"slices"
@@ -82,11 +83,22 @@ func (s *Service) requirePublicHost(ctx context.Context, rawURL string) error {
 		return fmt.Errorf("%w: %s: %w", ErrUnresolvableHost, host, err)
 	}
 	for _, a := range addrs {
-		if !policy.IsPublic(a) {
+		if !policy.IsPublic(a) && !s.allowed(a) {
 			return fmt.Errorf("%w: %s resolves to %s", ErrNonPublicHost, host, a)
 		}
 	}
 	return nil
+}
+
+func (s *Service) allowed(a netip.Addr) bool {
+	// Prefix.Contains never matches an IPv4-mapped address against an IPv4 prefix.
+	a = a.Unmap()
+	for _, p := range s.allowCIDRs {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
 }
 
 // Confirm starts monitoring a monitor whose exploration answered, with the condition and interval the person chose.

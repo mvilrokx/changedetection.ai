@@ -77,6 +77,8 @@ type Service struct {
 	resolver Resolver
 	clock    Clock
 	jitter   Jitter
+	// allowCIDRs holds private ranges that Create accepts besides public addresses. See AllowCIDRs.
+	allowCIDRs []netip.Prefix
 }
 
 func New(st *store.Store, bus *events.Bus, runner Runner, j Judge, explorer Explorer, queue Queue, resolver Resolver,
@@ -86,6 +88,10 @@ func New(st *store.Store, bus *events.Bus, runner Runner, j Judge, explorer Expl
 		clock: clock, jitter: jitter,
 	}
 }
+
+// AllowCIDRs makes Create accept a host whose addresses are each public or inside cidrs. It is test-only, set from
+// MONITOR_ALLOW_CIDRS, so the end-to-end test can monitor a page on the sandbox network; production never sets it.
+func (s *Service) AllowCIDRs(cidrs []netip.Prefix) { s.allowCIDRs = cidrs }
 
 func (s *Service) publish(kind events.Kind, monitorID int64) {
 	s.bus.Publish(events.Event{Kind: kind, MonitorID: monitorID, At: s.clock.Now()})

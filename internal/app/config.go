@@ -5,6 +5,8 @@ import (
 	"net"
 	"net/netip"
 	"strconv"
+
+	"changedetection/internal/proxy"
 )
 
 // Config is the app's environment.
@@ -21,6 +23,9 @@ type Config struct {
 	SandboxCIDR netip.Prefix
 	// APIKey is empty when AI features are off.
 	APIKey string
+	// MonitorAllowCIDRs (MONITOR_ALLOW_CIDRS) lets new monitors watch hosts in these private ranges. Only the
+	// end-to-end test sets it, like the proxy's PROXY_ALLOW_CIDRS, so a monitor can watch its test page.
+	MonitorAllowCIDRs []netip.Prefix
 }
 
 // ConfigFromEnv reads the Config from environment variables through getenv, such as os.Getenv.
@@ -48,6 +53,10 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	}
 	if cfg.SandboxCIDR, err = netip.ParsePrefix(cidr); err != nil {
 		return Config{}, fmt.Errorf("SANDBOX_CIDR %q: %w", cidr, err)
+	}
+	allow := getenv("MONITOR_ALLOW_CIDRS")
+	if cfg.MonitorAllowCIDRs, err = proxy.ParseCIDRs(allow); err != nil {
+		return Config{}, fmt.Errorf("MONITOR_ALLOW_CIDRS %q: %w", allow, err)
 	}
 	return cfg, nil
 }

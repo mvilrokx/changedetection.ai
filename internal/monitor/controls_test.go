@@ -133,6 +133,35 @@ func TestCreateRefusesWhatCantBeMonitored(t *testing.T) {
 	}
 }
 
+func TestCreateAcceptsAPrivateHostOnlyInsideTheAllowedCIDRs(t *testing.T) {
+	allowed := []netip.Prefix{netip.MustParsePrefix("172.30.0.0/24")}
+	ip := netip.MustParseAddr
+	for _, tt := range []struct {
+		name  string
+		allow []netip.Prefix
+		addrs []netip.Addr
+		want  error
+	}{
+		{"inside the allowed CIDRs", allowed, []netip.Addr{ip("172.30.0.130")}, nil},
+		{"IPv4-mapped, inside the allowed CIDRs", allowed, []netip.Addr{ip("::ffff:172.30.0.130")}, nil},
+		{"another private address", allowed, []netip.Addr{ip("10.0.0.1")}, ErrNonPublicHost},
+		{"partly outside the allowed CIDRs", allowed, []netip.Addr{ip("172.30.0.130"), ip("172.30.1.5")}, ErrNonPublicHost},
+		{"no allowed CIDRs", nil, []netip.Addr{ip("172.30.0.130")}, ErrNonPublicHost},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.svc.AllowCIDRs(tt.allow)
+			h.resolver.addrs["shop.firewalla.com"] = tt.addrs
+
+			_, err := h.svc.Create(context.Background(), question, "http://shop.firewalla.com/item")
+
+			if !errors.Is(err, tt.want) {
+				t.Errorf("Create on a host at %v, allowing %v = %v, want %v", tt.addrs, tt.allow, err, tt.want)
+			}
+		})
+	}
+}
+
 func TestCreateStoresTheSiteAndQueuesTheExploration(t *testing.T) {
 	h := newHarness(t)
 	h.resolver.addrs["www.firewalla.com"] = []netip.Addr{publicAddr}

@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -27,7 +28,7 @@ func TestConfigFromEnvDefaults(t *testing.T) {
 		Port: 9999, PublicPort: 9999, DataDir: "/data", BrowserCDP: "browser:9223",
 		SandboxCIDR: netip.MustParsePrefix("172.30.0.0/24"),
 	}
-	if cfg != want {
+	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("ConfigFromEnv with nothing set = %+v, want %+v", cfg, want)
 	}
 }
@@ -35,7 +36,7 @@ func TestConfigFromEnvDefaults(t *testing.T) {
 func TestConfigFromEnvReadsEverySetting(t *testing.T) {
 	env := map[string]string{
 		"PORT": "8080", "PUBLIC_PORT": "18080", "DATA_DIR": "/tmp/x", "BROWSER_CDP": "10.0.0.2:9223",
-		"SANDBOX_CIDR": "10.9.0.0/16", "ANTHROPIC_API_KEY": "sk-test",
+		"SANDBOX_CIDR": "10.9.0.0/16", "ANTHROPIC_API_KEY": "sk-test", "MONITOR_ALLOW_CIDRS": "172.30.0.0/24, 10.1.0.0/16",
 	}
 	cfg, err := ConfigFromEnv(func(k string) string { return env[k] })
 	if err != nil {
@@ -44,8 +45,9 @@ func TestConfigFromEnvReadsEverySetting(t *testing.T) {
 	want := Config{
 		Port: 8080, PublicPort: 18080, DataDir: "/tmp/x", BrowserCDP: "10.0.0.2:9223",
 		SandboxCIDR: netip.MustParsePrefix("10.9.0.0/16"), APIKey: "sk-test",
+		MonitorAllowCIDRs: []netip.Prefix{netip.MustParsePrefix("172.30.0.0/24"), netip.MustParsePrefix("10.1.0.0/16")},
 	}
-	if cfg != want {
+	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("ConfigFromEnv = %+v, want %+v", cfg, want)
 	}
 
@@ -59,6 +61,7 @@ func TestConfigFromEnvReadsEverySetting(t *testing.T) {
 func TestConfigFromEnvRejectsBadValues(t *testing.T) {
 	for key, value := range map[string]string{
 		"PORT": "http", "PUBLIC_PORT": "70000", "SANDBOX_CIDR": "172.30.0.1", "BROWSER_CDP": "browser",
+		"MONITOR_ALLOW_CIDRS": "172.30.0.0/24,172.30.0.1",
 	} {
 		_, err := ConfigFromEnv(func(k string) string { return map[string]string{key: value}[k] })
 		if err == nil || !strings.Contains(err.Error(), key) {
