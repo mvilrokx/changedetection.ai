@@ -1,10 +1,8 @@
 package agent
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/url"
-	"strings"
 
 	"changedetection/internal/policy"
 )
@@ -58,22 +56,4 @@ func checkReport(site policy.Site, r Report) string {
 		return fmt.Sprintf("recipe.url must be on %s.", site.Domain)
 	}
 	return ""
-}
-
-// extractString turns an evaluated value into the extract a check compares: a string as it is, anything else as
-// JSON. It reports whether the value counts as empty.
-func extractString(v any) (string, bool) {
-	if v == nil {
-		return "", true
-	}
-	s, ok := v.(string)
-	if !ok {
-		data, err := json.Marshal(v)
-		if err != nil {
-			// The value came from decoding JSON, so it always encodes again.
-			panic(fmt.Sprintf("agent: re-encode an evaluated value: %v", err))
-		}
-		s = string(data)
-	}
-	return s, strings.TrimSpace(s) == ""
 }

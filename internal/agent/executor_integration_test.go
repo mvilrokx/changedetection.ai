@@ -4,6 +4,10 @@ package agent
 
 import (
 	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"slices"
 	"strings"
@@ -120,5 +124,60 @@ func TestExecutorAddsADismissedDialogToTheNextResult(t *testing.T) {
 	}
 	if got := run("get_page_text", `{}`); len(got) != 1 || strings.Contains(got[0], "dialog") {
 		t.Errorf("the result after that = %q, want the page text alone", got)
+	}
+}
+
+// serve starts handler on port 80 of the test container, which the browser reaches through the proxy as
+// http://inttest/. The proxy allows only ports 80 and 443, and the tests run one at a time, so each can have the port.
+func serve(t *testing.T, handler http.Handler) {
+	t.Helper()
+	l, err := net.Listen("tcp", "0.0.0.0:80")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	srv := &httptest.Server{Listener: l, Config: &http.Server{Handler: handler}}
+	srv.Start()
+	t.Cleanup(srv.Close)
+}
+
+func TestReportRejectsARecipeThatDoesNotRun(t *testing.T) {
+	tests := []struct {
+		name    string
+		status  int
+		js      string
+		message string
+	}{
+		{"transient", http.StatusServiceUnavailable, `document.body.innerText`,
+			"The app couldn't load the recipe URL just now: the page answered HTTP 503 Service Unavailable; " +
+				"try again or choose another URL."},
+		{"recipe failure", http.StatusNotFound, `document.body.innerText`,
+			"The app ran the recipe and it failed: the page answered HTTP 404 Not Found"},
+		{"extract over 2,000 characters", http.StatusOK, `"x".repeat(2001)`,
+			"The recipe's extract has 2001 characters; it must have at most 2000. Return only what the question needs."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				w.WriteHeader(tt.status)
+				io.WriteString(w, "<p>Stock: 3</p>")
+			}))
+			x := &browserExecutor{browser: connectBrowser(t), site: policy.Site{Domain: "inttest"}}
+			input, err := json.Marshal(map[string]any{
+				"answer": "Yes, 3 are left.", "condition": "Any are left", "condition_met": true,
+				"recipe":           map[string]any{"url": "http://inttest/stock", "extract_js": tt.js},
+				"interval_minutes": 60, "interval_reason": "Stock changes daily.", "blocked": false,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, rejection, err := x.Report(t.Context(), input)
+			if err != nil {
+				t.Fatalf("Report: %v", err)
+			}
+			if rejection != tt.message {
+				t.Errorf("Report's rejection = %q, want %q", rejection, tt.message)
+			}
+		})
 	}
 }

@@ -6,18 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 
 	"changedetection/internal/browser"
 	"changedetection/internal/policy"
-)
-
-const (
-	// recipeRetryWindow covers pages that fill in their data after the load event.
-	recipeRetryWindow = 15 * time.Second
-	recipeRetryEvery  = 500 * time.Millisecond
 )
 
 // browserExecutor runs the model's calls against the exploration's tab, and report_result's recipe in a fresh
@@ -213,8 +206,8 @@ func (x *browserExecutor) Report(ctx context.Context, input json.RawMessage) (Ou
 	return Outcome{Report: r, Extract: extract}, "", nil
 }
 
-// runRecipe loads the recipe in a fresh session and evaluates extract_js, retrying while it throws or comes back
-// empty. It returns the extract, or why the recipe is rejected.
+// runRecipe runs the recipe in a fresh session, as a routine check will. It returns the extract, or why the recipe is
+// rejected.
 func (x *browserExecutor) runRecipe(ctx context.Context, recipe Recipe) (extract, rejection string, err error) {
 	s, err := x.browser.NewSession(ctx, x.site)
 	if err != nil {
@@ -222,38 +215,21 @@ func (x *browserExecutor) runRecipe(ctx context.Context, recipe Recipe) (extract
 	}
 	defer func() { err = errors.Join(err, s.Close()) }()
 
-	if err := s.Navigate(ctx, recipe.URL); err != nil {
-		return "", fmt.Sprintf("The app could not load the recipe's URL: %v", err), nil
+	out := s.RunRecipe(ctx, browser.Recipe{URL: recipe.URL, ExtractJS: recipe.ExtractJS})
+	// A cancelled exploration ends here, rather than telling the model to try again.
+	if err := ctx.Err(); err != nil {
+		return "", "", err
 	}
-	if err := s.CheckSite(ctx); err != nil {
-		return "", fmt.Sprintf("The recipe's URL redirected off the site: %v", err), nil
+	switch out.Kind {
+	case browser.Transient:
+		return "", fmt.Sprintf("The app couldn't load the recipe URL just now: %s; try again or choose another URL.",
+			out.Err), nil
+	case browser.RecipeFailure:
+		return "", "The app ran the recipe and it failed: " + out.Err, nil
 	}
-	deadline := time.Now().Add(recipeRetryWindow)
-	for {
-		v, evalErr := s.EvalOnSite(ctx, recipe.ExtractJS)
-		if errors.Is(evalErr, browser.ErrLeftSite) {
-			return "", fmt.Sprintf("The page left the site while the app ran the recipe: %v", evalErr), nil
-		}
-		got, empty := extractString(v)
-		if evalErr == nil && !empty {
-			if n := len([]rune(got)); n > maxExtractChars {
-				return "", fmt.Sprintf("The recipe's extract has %d characters; it must have at most %d. "+
-					"Return only what the question needs.", n, maxExtractChars), nil
-			}
-			return got, "", nil
-		}
-		if time.Now().After(deadline) {
-			if evalErr != nil {
-				return "", fmt.Sprintf("The app ran the recipe and extract_js kept failing for %s: %v",
-					recipeRetryWindow, evalErr), nil
-			}
-			return "", fmt.Sprintf("The app ran the recipe and extract_js returned nothing for %s.",
-				recipeRetryWindow), nil
-		}
-		select {
-		case <-ctx.Done():
-			return "", "", ctx.Err()
-		case <-time.After(recipeRetryEvery):
-		}
+	if n := len([]rune(out.Extract)); n > maxExtractChars {
+		return "", fmt.Sprintf("The recipe's extract has %d characters; it must have at most %d. "+
+			"Return only what the question needs.", n, maxExtractChars), nil
 	}
+	return out.Extract, "", nil
 }
