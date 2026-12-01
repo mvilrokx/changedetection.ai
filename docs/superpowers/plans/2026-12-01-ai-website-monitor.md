@@ -76,8 +76,15 @@ func (j *Judge) JudgeChange(ctx context.Context, in ChangeInput) (ChangeVerdict,
 func (j *Judge) ConditionMet(ctx context.Context, in ConditionInput) (bool, string, error) // edit and cross-check
 func (j *Judge) AnswersDiffer(ctx context.Context, oldAnswer, newAnswer, question string, monitorID, checkID int64) (bool, error) // IDs attribute the spend
 
-// internal/monitor (lifecycle service; the domain logic lives here, not in the handlers)
+// internal/monitor (lifecycle service; the domain logic lives here, not in the handlers). It never starts goroutines:
+// the scheduler's workers call it.
 func (s *Service) ApplyObservation(ctx context.Context, m store.Monitor, o Observation, src Source) error
+type ExplorationJob struct{ MonitorID int64; Kind JobKind; Priority int; Reason string } // Kind: repair | reexplore | crosscheck_escalation; Priority 1 user, 2 repair, 3 escalation
+type Queue interface{ Enqueue(job ExplorationJob) } // the scheduler; drops a job when one for the monitor is queued or running
+func (s *Service) RunRoutineCheck(ctx context.Context, monitorID int64) error
+func (s *Service) RunExploration(ctx context.Context, job ExplorationJob) error // one queued job, on a check of its own
+func (s *Service) RunCrossCheck(ctx context.Context, monitorID int64) error   // weekly; the scheduler skips paused monitors
+func (s *Service) CheckStale(ctx context.Context) error                       // called periodically
 
 // internal/spend (shared by the explorer and the judge)
 func Attempts(msg anthropic.BetaMessage) []Attempt
