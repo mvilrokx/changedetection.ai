@@ -33,3 +33,6 @@ WHERE id = ?;
 
 -- name: DeleteMonitor :exec
 DELETE FROM monitors WHERE id = ?;
+
+-- name: SetMonitorObservation :exec
+UPDATE monitors SET last_answer = ?, last_condition_met = ? WHERE id = ?;

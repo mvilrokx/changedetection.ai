@@ -17,3 +17,6 @@ LIMIT ?;
 -- name: DeleteOldUnchangedChecks :execrows
 DELETE FROM checks
 WHERE kind = 'routine' AND outcome = 'unchanged' AND started_at < sqlc.arg(before);
+
+-- name: SetCheckObservation :exec
+UPDATE checks SET answer = ?, condition_met = ? WHERE id = ?;

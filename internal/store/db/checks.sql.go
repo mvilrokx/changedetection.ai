@@ -127,3 +127,18 @@ func (q *Queries) ListRecentChecks(ctx context.Context, arg ListRecentChecksPara
 	}
 	return items, nil
 }
+
+const setCheckObservation = `-- name: SetCheckObservation :exec
+UPDATE checks SET answer = ?, condition_met = ? WHERE id = ?
+`
+
+type SetCheckObservationParams struct {
+	Answer       sql.NullString
+	ConditionMet sql.NullBool
+	ID           int64
+}
+
+func (q *Queries) SetCheckObservation(ctx context.Context, arg SetCheckObservationParams) error {
+	_, err := q.db.ExecContext(ctx, setCheckObservation, arg.Answer, arg.ConditionMet, arg.ID)
+	return err
+}

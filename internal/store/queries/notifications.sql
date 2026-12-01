@@ -12,3 +12,6 @@ ORDER BY next_attempt_at, id;
 UPDATE notifications
 SET status = ?, attempts = ?, next_attempt_at = ?, last_error = ?
 WHERE id = ?;
+
+-- name: ListMonitorNotifications :many
+SELECT * FROM notifications WHERE monitor_id = ? ORDER BY id;

@@ -96,6 +96,45 @@ func (q *Queries) ListDueNotifications(ctx context.Context, now string) ([]Notif
 	return items, nil
 }
 
+const listMonitorNotifications = `-- name: ListMonitorNotifications :many
+SELECT id, monitor_id, check_id, kind, title, message, status, attempts, next_attempt_at, last_error, created_at FROM notifications WHERE monitor_id = ? ORDER BY id
+`
+
+func (q *Queries) ListMonitorNotifications(ctx context.Context, monitorID sql.NullInt64) ([]Notification, error) {
+	rows, err := q.db.QueryContext(ctx, listMonitorNotifications, monitorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Notification
+	for rows.Next() {
+		var i Notification
+		if err := rows.Scan(
+			&i.ID,
+			&i.MonitorID,
+			&i.CheckID,
+			&i.Kind,
+			&i.Title,
+			&i.Message,
+			&i.Status,
+			&i.Attempts,
+			&i.NextAttemptAt,
+			&i.LastError,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateNotificationDelivery = `-- name: UpdateNotificationDelivery :exec
 UPDATE notifications
 SET status = ?, attempts = ?, next_attempt_at = ?, last_error = ?

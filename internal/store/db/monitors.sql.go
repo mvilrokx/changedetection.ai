@@ -199,6 +199,21 @@ func (q *Queries) ListMonitors(ctx context.Context) ([]Monitor, error) {
 	return items, nil
 }
 
+const setMonitorObservation = `-- name: SetMonitorObservation :exec
+UPDATE monitors SET last_answer = ?, last_condition_met = ? WHERE id = ?
+`
+
+type SetMonitorObservationParams struct {
+	LastAnswer       sql.NullString
+	LastConditionMet sql.NullBool
+	ID               int64
+}
+
+func (q *Queries) SetMonitorObservation(ctx context.Context, arg SetMonitorObservationParams) error {
+	_, err := q.db.ExecContext(ctx, setMonitorObservation, arg.LastAnswer, arg.LastConditionMet, arg.ID)
+	return err
+}
+
 const setMonitorRecipe = `-- name: SetMonitorRecipe :exec
 UPDATE monitors SET current_recipe_id = ? WHERE id = ?
 `
