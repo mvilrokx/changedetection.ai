@@ -65,7 +65,10 @@ const (
 // exploration that ends without an answer is recorded on the check, not returned. An error means something else went
 // wrong, and the check then ends as failed with it.
 func (s *Service) RunExploration(ctx context.Context, job ExplorationJob) error {
-	m, err := s.store.Q().GetMonitor(ctx, job.MonitorID)
+	// A job cancelled before it got here, such as while it waited for the browser, still starts its check, so that the
+	// explorer ends it as cancelled instead of the monitor staying in exploring.
+	setupCtx := context.WithoutCancel(ctx)
+	m, err := s.store.Q().GetMonitor(setupCtx, job.MonitorID)
 	if err != nil {
 		return fmt.Errorf("monitor %d: %s: %w", job.MonitorID, job.Kind, err)
 	}
@@ -83,7 +86,7 @@ func (s *Service) RunExploration(ctx context.Context, job ExplorationJob) error 
 		if m.Status != statusActive {
 			return nil
 		}
-		refused, err := s.refuseRepair(ctx, m)
+		refused, err := s.refuseRepair(setupCtx, m)
 		if err != nil || refused {
 			return err
 		}
@@ -93,7 +96,7 @@ func (s *Service) RunExploration(ctx context.Context, job ExplorationJob) error 
 		return fmt.Errorf("monitor %d: unknown exploration job kind %q", m.ID, job.Kind)
 	}
 
-	checkID, err := s.startCheck(ctx, m.ID, checkKind)
+	checkID, err := s.startCheck(setupCtx, m.ID, checkKind)
 	if err != nil {
 		return err
 	}

@@ -167,6 +167,32 @@ func (s *Service) RetryExploration(ctx context.Context, id int64) error {
 	return nil
 }
 
+// cancelledReason is what the explorer records for a cancelled exploration.
+const cancelledReason = "cancelled"
+
+// CancelExploration stops a new monitor's exploration, which then fails as cancelled. A running one ends that way by
+// itself, through its cancelled context; one still queued never started, so its failure is recorded here.
+func (s *Service) CancelExploration(ctx context.Context, id int64) error {
+	m, err := s.get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := requireStatus(m, "cancel the exploration of", statusExploring); err != nil {
+		return err
+	}
+	if !s.queue.CancelExploration(m.ID) {
+		return nil
+	}
+	checkID, err := s.startCheck(ctx, m.ID, "exploration")
+	if err != nil {
+		return err
+	}
+	if err := s.setStatus(ctx, m.ID, statusExplorationFailed); err != nil {
+		return err
+	}
+	return s.finishCheck(ctx, m.ID, checkID, outcomeFailed, cancelledReason)
+}
+
 // Pause stops scheduled checks, repairs and cross-checks. A repair that is running finishes, but leaves the monitor
 // paused.
 func (s *Service) Pause(ctx context.Context, id int64) error {

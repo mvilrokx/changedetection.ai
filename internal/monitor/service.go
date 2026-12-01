@@ -44,6 +44,9 @@ type Explorer interface {
 // a job when one for the same monitor is already queued or running, so callers queue without checking.
 type Queue interface {
 	Enqueue(job ExplorationJob)
+	// CancelExploration removes the monitor's queued job, or cancels its running one. It reports whether it removed a
+	// queued job.
+	CancelExploration(monitorID int64) (queued bool)
 }
 
 // Resolver looks up a host's addresses. *net.Resolver is the real one.

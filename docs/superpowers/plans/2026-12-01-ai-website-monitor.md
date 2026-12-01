@@ -81,7 +81,7 @@ func (j *Judge) AnswersDiffer(ctx context.Context, oldAnswer, newAnswer, questio
 // the scheduler's workers call it.
 func (s *Service) ApplyObservation(ctx context.Context, m store.Monitor, o Observation, src Source) error
 type ExplorationJob struct{ MonitorID int64; Kind JobKind; Priority int; Reason string } // Kind: explore | repair | reexplore | crosscheck_escalation; Priority 1 user, 2 repair, 3 escalation
-type Queue interface{ Enqueue(job ExplorationJob) } // the scheduler; drops a job when one for the monitor is queued or running
+type Queue interface{ Enqueue(job ExplorationJob); CancelExploration(monitorID int64) (queued bool) } // the scheduler; Enqueue drops a job when one for the monitor is queued or running
 type Resolver interface{ LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error) } // *net.Resolver
 func New(st *store.Store, bus *events.Bus, runner Runner, j Judge, explorer Explorer, queue Queue, resolver Resolver, clock Clock, jitter Jitter) *Service
 func (s *Service) RunRoutineCheck(ctx context.Context, monitorID int64) error // also clears a Check now request
@@ -96,6 +96,7 @@ func (s *Service) Create(ctx context.Context, question, rawURL string) (int64, e
 func (s *Service) Confirm(ctx context.Context, id int64, condition string, intervalMinutes int) error // Start monitoring
 func (s *Service) Discard(ctx context.Context, id int64) error           // awaiting_confirmation or exploration_failed
 func (s *Service) RetryExploration(ctx context.Context, id int64) error  // exploration_failed
+func (s *Service) CancelExploration(ctx context.Context, id int64) error // exploring; a queued job's failure is recorded here, a running one's by RunExploration
 func (s *Service) Pause(ctx context.Context, id int64) error             // active, broken or repairing
 func (s *Service) Resume(ctx context.Context, id int64) error            // back to active, or broken if paused while broken
 func (s *Service) CheckNow(ctx context.Context, id int64) error          // sets check_requested; the due query returns it
@@ -120,6 +121,7 @@ type BudgetAlerts interface{ CheckBudget(ctx context.Context) error }           
 type Clock interface{ Now() time.Time; NewTicker(d time.Duration) (<-chan time.Time, func()) }               // SystemClock{}
 func New(br Browser, st Store, alerts BudgetAlerts, clock Clock) *Scheduler
 func (s *Scheduler) Enqueue(job monitor.ExplorationJob)
+func (s *Scheduler) CancelExploration(monitorID int64) (queued bool) // removes a queued job, or cancels the running one's context
 func (s *Scheduler) Run(ctx context.Context, svc Service) error // recovery error, or nil once cancelled and jobs returned
 
 // internal/events

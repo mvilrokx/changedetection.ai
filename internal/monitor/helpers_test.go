@@ -98,9 +98,19 @@ func (j *fakeJudge) AnswersDiffer(_ context.Context, oldAnswer, newAnswer, quest
 	return j.differ, j.differErr
 }
 
-type fakeQueue struct{ jobs []ExplorationJob }
+// fakeQueue records the jobs queued and the explorations cancelled. CancelExploration reports queued.
+type fakeQueue struct {
+	jobs      []ExplorationJob
+	queued    bool
+	cancelled []int64
+}
 
 func (q *fakeQueue) Enqueue(job ExplorationJob) { q.jobs = append(q.jobs, job) }
+
+func (q *fakeQueue) CancelExploration(monitorID int64) bool {
+	q.cancelled = append(q.cancelled, monitorID)
+	return q.queued
+}
 
 // fakeResolver resolves the hosts in addrs, and no others.
 type fakeResolver struct {

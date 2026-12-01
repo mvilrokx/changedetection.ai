@@ -446,3 +446,63 @@ func waitFor(t *testing.T, cond func() bool) {
 		time.Sleep(time.Millisecond)
 	}
 }
+
+func TestCancelExplorationRemovesAQueuedJob(t *testing.T) {
+	h := newHarness(t)
+	cancelled := h.addMonitor("a.com", later)
+	kept := h.addMonitor("b.com", later)
+	h.s.Enqueue(explorationJob(cancelled, monitor.JobExplore, monitor.PriorityUser, "cancelled"))
+	h.s.Enqueue(explorationJob(kept, monitor.JobExplore, monitor.PriorityUser, "kept"))
+
+	if queued := h.s.CancelExploration(cancelled); !queued {
+		t.Error("CancelExploration of a queued job reports that it wasn't queued")
+	}
+	h.tick(t0)
+	h.waitJobs()
+	// The monitor has nothing queued any more, so it can be queued again.
+	h.s.Enqueue(explorationJob(cancelled, monitor.JobExplore, monitor.PriorityUser, "again"))
+	h.tick(t0.Add(time.Minute))
+	h.waitJobs()
+
+	var reasons []string
+	for _, c := range h.svc.started(kindExploration) {
+		reasons = append(reasons, c.job.Reason)
+	}
+	if want := []string{"kept", "again"}; !slices.Equal(reasons, want) {
+		t.Errorf("ran the jobs %q, want %q", reasons, want)
+	}
+}
+
+func TestCancelExplorationCancelsTheRunningJobsContext(t *testing.T) {
+	h := newHarness(t)
+	running := h.addMonitor("a.com", later)
+	other := h.addMonitor("b.com", later)
+	h.svc.block()
+	h.s.Enqueue(explorationJob(running, monitor.JobExplore, monitor.PriorityUser, ""))
+	h.tick(t0)
+	h.svc.waitRunning(1)
+
+	// Another monitor's cancel leaves the running job alone.
+	if queued := h.s.CancelExploration(other); queued {
+		t.Error("CancelExploration of a monitor with no job reports a queued one")
+	}
+	time.Sleep(20 * time.Millisecond)
+	h.svc.waitRunning(1)
+
+	if queued := h.s.CancelExploration(running); queued {
+		t.Error("CancelExploration of a running job reports a queued one")
+	}
+	h.waitJobs()
+	if !errors.Is(h.svc.lastCtxErr, context.Canceled) {
+		t.Errorf("the job's ctx ended with %v, want context.Canceled", h.svc.lastCtxErr)
+	}
+
+	// The worker is free again.
+	h.svc.unblock()
+	h.s.Enqueue(explorationJob(other, monitor.JobExplore, monitor.PriorityUser, ""))
+	h.tick(t0.Add(time.Minute))
+	h.waitJobs()
+	if calls := h.svc.started(kindExploration); len(calls) != 2 || calls[1].monitorID != other {
+		t.Errorf("explorations %v, want monitor %d's after the cancelled one", startedAt(calls), other)
+	}
+}

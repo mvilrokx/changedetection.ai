@@ -119,8 +119,11 @@ type Scheduler struct {
 	// explorations holds the monitors with an exploration queued or running.
 	explorations       map[int64]bool
 	explorationRunning bool
-	routineRunning     int
-	sites              map[string]siteState
+	// runningMonitor and cancelRunning are the running exploration's monitor and the func that cancels it.
+	runningMonitor int64
+	cancelRunning  context.CancelCauseFunc
+	routineRunning int
+	sites          map[string]siteState
 
 	// When each periodic task last ran. Only the loop uses them.
 	lastStale, lastBudget, lastRetention, lastRecycle time.Time
@@ -154,6 +157,26 @@ func (s *Scheduler) Enqueue(job monitor.ExplorationJob) {
 	s.explorations[job.MonitorID] = true
 	s.queue = append(s.queue, queuedJob{job: job})
 	slices.SortStableFunc(s.queue, func(a, b queuedJob) int { return cmp.Compare(a.job.Priority, b.job.Priority) })
+}
+
+// errCancelled is the cause a cancelled exploration's context ends with.
+var errCancelled = errors.New("scheduler: the exploration was cancelled")
+
+// CancelExploration stops the monitor's exploration: a queued job is removed, and a running one has its context
+// cancelled, so that it ends as cancelled. It reports whether it removed a queued job, which never started, so nothing
+// records its end.
+func (s *Scheduler) CancelExploration(monitorID int64) (queued bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := slices.IndexFunc(s.queue, func(q queuedJob) bool { return q.job.MonitorID == monitorID }); i >= 0 {
+		s.queue = slices.Delete(s.queue, i, i+1)
+		delete(s.explorations, monitorID)
+		return true
+	}
+	if s.explorationRunning && s.runningMonitor == monitorID {
+		s.cancelRunning(errCancelled)
+	}
+	return false
 }
 
 // Run settles what the app's last run left unfinished, then ticks every 5 s until ctx is cancelled. It then waits for
@@ -356,13 +379,16 @@ func (s *Scheduler) siteFree(site string, now time.Time) bool {
 // start takes a worker and the job's site, and runs the job. The caller holds mu.
 func (s *Scheduler) start(ctx context.Context, j job, now time.Time) {
 	s.sites[j.site] = siteState{busy: true, lastStart: now}
+	ctx, cancel := context.WithCancelCause(ctx)
 	if j.kind == kindExploration {
 		s.explorationRunning = true
+		s.runningMonitor, s.cancelRunning = j.monitorID, cancel
 	} else {
 		s.routineRunning++
 	}
 	s.jobs.Go(func() {
 		s.run(ctx, j)
+		cancel(nil)
 		s.finish(j)
 	})
 }
@@ -387,6 +413,7 @@ func (s *Scheduler) finish(j job) {
 	s.sites[j.site] = st
 	if j.kind == kindExploration {
 		s.explorationRunning = false
+		s.runningMonitor, s.cancelRunning = 0, nil
 		delete(s.explorations, j.monitorID)
 	} else {
 		s.routineRunning--

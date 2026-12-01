@@ -363,6 +363,68 @@ func TestRetryExplorationQueuesItAgain(t *testing.T) {
 	}
 }
 
+func TestCancelExplorationOfAQueuedJobFailsTheMonitor(t *testing.T) {
+	h := newHarness(t)
+	id := h.created()
+	h.queue.queued = true
+
+	if err := h.svc.CancelExploration(context.Background(), id); err != nil {
+		t.Fatalf("CancelExploration: %v", err)
+	}
+
+	if !slices.Equal(h.queue.cancelled, []int64{id}) {
+		t.Errorf("cancelled %v in the queue, want [%d]", h.queue.cancelled, id)
+	}
+	// The job never ran, so the cancel records the failed exploration itself, as the job would have.
+	c := h.lastFinished(id, "exploration")
+	if c.Outcome.String != "failed" || c.Error.String != "cancelled" {
+		t.Errorf("check outcome=%v error=%v, want failed, cancelled", c.Outcome, c.Error)
+	}
+	if got := h.monitor(id).Status; got != "exploration_failed" {
+		t.Errorf("status = %q, want exploration_failed", got)
+	}
+}
+
+func TestCancelExplorationOfARunningJobLeavesTheEndToTheJob(t *testing.T) {
+	h := newHarness(t)
+	id := h.created()
+
+	if err := h.svc.CancelExploration(context.Background(), id); err != nil {
+		t.Fatalf("CancelExploration: %v", err)
+	}
+
+	if !slices.Equal(h.queue.cancelled, []int64{id}) {
+		t.Errorf("cancelled %v in the queue, want [%d]", h.queue.cancelled, id)
+	}
+	if got := h.monitor(id).Status; got != "exploring" {
+		t.Errorf("status = %q, want exploring until the job ends", got)
+	}
+	if cs := h.checks(id); len(cs) != 0 {
+		t.Errorf("checks = %+v, want none", cs)
+	}
+}
+
+func TestExploreJobCancelledBeforeItRunsEndsAsCancelled(t *testing.T) {
+	h := newHarness(t)
+	id := h.created()
+	// The real explorer fails at once with a cancelled ctx.
+	h.explorer.runs = []exploration{failedExploration("cancelled")}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	if err := h.svc.RunExploration(ctx, exploreJob(id)); err != nil {
+		t.Fatalf("RunExploration: %v", err)
+	}
+
+	c := h.lastFinished(id, "exploration")
+	if c.Outcome.String != "failed" || c.Error.String != "cancelled" {
+		t.Errorf("check outcome=%v error=%v, want failed, cancelled", c.Outcome, c.Error)
+	}
+	if got := h.monitor(id).Status; got != "exploration_failed" {
+		t.Errorf("status = %q, want exploration_failed", got)
+	}
+}
+
 func TestPauseStopsScheduledChecks(t *testing.T) {
 	h := newHarness(t)
 	m := h.createMonitor(monitorSetup{})
@@ -767,6 +829,8 @@ var controls = []struct {
 		[]string{"awaiting_confirmation", "exploration_failed"}},
 	{"RetryExploration", func(s *Service, id int64) error { return s.RetryExploration(context.Background(), id) },
 		[]string{"exploration_failed"}},
+	{"CancelExploration", func(s *Service, id int64) error { return s.CancelExploration(context.Background(), id) },
+		[]string{"exploring"}},
 	{"Pause", func(s *Service, id int64) error { return s.Pause(context.Background(), id) },
 		[]string{"active", "broken", "repairing"}},
 	{"Resume", func(s *Service, id int64) error { return s.Resume(context.Background(), id) },
