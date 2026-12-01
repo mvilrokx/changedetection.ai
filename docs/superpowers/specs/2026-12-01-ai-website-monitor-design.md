@@ -174,6 +174,8 @@ newer is required.
   - The trade-off: the main browser process may create user namespaces, which exposes more of the kernel. Its
     renderers can't, because their own filter blocks it.
   - gVisor (an optional compose override, `runtime: runsc`, Linux only) or Docker Desktop's VM adds a further layer.
+    gVisor stays **optional**. On a 2-CPU VPS without KVM, checks took 2.5–3.5× as long under it, and Chromium's own
+    sandbox already works without it (measured in Task 1.6).
 - **Restarts:**
   - The container's main process is Chromium, under `xvfb-run`, so the container exits when Chromium does.
     `restart: always` then starts a fresh one.
@@ -214,7 +216,7 @@ newer is required.
 
 | Threat | Limits |
 | --- | --- |
-| Claude | The tool list is browser-only, 9 actions. The site lock is checked before `navigate` and on the main-frame URL after every action. `javascript_exec` only runs on the site. There are turn, time and cost limits per exploration. |
+| Claude | The tool list is browser-only, 10 actions. The site lock is checked before `navigate` and on the main-frame URL after every action. `javascript_exec` only runs on the site. There are turn, time and cost limits per exploration. |
 | A malicious page | Chromium's own sandbox, then the browser container, the proxy and the isolated gateway, plus gVisor or Docker Desktop's VM. The page can't reach the app UI (source-subnet drop), the host or the LAN. Recipe JavaScript only ever runs inside the browser container. |
 | Other sites in the user's normal browser | The app listens on localhost only. It rejects any Host other than `localhost:9999` or `127.0.0.1:9999` (port configurable), and Go's `http.CrossOriginProtection` checks state-changing requests. The monthly budget is a hard spending ceiling. |
 | Leaking secrets | Notification URLs carry tokens. Every error from shoutrrr is redacted before it's stored or logged, replacing each configured URL's credentials and path with `***`. The API key is never logged or shown. |
@@ -280,9 +282,15 @@ contract in section 5.
    - The host is **normalised**: lowercased, trailing dot removed, IDNA-encoded.
    - IP-literal hosts are rejected, as is any host that resolves to a non-public address.
    - The monitor's **site** is the normalised host's registrable domain, from the public suffix list.
-2. **Explore** (Opus; see section 5). It ends with a structured `report_result`.
-   - If `blocked` is true, or the exploration hits a limit or a refusal, the status becomes `exploration_failed`,
-     with the reason shown.
+2. **Explore** (Opus; see section 5). It ends with a structured `report_result` whose `outcome` is one of:
+   - `answered`: the question was answered, and the result has a recipe.
+   - `blocked`: a bot check didn't clear.
+   - `needs_login`: the answer is only visible after signing in. Logins are out of v1.
+   - `not_found`: the page doesn't contain what the question asks about.
+   
+   Only `answered` can become a monitor. Any other outcome, or the exploration hitting a limit or a refusal, sets the
+   status to `exploration_failed` with the reason shown. For example: "This page needs an account to show parking
+   availability; monitors can't sign in."
    - Otherwise the app **runs the recipe itself** before accepting it (see section 5). The extracted string it gets
      back becomes the monitor's `last_extract`.
 3. **Confirm.**
@@ -292,7 +300,9 @@ contract in section 5.
      as the baseline without notifying. Or they choose **Discard**.
 4. **Routine check.**
    1. **Run the recipe** in a fresh context.
-      - Page load is limited to 30 s.
+      - Page load is limited to 30 s. The runner waits for `DOMContentLoaded`, not the full `load` event, because
+        images and video don't change the extract. The retry window below covers content that a script renders
+        later.
       - The main-frame URL must still be on the site once it has loaded. A redirect off the site counts as a recipe
         failure.
       - The extraction is retried for up to 15 s while it throws or returns empty.
@@ -406,13 +416,14 @@ The **baseline** paths don't notify:
   it's off the site (a redirect, a clicked link, `back`), the driver navigates the tab to `about:blank` and returns an
   error result: "The page left <site>; it was closed. Stay on <site>."
 
-**The 9 enabled members** (everything else is disabled explicitly in `configs`):
+**The 10 enabled members** (everything else is disabled explicitly in `configs`):
 
 | Member | Notes |
 | --- | --- |
 | `navigate` | A URL, or `back`, `forward`, `reload`. A URL with no scheme gets `https://`. The site lock is checked before (for URLs) and after (for everything). |
 | `read_page` | Built from the accessibility tree (`Accessibility.getFullAXTree`). Lines look like `role "name" [ref_N]`. Refs are stable per tab until it navigates. Supports `filter`, `depth` and `ref`. Output is capped at 50,000 characters, and the output says so when it's cut. |
-| `get_page_text` | Visible text. |
+| `find` | A case-insensitive match of `query` against the accessibility tree's names and roles. Returns up to 20 lines in `read_page`'s format, with refs. It's enabled because Claude asked for it repeatedly in the skeleton run. |
+| `get_page_text` | Visible text, capped at 50,000 characters. |
 | `screenshot` | A 1280×720 PNG, returned as an `image` block. |
 | `scroll` | Implemented as described in the tool docs. |
 | `left_click` | By ref or by coordinate. |
@@ -446,7 +457,7 @@ These are followed exactly:
   (`NewBetaCacheControlEphemeralParam()`). A zero-value struct is silently left out of the request, as the review
   verified.
 - **Fallback:** server-side refusal fallback (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`).
-- **Tools:** the browser toolset entry with the 9 members, plus a custom tool `report_result` with `strict: true`.
+- **Tools:** the browser toolset entry with the 10 members, plus a custom tool `report_result` with `strict: true`.
   - The schema has no `minimum`, because strict schemas don't support it. Ranges are validated in code instead.
   - `recipe` is nullable.
 
@@ -458,22 +469,26 @@ These are followed exactly:
   "recipe": {"url": "string", "extract_js": "string"} | null,
   "interval_minutes": "integer",
   "interval_reason": "string",
-  "blocked": "boolean"
+  "outcome": "answered" | "blocked" | "needs_login" | "not_found"
 }
 ```
 
 **The prompt tells Claude to:**
 - answer the question
-- prefer the lightest page that answers it, such as a product-data URL, for the recipe
+- prefer the lightest page that answers it for the recipe, which is usually a data URL the page itself loads. A
+  shop's product JSON, such as `/products/<handle>.js` on Shopify stores, beats the full product page, which costs
+  about 7× the CPU per check
 - test the recipe with `javascript_exec`
 - never submit forms, sign up, log in or add to cart
-- wait out bot checks for up to about 30 s, then call `report_result` with `blocked: true` and `recipe: null`
+- wait out bot checks for up to about 30 s, then report `outcome: "blocked"` with `recipe: null`
+- report `outcome: "needs_login"` when the answer needs an account, never signing in, and `outcome: "not_found"` when
+  the page doesn't contain what was asked, rather than guessing with `condition_met: false`
 - never try to solve a CAPTCHA
 - call `report_result` to finish
 
 **Validating `report_result`.**
-- **With `blocked: true`:** accepted as a failure, and no recipe is required.
-- **Otherwise, all of these must hold:**
+- **With any outcome other than `answered`:** accepted as a failure with that reason, and no recipe is required.
+- **With `answered`, all of these must hold:**
   - `recipe` is present.
   - `interval_minutes` is at least 5.
   - The recipe URL passes the site lock.
@@ -623,7 +638,7 @@ Tests come first throughout (TDD).
 - **The non-public address rules:** every listed range, IPv4-mapped addresses.
 - **Wire contract:** building `browser_state` (sanitising, caps, never-empty `state_changes`); stop-at-first-failure,
   including the exact skip text and no `toolset_name` on a skipped `report_result`.
-- **`report_result` validation:** a blocked report, an interval below 5, a recipe off the site, a recipe that returns
+- **`report_result` validation:** each non-`answered` outcome, an interval below 5, a recipe off the site, a recipe that returns
   empty.
 - **`applyObservation`** on every path, both notify rules, and the baselines that don't notify.
 - **Failure classification and counters:** repair triggers and caps, broken and stale.
@@ -654,7 +669,7 @@ Tests come first throughout (TDD).
 covering:
 - a successful exploration
 - a recipe that's rejected, then fixed
-- a blocked report
+- a `blocked` report and a `needs_login` report
 - ending without `report_result`
 - a refusal
 - the turn limit
@@ -683,6 +698,13 @@ site**, for example a ticket seller. It must confirm:
 - gVisor's CPU overhead on Linux, measured. If it's too slow, the browser falls back to Docker's default runtime,
   and Docker Desktop's VM remains the isolation layer.
 
+The results are in `docs/skeleton-results.md`. They confirmed everything above except two items:
+- The isolated gateway was verified on Linux only.
+- gVisor turned out too slow to be the default.
+
+The Brighton parking run showed that some answers are only visible after a login. That led to the `outcome` field
+in section 5.
+
 **Remaining risks**
 - **Harder sites.** Ticket sellers have heavier bot protection and messier pages. Explorations may cost more, and
   recipes may break more often. The repair cap and stale alerts keep this visible and bounded.
@@ -693,4 +715,8 @@ site**, for example a ticket seller. It must confirm:
   exposure is public page content only.
 - **Standing cost.** Explorations cost about $0.12 each, plus repairs. The Haiku cross-check costs well under $0.01
   per monitor per week. A $10 budget covers dozens of monitors, unless sites break often.
-- **Prices** are as of 2026-11 and live in one table.
+- **Pages behind a login,** such as Brighton's parking calendar on Inflow, can't be monitored in v1. They fail
+  clearly at creation with `needs_login`. Supporting them would need stored credentials, a container per monitor, and
+  confirmation before Claude acts inside an account.
+- **Prices** are as of 2026-11 and live in one table. The API leaves `model` empty on ordinary `usage.iterations`
+  entries, so such an entry is priced at the response's model.

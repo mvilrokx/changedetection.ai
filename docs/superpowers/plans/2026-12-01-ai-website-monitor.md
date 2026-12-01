@@ -280,6 +280,25 @@ times, with and without `runtime: runsc`, and record the checks per minute.
 Present `docs/skeleton-results.md`. If anything failed, update the spec (and this plan) before continuing. Phases
 2–10 assume the skeleton passed.
 
+**Gate passed on 2026-12-01.** The user's decisions:
+- **A.** Logins stay out of v1. `report_result` gets an `outcome` (`answered`, `blocked`, `needs_login`,
+  `not_found`), and only `answered` can become a monitor.
+- **B.** `find` is enabled as the 10th member.
+- **C.** gVisor stays optional (`deploy/compose.gvisor.yaml`).
+
+Also adopted from the results: the prompt points at data URLs more explicitly, and the recipe runner waits for
+`DOMContentLoaded`. The spec reflects all of this.
+
+**Phase 1 already built parts of later tasks**:
+- the wire layer and dispatcher (`internal/agent`)
+- 7 members and the after-action site lock (`internal/browser`)
+- `EvalOnSite`
+- per-attempt pricing
+- the request builder, the loop and `report_result` validation
+
+Later tasks **extend and harden that code** with the tests they list. They don't recreate it. Where a task's file
+names differ from what exists, keep the existing files.
+
 ---
 
 ## Phase 2: Storage, spend and events
@@ -348,7 +367,7 @@ Present `docs/skeleton-results.md`. If anything failed, update the spec (and thi
 
 **Commit:** `feat(browser): browser tool wire-contract helpers`.
 
-### Task 3.2: The 9 members, as integration tests against test pages
+### Task 3.2: The 10 members, as integration tests against test pages
 
 **Files:** `internal/browser/members.go`, `readpage.go`, `members_integration_test.go`, `testpages/*.html`.
 
@@ -357,7 +376,9 @@ Present `docs/skeleton-results.md`. If anything failed, update the spec (and thi
   refused before loading.
 - **`read_page`:** `role "name" [ref_N]` lines; refs stay stable across two reads; they reset after navigation;
   `filter: interactive`; `depth`; a `ref` subtree; truncation at 50,000 characters with a notice.
-- **`get_page_text`:** visible text only.
+- **`find`:** a case-insensitive match on names and roles; at most 20 lines, with refs that `left_click` accepts; an
+  empty result says so.
+- **`get_page_text`:** visible text only, capped at 50,000 characters with a notice.
 - **`screenshot`:** a 1280×720 PNG.
 - **`scroll`:** the scroll position changes.
 - **`left_click`:** by ref and by coordinate; it changes the page.
@@ -388,7 +409,8 @@ Present `docs/skeleton-results.md`. If anything failed, update the spec (and thi
 **Files:** `internal/browser/recipe.go`, `recipe_integration_test.go`.
 
 **Tests first:**
-- **OK:** an extract from a static page; an extract from a page that renders after 3 s (retried within 15 s).
+- **OK:** an extract from a static page; an extract from a page that renders after 3 s (retried within 15 s); a page
+  whose images never finish loading still succeeds, because the runner waits for `DOMContentLoaded`, not `load`.
 - **Recipe failure:**
   - JavaScript that keeps throwing for more than 15 s
   - an empty result after 15 s
@@ -422,8 +444,9 @@ The main-document status comes from CDP `Network.responseReceived` for the top f
 **Tests first.** The request is marshalled to JSON and the assertions run on the JSON:
 - The model is `claude-opus-5-5`, effort `medium`, `max_tokens` 8000.
 - `tool_choice` is `auto`.
-- The toolset entry enables exactly the 9 members and disables every other member explicitly.
-- `report_result` has `strict: true`, no `minimum` keyword, and a nullable `recipe`.
+- The toolset entry enables exactly the 10 members and disables every other member explicitly.
+- `report_result` has `strict: true`, no `minimum` keyword, a nullable `recipe`, and an `outcome` enum
+  (`answered`, `blocked`, `needs_login`, `not_found`) in place of `blocked`.
 - Top-level `cache_control` is present. This test catches the zero-value-struct trap.
 - `fallbacks: "default"` and the beta `server-side-fallback-2026-07-01` are present.
 
@@ -439,7 +462,9 @@ The main-document status comes from CDP `Network.responseReceived` for the top f
   recipe. Spend rows are written per attempt.
 - **A recipe that returns empty:** the error `tool_result` text tells Claude to fix it. A second `report_result`
   is accepted.
-- **`blocked: true` with `recipe: null`:** fails with the reason `blocked`.
+- **Each outcome other than `answered`** (`blocked`, `needs_login`, `not_found`), with `recipe: null`, fails with
+  that reason. No recipe is run.
+- **`answered` with `recipe: null`:** the error `tool_result` asks for a recipe.
 - **`end_turn` without `report_result`:** one nudge, then failure.
 - **`refusal`:** fails with the category.
 - **Limits:** 25 turns; 5 minutes (with an injected clock); $0.50 (with injected pricing).
@@ -458,10 +483,11 @@ The main-document status comes from CDP `Network.responseReceived` for the top f
 **Files:** `internal/agent/prompts.go`, holding the exploration and repair prompts with the rules from §5.
 
 **Test:** a snapshot test that the prompts mention every rule:
-- lightest page
+- lightest page, naming data URLs such as `/products/<handle>.js`
 - test with `javascript_exec`
 - no forms, signups, logins or cart
-- 30 s bot wait, then `blocked`
+- 30 s bot wait, then `outcome: "blocked"`
+- `needs_login` and `not_found`, instead of guessing
 - no CAPTCHA
 - finish with `report_result`
 
