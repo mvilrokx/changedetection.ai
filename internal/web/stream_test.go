@@ -120,8 +120,13 @@ func (e *testEnv) openStream(t *testing.T) *streamClient {
 
 func openStreamAt(t *testing.T, baseURL string) *streamClient {
 	t.Helper()
+	return openStreamURL(t, baseURL+"/stream/dashboard")
+}
+
+func openStreamURL(t *testing.T, streamURL string) *streamClient {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/stream/dashboard", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, streamURL, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

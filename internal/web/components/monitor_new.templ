@@ -1,0 +1,25 @@
+package components
+
+// NewMonitorPage asks for a question and a URL. The two are signals, which @post sends as JSON; their starting values
+// are our own empty strings.
+templ NewMonitorPage(p Page) {
+	@Layout(p) {
+		<section class="card narrow">
+			<h1>New monitor</h1>
+			<p class="hint">
+				Ask a question about a web page. Claude explores the page once and writes a recipe that reads the
+				answer. After you confirm, the app runs the recipe on a schedule and tells you when the answer changes.
+			</p>
+			<form id="new-monitor" class="form" novalidate data-signals="{question: '', url: ''}" data-on:submit="@post('/monitors')">
+				<label for="question">Question</label>
+				<input id="question" type="text" data-bind:question autocomplete="off" placeholder="Is the Firewalla Gold Pro in stock?"/>
+				<label for="url">Page URL</label>
+				<input id="url" type="url" data-bind:url autocomplete="off" placeholder="https://firewalla.com/products/gold-pro"/>
+				@FormMessage("new-monitor-message", "", false)
+				<div class="actions">
+					<button type="submit" class="primary">Explore</button>
+				</div>
+			</form>
+		</section>
+	}
+}

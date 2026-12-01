@@ -93,6 +93,7 @@ func Run(ctx context.Context, cfg Config) error {
 		net.DefaultResolver, clock, monitor.RandomJitter)
 	ui := web.New(web.Options{
 		PublicPort: cfg.PublicPort, Store: st.Q(), Spend: ledger, Actions: svc, Bus: bus, Health: health, Clock: clock,
+		ScreenshotDir: screenshots,
 	})
 
 	l, err := net.Listen("tcp", ":"+strconv.Itoa(cfg.Port))

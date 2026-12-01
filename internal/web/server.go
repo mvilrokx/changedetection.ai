@@ -5,6 +5,7 @@ package web
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -19,11 +20,16 @@ import (
 // Actions are the person's actions on monitors. *monitor.Service is the real one.
 type Actions interface {
 	Create(ctx context.Context, question, rawURL string) (int64, error)
+	Confirm(ctx context.Context, id int64, condition string, intervalMinutes int) error
+	Discard(ctx context.Context, id int64) error
+	RetryExploration(ctx context.Context, id int64) error
+	CancelExploration(ctx context.Context, id int64) error
 	CheckNow(ctx context.Context, id int64) error
 	Pause(ctx context.Context, id int64) error
 	Resume(ctx context.Context, id int64) error
 	ReExplore(ctx context.Context, id int64) error
 	EditCondition(ctx context.Context, id int64, condition string) error
+	UpdateSettings(ctx context.Context, id int64, intervalMinutes int, notifyRule string, muted bool, overrideURLs string) error
 	Delete(ctx context.Context, id int64) error
 }
 
@@ -34,11 +40,19 @@ type Store interface {
 	ListRecentChecks(ctx context.Context, arg db.ListRecentChecksParams) ([]db.Check, error)
 	ListMonitorsWithFailedNotifications(ctx context.Context) ([]int64, error)
 	GetSettings(ctx context.Context) (db.Setting, error)
+	GetCheck(ctx context.Context, id int64) (db.Check, error)
+	ListSteps(ctx context.Context, checkID int64) ([]db.Step, error)
+	ListNotableChecks(ctx context.Context, arg db.ListNotableChecksParams) ([]db.Check, error)
+	ListUnchangedCheckTimes(ctx context.Context, arg db.ListUnchangedCheckTimesParams) ([]string, error)
+	ListMonitorNotifications(ctx context.Context, monitorID sql.NullInt64) ([]db.Notification, error)
+	GetCurrentRecipe(ctx context.Context, monitorID int64) (db.Recipe, error)
 }
 
-// MonthSpender sums the AI spend of a calendar month. *spend.Ledger is the real one.
-type MonthSpender interface {
+// Spender sums the AI spend. *spend.Ledger is the real one.
+type Spender interface {
 	MonthSpend(ctx context.Context, now time.Time) (float64, error)
+	MonitorMonthSpend(ctx context.Context, monitorID int64, now time.Time) (float64, error)
+	CheckSpend(ctx context.Context, checkID int64) (float64, error)
 }
 
 // Bus tells streams what changed. *events.Bus is the real one.
@@ -56,27 +70,30 @@ type Options struct {
 	// PublicPort is the port the person's browser uses, which the Host header carries.
 	PublicPort int
 	Store      Store
-	Spend      MonthSpender
+	Spend      Spender
 	Actions    Actions
 	Bus        Bus
 	Health     *Health
 	Clock      Clock
+	// ScreenshotDir is the only directory screenshots are served from.
+	ScreenshotDir string
 }
 
 type Server struct {
-	publicPort int
-	store      Store
-	spend      MonthSpender
-	actions    Actions
-	bus        Bus
-	health     *Health
-	clock      Clock
+	publicPort    int
+	store         Store
+	spend         Spender
+	actions       Actions
+	bus           Bus
+	health        *Health
+	clock         Clock
+	screenshotDir string
 }
 
 func New(o Options) *Server {
 	return &Server{
 		publicPort: o.PublicPort, store: o.Store, spend: o.Spend, actions: o.Actions, bus: o.Bus, health: o.Health,
-		clock: o.Clock,
+		clock: o.Clock, screenshotDir: o.ScreenshotDir,
 	}
 }
 
@@ -89,8 +106,17 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /static/{file}", serveStatic)
 	mux.HandleFunc("GET /{$}", s.dashboard)
 	mux.HandleFunc("GET /stream/dashboard", s.dashboardStream)
+	mux.HandleFunc("GET /monitors/new", s.newMonitor)
+	mux.HandleFunc("GET /monitors/{id}", s.monitorPage)
+	mux.HandleFunc("GET /monitors/{id}/screenshot", s.screenshot)
+	mux.HandleFunc("GET /stream/monitors/{id}", s.monitorStream)
 
 	mux.HandleFunc("POST /monitors", s.requireAI(s.create))
+	mux.HandleFunc("POST /monitors/{id}/confirm", s.confirm)
+	mux.HandleFunc("POST /monitors/{id}/discard", s.action(Actions.Discard))
+	mux.HandleFunc("POST /monitors/{id}/retry", s.requireAI(s.action(Actions.RetryExploration)))
+	mux.HandleFunc("POST /monitors/{id}/cancel", s.action(Actions.CancelExploration))
+	mux.HandleFunc("POST /monitors/{id}/settings", s.updateMonitorSettings)
 	mux.HandleFunc("POST /monitors/{id}/check", s.action(Actions.CheckNow))
 	mux.HandleFunc("POST /monitors/{id}/pause", s.action(Actions.Pause))
 	mux.HandleFunc("POST /monitors/{id}/resume", s.action(Actions.Resume))

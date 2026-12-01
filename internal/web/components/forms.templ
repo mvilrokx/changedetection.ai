@@ -1,0 +1,6 @@
+package components
+
+// FormMessage is where a form shows what the server made of it. An empty one takes no space.
+templ FormMessage(id, text string, ok bool) {
+	<p id={ id } class={ "form-message", templ.KV("ok", ok) } role="status">{ text }</p>
+}

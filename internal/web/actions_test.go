@@ -89,15 +89,13 @@ func TestActionsAreNotGettable(t *testing.T) {
 func TestCreateAndEditConditionCallTheService(t *testing.T) {
 	e := newEnv(t)
 	e.actions.newID = 5
-	rec := e.do(t, http.MethodPost, "/monitors", url.Values{
-		"question": {"Is it in stock?"}, "url": {"https://shop.example.com/item"},
-	})
-	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/monitors/5" {
-		t.Errorf("POST /monitors: status %d, Location %q; want 303 to /monitors/5", rec.Code, rec.Header().Get("Location"))
+	rec := e.doJSON(t, "/monitors", `{"question":"Is it in stock?","url":"https://shop.example.com/item"}`)
+	if rec.Code != http.StatusOK {
+		t.Errorf("POST /monitors: status %d, want 200 with the redirect event", rec.Code)
 	}
 	rec = e.do(t, http.MethodPost, "/monitors/5/condition", url.Values{"condition": {"in stock"}})
-	if rec.Code != http.StatusNoContent {
-		t.Errorf("POST /monitors/5/condition: status %d, want 204", rec.Code)
+	if rec.Code != http.StatusOK {
+		t.Errorf("POST /monitors/5/condition: status %d, want 200 with its message", rec.Code)
 	}
 	want := []string{`Create "Is it in stock?" "https://shop.example.com/item"`, `EditCondition 5 "in stock"`}
 	if calls := e.actions.called(); !slices.Equal(calls, want) {

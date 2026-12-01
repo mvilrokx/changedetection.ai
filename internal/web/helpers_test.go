@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -116,6 +117,20 @@ func (f *fakeActions) EditCondition(_ context.Context, id int64, condition strin
 func (f *fakeActions) Create(_ context.Context, question, rawURL string) (int64, error) {
 	return f.newID, f.record("Create %q %q", question, rawURL)
 }
+func (f *fakeActions) Confirm(_ context.Context, id int64, condition string, intervalMinutes int) error {
+	return f.record("Confirm %d %q %d", id, condition, intervalMinutes)
+}
+func (f *fakeActions) Discard(_ context.Context, id int64) error { return f.record("Discard %d", id) }
+func (f *fakeActions) RetryExploration(_ context.Context, id int64) error {
+	return f.record("RetryExploration %d", id)
+}
+func (f *fakeActions) CancelExploration(_ context.Context, id int64) error {
+	return f.record("CancelExploration %d", id)
+}
+func (f *fakeActions) UpdateSettings(_ context.Context, id int64, intervalMinutes int, notifyRule string, muted bool,
+	overrideURLs string) error {
+	return f.record("UpdateSettings %d %d %q %t %q", id, intervalMinutes, notifyRule, muted, overrideURLs)
+}
 
 // recordingBus is the real bus, counting the subscriptions still open.
 type recordingBus struct {
@@ -147,14 +162,15 @@ func (b *recordingBus) subscriptions() int {
 }
 
 type testEnv struct {
-	server  *Server
-	handler http.Handler
-	store   *store.Store
-	actions *fakeActions
-	clock   *fakeClock
-	bus     *recordingBus
-	health  *Health
-	ledger  *spend.Ledger
+	server      *Server
+	handler     http.Handler
+	store       *store.Store
+	actions     *fakeActions
+	clock       *fakeClock
+	bus         *recordingBus
+	health      *Health
+	ledger      *spend.Ledger
+	screenshots string
 }
 
 func newEnv(t *testing.T) *testEnv {
@@ -170,13 +186,30 @@ func newEnv(t *testing.T) *testEnv {
 	health.SetBrowser(BrowserConnected)
 	ledger := spend.NewLedger(st, clock.Now, bus)
 	actions := &fakeActions{}
+	screenshots := filepath.Join(t.TempDir(), "screenshots")
+	if err := os.Mkdir(screenshots, 0o750); err != nil {
+		t.Fatal(err)
+	}
 	s := New(Options{
 		PublicPort: 9999, Store: st.Q(), Spend: ledger, Actions: actions, Bus: bus, Health: health, Clock: clock,
+		ScreenshotDir: screenshots,
 	})
 	return &testEnv{
 		server: s, handler: s.Handler(), store: st, actions: actions, clock: clock, bus: bus, health: health,
-		ledger: ledger,
+		ledger: ledger, screenshots: screenshots,
 	}
+}
+
+// doJSON POSTs body as JSON, as Datastar's @post sends its signals.
+func (e *testEnv) doJSON(t *testing.T, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+	req.Host = testHost
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	rec := httptest.NewRecorder()
+	e.handler.ServeHTTP(rec, req)
+	return rec
 }
 
 // do sends a request with the allowed Host and, for a POST, a same-origin fetch header, as Datastar's fetch has.
@@ -206,7 +239,9 @@ type seedMonitor struct {
 	answer              string
 	met                 *bool
 	interval            int64
-	stale               bool
+	// condition and intervalReason default to "the condition holds" and "a reason".
+	condition, intervalReason string
+	stale                     bool
 	// checkedAgo is how long before the seed time the last check finished; 0 means no check.
 	checkedAgo time.Duration
 	// nextCheckIn is how long after the seed time the next check is due; 0 leaves it unset.
@@ -246,15 +281,21 @@ func seedAt(t *testing.T, st *store.Store, now time.Time, m seedMonitor) int64 {
 			t.Fatalf("seed %q: %v", m.question, err)
 		}
 	}
+	if m.condition == "" {
+		m.condition = "the condition holds"
+	}
+	if m.intervalReason == "" {
+		m.intervalReason = "a reason"
+	}
 	if m.status != "exploring" && m.status != "exploration_failed" {
 		met := sql.NullBool{}
 		if m.met != nil {
 			met = sql.NullBool{Bool: *m.met, Valid: true}
 		}
 		must(q.RecordProposal(ctx, db.RecordProposalParams{
-			Condition:        ns("the condition holds"),
+			Condition:        ns(m.condition),
 			IntervalMinutes:  sql.NullInt64{Int64: m.interval, Valid: true},
-			IntervalReason:   ns("a reason"),
+			IntervalReason:   ns(m.intervalReason),
 			LastExtract:      ns("an extract"),
 			LastAnswer:       sql.NullString{String: m.answer, Valid: m.answer != ""},
 			LastConditionMet: met,
@@ -267,7 +308,7 @@ func seedAt(t *testing.T, st *store.Store, now time.Time, m seedMonitor) int64 {
 			next = ns(ts(now.Add(m.nextCheckIn)))
 		}
 		must(q.StartMonitoring(ctx, db.StartMonitoringParams{
-			Condition:       ns("the condition holds"),
+			Condition:       ns(m.condition),
 			IntervalMinutes: sql.NullInt64{Int64: m.interval, Valid: true},
 			ActiveSince:     ns(ts(now.Add(-24 * time.Hour))),
 			NextCheckAt:     next,
