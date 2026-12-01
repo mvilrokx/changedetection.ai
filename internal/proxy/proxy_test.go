@@ -372,7 +372,7 @@ func TestResolvesOncePerRequestSoRebindingFails(t *testing.T) {
 	t.Run("GET", func(t *testing.T) {
 		resolver := rebinding()
 		dialer := newFakeDialer()
-		dialer.backend = startBackend(t, func(w http.ResponseWriter, r *http.Request) {
+		dialer.backend = startBackend(t, func(w http.ResponseWriter, _ *http.Request) {
 			io.WriteString(w, "public page")
 		})
 		addr, _ := startProxy(t, Options{Resolver: resolver, Dialer: dialer})
@@ -547,12 +547,7 @@ func TestDenyCIDRsWinOverPublicAndAllowCIDRs(t *testing.T) {
 						Resolver: resolveTo(tt.addrs...), Dialer: dialer, AllowCIDRs: allow, DenyCIDRs: deny,
 					})
 
-					var resp *http.Response
-					if method == http.MethodConnect {
-						resp, _, _ = connect(t, addr, "example.com:443")
-					} else {
-						resp, _ = get(t, addr, "http://example.com:443/")
-					}
+					resp := requestPort443(t, addr, method)
 					if tt.denied == "" {
 						wantStatus(t, resp, http.StatusBadGateway)
 						wantDialed(t, dialer, "tcp "+tt.addrs[0]+":443")
@@ -570,6 +565,17 @@ func TestDenyCIDRsWinOverPublicAndAllowCIDRs(t *testing.T) {
 			}
 		})
 	}
+}
+
+// requestPort443 asks the proxy for example.com:443 with CONNECT or as a plain GET.
+func requestPort443(t *testing.T, addr, method string) *http.Response {
+	t.Helper()
+	if method == http.MethodConnect {
+		resp, _, _ := connect(t, addr, "example.com:443")
+		return resp
+	}
+	resp, _ := get(t, addr, "http://example.com:443/")
+	return resp
 }
 
 func TestParseCIDRs(t *testing.T) {
@@ -723,7 +729,7 @@ func TestTunnelClosesBothSides(t *testing.T) {
 		if err := conn.Close(); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := upstream.Read(make([]byte, 1)); err != io.EOF {
+		if _, err := upstream.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
 			t.Errorf("server read after the client closed: %v, want EOF", err)
 		}
 	})

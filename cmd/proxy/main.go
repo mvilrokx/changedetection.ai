@@ -13,6 +13,10 @@ import (
 	"changedetection/internal/proxy"
 )
 
+// Bounds only the request headers, so a client can't hold a connection open by sending them slowly. Tunnels and
+// responses stay unbounded.
+const readHeaderTimeout = 10 * time.Second
+
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	if err := run(logger); err != nil {
@@ -50,9 +54,7 @@ func run(logger *slog.Logger) error {
 			DenyCIDRs:  deny,
 			Logger:     logger,
 		}),
-		// Bounds only the request headers, so a client can't hold a connection open by sending them slowly. Tunnels
-		// and responses stay unbounded.
-		ReadHeaderTimeout: 10 * time.Second,
+		ReadHeaderTimeout: readHeaderTimeout,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
 	logger.Info("proxy listening", "addr", listen, "allow_cidrs", allow, "deny_cidrs", deny)
