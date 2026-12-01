@@ -205,53 +205,67 @@ func TestTwoFailedRepairsInARowTurnTheMonitorBroken(t *testing.T) {
 
 			h.runExploration(repairJob(m.ID))
 
-			c := h.lastFinished(m.ID, "repair")
-			if c.Outcome.String != "failed" || c.Error.String != "a bot check didn't clear" || c.ScreenshotPath.Valid {
-				t.Errorf(
-					"first check outcome=%v error=%v screenshot_path=%v, want failed with the exploration's reason",
-					c.Outcome,
-					c.Error,
-					c.ScreenshotPath,
-				)
-			}
-			got := h.monitor(m.ID)
-			if got.Status != "active" || got.ConsecutiveRepairFailures != 1 || got.ConsecutiveFailures != 2 {
-				t.Errorf(
-					"after one failed repair: status=%q consecutive_repair_failures=%d consecutive_failures=%d, want active, 1, 2",
-					got.Status,
-					got.ConsecutiveRepairFailures,
-					got.ConsecutiveFailures,
-				)
-			}
-			if ns := h.notifications(m.ID); len(ns) != 0 {
-				t.Errorf("notifications after one failed repair = %+v, want none", ns)
-			}
+			h.wantFirstRepairFailed(m.ID)
 
 			h.runExploration(repairJob(m.ID))
 
-			c = h.lastFinished(m.ID, "repair")
-			if c.Outcome.String != "failed" || c.Error.String != "reached the 25-turn limit" {
-				t.Errorf(
-					"second check outcome=%v error=%v, want failed with the exploration's reason",
-					c.Outcome,
-					c.Error,
-				)
-			}
-			got = h.monitor(m.ID)
-			if got.Status != "broken" || got.ConsecutiveRepairFailures != 2 {
-				t.Errorf("after two failed repairs: status=%q consecutive_repair_failures=%d, want broken, 2",
-					got.Status, got.ConsecutiveRepairFailures)
-			}
-			wantStatus := "pending"
-			if muted {
-				wantStatus = "muted"
-			}
-			ns := h.notifications(m.ID)
-			if len(ns) != 1 || ns[0].Kind != "broken" || ns[0].Status != wantStatus || ns[0].CheckID.Int64 != c.ID {
-				t.Errorf("notifications = %+v, want one %s broken notification for check %d", ns, wantStatus, c.ID)
-			}
+			h.wantSecondRepairBroke(m.ID, muted)
 			h.wantRecipeKept(m)
 		})
+	}
+}
+
+// wantFirstRepairFailed checks the monitor after the first of two failed repairs: still active, one repair failure
+// counted, and nobody notified.
+func (h *harness) wantFirstRepairFailed(monitorID int64) {
+	h.t.Helper()
+	c := h.lastFinished(monitorID, "repair")
+	if c.Outcome.String != "failed" || c.Error.String != "a bot check didn't clear" || c.ScreenshotPath.Valid {
+		h.t.Errorf(
+			"first check outcome=%v error=%v screenshot_path=%v, want failed with the exploration's reason",
+			c.Outcome,
+			c.Error,
+			c.ScreenshotPath,
+		)
+	}
+	got := h.monitor(monitorID)
+	if got.Status != "active" || got.ConsecutiveRepairFailures != 1 || got.ConsecutiveFailures != 2 {
+		h.t.Errorf(
+			"after one failed repair: status=%q consecutive_repair_failures=%d consecutive_failures=%d, want active, 1, 2",
+			got.Status,
+			got.ConsecutiveRepairFailures,
+			got.ConsecutiveFailures,
+		)
+	}
+	if ns := h.notifications(monitorID); len(ns) != 0 {
+		h.t.Errorf("notifications after one failed repair = %+v, want none", ns)
+	}
+}
+
+// wantSecondRepairBroke checks the monitor after the second failed repair in a row: broken, with one broken
+// notification for that repair's check, muted if the monitor is.
+func (h *harness) wantSecondRepairBroke(monitorID int64, muted bool) {
+	h.t.Helper()
+	c := h.lastFinished(monitorID, "repair")
+	if c.Outcome.String != "failed" || c.Error.String != "reached the 25-turn limit" {
+		h.t.Errorf(
+			"second check outcome=%v error=%v, want failed with the exploration's reason",
+			c.Outcome,
+			c.Error,
+		)
+	}
+	got := h.monitor(monitorID)
+	if got.Status != "broken" || got.ConsecutiveRepairFailures != 2 {
+		h.t.Errorf("after two failed repairs: status=%q consecutive_repair_failures=%d, want broken, 2",
+			got.Status, got.ConsecutiveRepairFailures)
+	}
+	wantStatus := "pending"
+	if muted {
+		wantStatus = "muted"
+	}
+	ns := h.notifications(monitorID)
+	if len(ns) != 1 || ns[0].Kind != "broken" || ns[0].Status != wantStatus || ns[0].CheckID.Int64 != c.ID {
+		h.t.Errorf("notifications = %+v, want one %s broken notification for check %d", ns, wantStatus, c.ID)
 	}
 }
 

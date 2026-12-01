@@ -71,10 +71,11 @@ func (s *Service) routineCheck(
 	m db.Monitor,
 	r browser.Recipe,
 	checkID int64,
-) (outcome, reason string, err error) {
+) (string, string, error) {
 	site := policy.Site{Domain: m.Site}
 	first := s.runner.RunRecipe(ctx, site, r)
 	switch first.Kind {
+	case browser.OK:
 	case browser.Transient:
 		return outcomeTransientError, first.Err, nil
 	case browser.RecipeFailure:
@@ -130,8 +131,8 @@ func (s *Service) routineCheck(
 }
 
 // recipeFailure counts a recipe failure and queues a repair once they repeat. A paused monitor, checked with Check
-// now, keeps counting, but its repair waits until it is resumed.
-func (s *Service) recipeFailure(ctx context.Context, m db.Monitor, reason string) (outcome, why string, err error) {
+// now, keeps counting, but its repair waits until it is resumed. It returns the check's outcome and reason.
+func (s *Service) recipeFailure(ctx context.Context, m db.Monitor, reason string) (string, string, error) {
 	failures, err := s.store.Q().CountRecipeFailure(ctx, m.ID)
 	if err != nil {
 		return "", "", fmt.Errorf("count the recipe failure: %w", err)
@@ -144,13 +145,13 @@ func (s *Service) recipeFailure(ctx context.Context, m db.Monitor, reason string
 
 // unjudgedChange handles a confirmed change that the budget can't pay to judge. last_extract keeps the old extract, so
 // the change is judged once the budget allows it, and the extract's hash makes sure each distinct change is announced
-// only once meanwhile.
+// only once meanwhile. It returns the check's outcome and reason.
 func (s *Service) unjudgedChange(
 	ctx context.Context,
 	m db.Monitor,
 	extract string,
 	checkID int64,
-) (outcome, reason string, err error) {
+) (string, string, error) {
 	sum := sha256.Sum256([]byte(extract))
 	hash := hex.EncodeToString(sum[:])
 	if hash != m.LastUnjudgedExtractHash.String {

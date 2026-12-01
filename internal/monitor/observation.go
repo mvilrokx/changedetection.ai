@@ -17,7 +17,8 @@ const (
 	SourceRepair               Source = "repair"
 	SourceReexplore            Source = "reexplore"
 	SourceCrosscheckEscalation Source = "crosscheck_escalation"
-	// The baselines: what the person accepted or just set up, so nothing in them is news.
+	// SourceStartMonitoring and SourceEditCondition are the baselines: what the person accepted or just set up, so
+	// nothing in them is news.
 	SourceStartMonitoring Source = "start_monitoring"
 	SourceEditCondition   Source = "edit_condition"
 )

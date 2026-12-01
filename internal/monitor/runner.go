@@ -12,6 +12,7 @@ import (
 // BrowserRunner runs each recipe in a session of its own, so no cookies or storage carry over between checks.
 type BrowserRunner struct {
 	Browser *browser.Browser
+	Logger  *slog.Logger
 }
 
 func (r BrowserRunner) RunRecipe(ctx context.Context, site policy.Site, rec browser.Recipe) browser.RecipeOutcome {
@@ -23,7 +24,7 @@ func (r BrowserRunner) RunRecipe(ctx context.Context, site policy.Site, rec brow
 	defer func() {
 		// The outcome doesn't depend on a clean close, so a failed close is logged rather than failing the check.
 		if err := sess.Close(); err != nil {
-			slog.Error("monitor: close a recipe's browser session", "site", site.Domain, "err", err)
+			r.Logger.ErrorContext(ctx, "monitor: close a recipe's browser session", "site", site.Domain, "err", err)
 		}
 	}()
 	return sess.RunRecipe(ctx, rec)
@@ -38,7 +39,7 @@ func (r BrowserRunner) PageText(ctx context.Context, site policy.Site, url strin
 	defer func() {
 		// The text doesn't depend on a clean close, so a failed close is logged rather than failing the check.
 		if err := sess.Close(); err != nil {
-			slog.Error("monitor: close a page text's browser session", "site", site.Domain, "err", err)
+			r.Logger.ErrorContext(ctx, "monitor: close a page text's browser session", "site", site.Domain, "err", err)
 		}
 	}()
 	if err := sess.GoTo(ctx, url); err != nil {

@@ -262,7 +262,7 @@ func (h *harness) createMonitor(s monitorSetup) db.Monitor {
 	if s.activeSince.IsZero() {
 		s.activeSince = t0.Add(-24 * time.Hour)
 	}
-	if err := q.UpdateMonitorSettings(ctx, db.UpdateMonitorSettingsParams{
+	if err = q.UpdateMonitorSettings(ctx, db.UpdateMonitorSettingsParams{
 		Condition:       sql.NullString{String: "it is in stock", Valid: true},
 		IntervalMinutes: sql.NullInt64{Int64: s.intervalMinutes, Valid: true},
 		NotifyRule:      s.rule,
@@ -276,15 +276,15 @@ func (h *harness) createMonitor(s monitorSetup) db.Monitor {
 	if status == "paused" {
 		status = "active"
 	}
-	if err := q.UpdateMonitorStatus(ctx, db.UpdateMonitorStatusParams{Status: status, ID: m.ID}); err != nil {
+	if err = q.UpdateMonitorStatus(ctx, db.UpdateMonitorStatusParams{Status: status, ID: m.ID}); err != nil {
 		h.t.Fatalf("UpdateMonitorStatus: %v", err)
 	}
 	if s.status == "paused" {
-		if err := q.PauseMonitor(ctx, m.ID); err != nil {
+		if err = q.PauseMonitor(ctx, m.ID); err != nil {
 			h.t.Fatalf("PauseMonitor: %v", err)
 		}
 	}
-	if err := q.SetActiveSince(
+	if err = q.SetActiveSince(
 		ctx,
 		db.SetActiveSinceParams{ActiveSince: nullString(ts(s.activeSince)), ID: m.ID},
 	); err != nil {
@@ -387,5 +387,3 @@ func (h *harness) eventKinds() []events.Kind {
 		}
 	}
 }
-
-func boolPtr(b bool) *bool { return &b }

@@ -49,7 +49,7 @@ type Queue interface {
 	CancelExploration(monitorID int64) (queued bool)
 }
 
-// Resolver looks up a host's addresses. *net.Resolver is the real one.
+// Resolver looks up a host's addresses. *[net.Resolver] is the real one.
 type Resolver interface {
 	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
 }
@@ -61,9 +61,16 @@ type Clock interface {
 // Jitter returns a random offset within ±10% of interval, so that monitors created together don't stay in step.
 type Jitter func(interval time.Duration) time.Duration
 
+// RandomJitter spreads its jitter evenly from -maxJitter to +maxJitter, as shares of the interval.
+const (
+	maxJitter   = 0.1
+	jitterRange = 2 * maxJitter
+)
+
 // RandomJitter is the production Jitter.
 func RandomJitter(interval time.Duration) time.Duration {
-	return time.Duration((rand.Float64()*0.2 - 0.1) * float64(interval))
+	//nolint:gosec // Jitter only spreads check times apart; nothing depends on it being unpredictable.
+	return time.Duration((rand.Float64()*jitterRange - maxJitter) * float64(interval))
 }
 
 // Service holds the monitor lifecycle's domain logic.

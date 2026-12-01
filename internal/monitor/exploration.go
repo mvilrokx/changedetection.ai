@@ -86,9 +86,8 @@ func (s *Service) RunExploration(ctx context.Context, job ExplorationJob) error 
 		if m.Status != statusActive {
 			return nil
 		}
-		refused, err := s.refuseRepair(setupCtx, m)
-		if err != nil || refused {
-			return err
+		if refused, refuseErr := s.refuseRepair(setupCtx, m); refuseErr != nil || refused {
+			return refuseErr
 		}
 		checkKind = "repair"
 	case JobReexplore, JobCrosscheckEscalation:
@@ -128,12 +127,8 @@ func (s *Service) RunExploration(ctx context.Context, job ExplorationJob) error 
 
 // firstExploration answers a new monitor's question. An answer is a proposal: it waits, with its recipe, condition and
 // interval, for the person to confirm it, so it isn't applied as an observation and notifies nobody. RunExploration
-// marks a failed one.
-func (s *Service) firstExploration(
-	ctx context.Context,
-	m db.Monitor,
-	checkID int64,
-) (outcome, reason string, err error) {
+// marks a failed one. It returns the check's outcome and reason.
+func (s *Service) firstExploration(ctx context.Context, m db.Monitor, checkID int64) (string, string, error) {
 	res, answered, err := s.explore(ctx, freshRequest(agent.KindExploration, m, checkID))
 	if err != nil {
 		return "", "", err
@@ -182,17 +177,19 @@ func (s *Service) refuseRepair(ctx context.Context, m db.Monitor) (bool, error) 
 	return true, s.markBroken(ctx, m, 0, message)
 }
 
+// repair looks for a new recipe after the current one failed with failureReason. It returns the check's outcome and
+// reason.
 func (s *Service) repair(
 	ctx context.Context,
 	m db.Monitor,
 	checkID int64,
 	failureReason string,
-) (outcome, reason string, err error) {
+) (string, string, error) {
 	recipe, err := s.store.Q().GetCurrentRecipe(ctx, m.ID)
 	if err != nil {
 		return "", "", fmt.Errorf("get the current recipe: %w", err)
 	}
-	if err := s.setStatus(ctx, m.ID, statusRepairing); err != nil {
+	if err = s.setStatus(ctx, m.ID, statusRepairing); err != nil {
 		return "", "", err
 	}
 	res, answered, err := s.explore(ctx, agent.ExploreRequest{
@@ -248,8 +245,9 @@ func (s *Service) markBroken(ctx context.Context, m db.Monitor, checkID int64, m
 }
 
 // reexplore keeps the monitor's status and recipe until the exploration answers. Then a broken monitor becomes
-// active, and a paused one resumes as active, whatever it was before the pause.
-func (s *Service) reexplore(ctx context.Context, m db.Monitor, checkID int64) (outcome, reason string, err error) {
+// active, and a paused one resumes as active, whatever it was before the pause. It returns the check's outcome and
+// reason.
+func (s *Service) reexplore(ctx context.Context, m db.Monitor, checkID int64) (string, string, error) {
 	res, answered, err := s.explore(ctx, freshRequest(agent.KindReexplore, m, checkID))
 	if err != nil {
 		return "", "", err
@@ -273,7 +271,8 @@ func (s *Service) reexplore(ctx context.Context, m db.Monitor, checkID int64) (o
 
 // escalate settles a disagreement between the weekly cross-check and the last check. Only an exploration that
 // confirms the disagreement replaces the recipe; one that agrees with the last check is recorded and changes nothing.
-func (s *Service) escalate(ctx context.Context, m db.Monitor, checkID int64) (outcome, reason string, err error) {
+// It returns the check's outcome and reason.
+func (s *Service) escalate(ctx context.Context, m db.Monitor, checkID int64) (string, string, error) {
 	res, answered, err := s.explore(ctx, freshRequest(agent.KindCrosscheck, m, checkID))
 	if err != nil {
 		return "", "", err
@@ -305,13 +304,10 @@ func freshRequest(kind agent.Kind, m db.Monitor, checkID int64) agent.ExploreReq
 	}
 }
 
-// explore runs req and records an answered exploration's screenshot on its check. An exploration that ended without
-// an answer isn't an error: answered is false and res.Failure says why.
-func (s *Service) explore(
-	ctx context.Context,
-	req agent.ExploreRequest,
-) (res agent.ExploreResult, answered bool, err error) {
-	res, err = s.explorer.Explore(ctx, req)
+// explore runs req and records an answered exploration's screenshot on its check. It returns the result and whether
+// the exploration answered. One that ended without an answer isn't an error: the result's Failure says why.
+func (s *Service) explore(ctx context.Context, req agent.ExploreRequest) (agent.ExploreResult, bool, error) {
+	res, err := s.explorer.Explore(ctx, req)
 	if errors.Is(err, agent.ErrExplorationFailed) {
 		return res, false, nil
 	}

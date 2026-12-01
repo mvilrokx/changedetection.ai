@@ -89,7 +89,8 @@ func Run(ctx context.Context, cfg Config) error {
 	})
 	notifier := notify.New(st, bus, notify.ShoutrrrSender{}, budget, ledger, clock)
 	sched := scheduler.New(br, st.Q(), notifier, clock, slog.Default())
-	svc := monitor.New(st, bus, monitor.BrowserRunner{Browser: br}, judge.New(client, aiGate, ledger), explorer, sched,
+	runner := monitor.BrowserRunner{Browser: br, Logger: slog.Default()}
+	svc := monitor.New(st, bus, runner, judge.New(client, aiGate, ledger), explorer, sched,
 		net.DefaultResolver, clock, monitor.RandomJitter)
 	if len(cfg.MonitorAllowCIDRs) > 0 {
 		slog.Warn("app: MONITOR_ALLOW_CIDRS is set, so monitors may watch private hosts; it is for tests only",

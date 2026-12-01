@@ -54,7 +54,7 @@ func (s *Service) Create(ctx context.Context, question, rawURL string) (int64, e
 	if err != nil {
 		return 0, fmt.Errorf("%w: %w", ErrInvalidURL, err)
 	}
-	if err := s.requirePublicHost(ctx, rawURL); err != nil {
+	if err = s.requirePublicHost(ctx, rawURL); err != nil {
 		return 0, err
 	}
 	m, err := s.store.Q().CreateMonitor(ctx, db.CreateMonitorParams{
@@ -116,7 +116,7 @@ func (s *Service) Confirm(ctx context.Context, id int64, condition string, inter
 	if err != nil {
 		return err
 	}
-	if err := requireStatus(m, "confirm", statusAwaitingConfirmation); err != nil {
+	if err = requireStatus(m, "confirm", statusAwaitingConfirmation); err != nil {
 		return err
 	}
 	baseline := Observation{Answer: m.LastAnswer.String, ConditionMet: m.LastConditionMet.Bool}
@@ -189,7 +189,7 @@ func (s *Service) CancelExploration(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	if err := requireStatus(m, "cancel the exploration of", statusExploring); err != nil {
+	if err = requireStatus(m, "cancel the exploration of", statusExploring); err != nil {
 		return err
 	}
 	if !s.queue.CancelExploration(m.ID) {
@@ -230,7 +230,7 @@ func (s *Service) Resume(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	if err := requireStatus(m, "resume", statusPaused); err != nil {
+	if err = requireStatus(m, "resume", statusPaused); err != nil {
 		return err
 	}
 	q := s.store.Q()
@@ -292,7 +292,7 @@ func (s *Service) EditCondition(ctx context.Context, id int64, condition string)
 	if err != nil {
 		return err
 	}
-	if err := requireStatus(m, "edit the condition of", confirmedStatuses...); err != nil {
+	if err = requireStatus(m, "edit the condition of", confirmedStatuses...); err != nil {
 		return err
 	}
 	baseline, err := s.judgeCondition(ctx, m, condition)

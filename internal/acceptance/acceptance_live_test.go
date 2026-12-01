@@ -183,7 +183,8 @@ func newHarness(t *testing.T, apiKey string) *harness {
 	}
 
 	bus := events.New()
-	ledger := spend.NewLedger(st, time.Now, bus, slog.New(slog.NewTextHandler(t.Output(), nil)))
+	logger := slog.New(slog.NewTextHandler(t.Output(), nil))
+	ledger := spend.NewLedger(st, time.Now, bus, logger)
 	gate := spend.NewGate(ledger, time.Now)
 	client := anthropic.NewClient(option.WithAPIKey(apiKey))
 	explorer := &recordingExplorer{
@@ -201,7 +202,8 @@ func newHarness(t *testing.T, apiKey string) *harness {
 		results: map[int64]agent.ExploreResult{},
 	}
 	queue := &capturingQueue{}
-	svc := monitor.New(st, bus, monitor.BrowserRunner{Browser: br}, judge.New(client, gate, ledger), explorer, queue,
+	runner := monitor.BrowserRunner{Browser: br, Logger: logger}
+	svc := monitor.New(st, bus, runner, judge.New(client, gate, ledger), explorer, queue,
 		net.DefaultResolver, scheduler.SystemClock{}, monitor.RandomJitter)
 	return &harness{store: st, ledger: ledger, browser: br, queue: queue, explorer: explorer, svc: svc}
 }
