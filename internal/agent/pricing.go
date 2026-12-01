@@ -14,6 +14,11 @@ type price struct {
 // prices lists every model that can appear in usage.iterations. Known as of 2026-11.
 var prices = map[string]price{
 	"claude-opus-5-5": {input: 4, cacheWrite: 5, cacheRead: 0.20, output: 20},
+	// Possible refusal fallbacks. Fable 5.1 is also the most expensive model, so an unknown model is priced at its
+	// rates and the budget errs high.
+	"claude-opus-5":    {input: 5, cacheWrite: 6.25, cacheRead: 0.50, output: 25},
+	"claude-opus-4-8":  {input: 5, cacheWrite: 6.25, cacheRead: 0.50, output: 25},
+	"claude-fable-5-1": {input: 10, cacheWrite: 12.50, cacheRead: 0.25, output: 50},
 }
 
 // Attempt is one sampling attempt of a response and what it cost.

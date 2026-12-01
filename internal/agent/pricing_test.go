@@ -37,9 +37,24 @@ func TestAttemptsPricesEachIterationAtItsOwnModel(t *testing.T) {
 	if got[0].Model != "claude-opus-5-5" || !near(got[0].CostUSD, 29.20) {
 		t.Errorf("attempt 1 = %+v, want claude-opus-5-5 at $29.20", got[0])
 	}
-	// An unknown model is priced at the highest input rate in the table: Opus 5.5's $4.
-	if got[1].Model != "claude-other" || !near(got[1].CostUSD, 8) {
-		t.Errorf("attempt 2 = %+v, want claude-other at $8", got[1])
+	// An unknown model is priced at the highest input rate in the table, Fable 5.1's $10, so the budget errs high.
+	if got[1].Model != "claude-other" || !near(got[1].CostUSD, 20) {
+		t.Errorf("attempt 2 = %+v, want claude-other at $20", got[1])
+	}
+}
+
+func TestAttemptsPricesAnOpus5FallbackAtItsOwnRate(t *testing.T) {
+	m := message(t, `{"model": "claude-opus-5", "usage": {
+		"input_tokens": 1, "output_tokens": 1, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0,
+		"iterations": [
+			{"type": "fallback_message", "model": "claude-opus-5", "input_tokens": 1000000, "cache_creation_input_tokens": 1000000,
+				"cache_read_input_tokens": 1000000, "output_tokens": 1000000}
+		]}}`)
+
+	got := attempts(m)
+	// $5 input + $6.25 cache write + $0.50 cache read + $25 output.
+	if len(got) != 1 || !near(got[0].CostUSD, 36.75) {
+		t.Errorf("attempts = %+v, want one claude-opus-5 attempt at $36.75", got)
 	}
 }
 
