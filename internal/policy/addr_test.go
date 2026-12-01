@@ -46,6 +46,7 @@ func TestIsPublic(t *testing.T) {
 		{"2001::1", false},
 		{"2001:0:ffff::1", false},
 		{"2001:db8::1", false},
+		{"3fff::1", false},
 		{"::ffff:10.0.0.1", false},
 		{"::ffff:127.0.0.1", false},
 		{"::ffff:0.0.0.0", false},
