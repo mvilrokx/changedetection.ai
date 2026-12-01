@@ -1,4 +1,4 @@
-.PHONY: generate test test-integration up
+.PHONY: generate test test-integration skeleton up
 
 generate:
 	go tool sqlc generate
@@ -14,6 +14,18 @@ test-integration:
 		-v "$(shell go env GOMODCACHE)":/go/pkg/mod:ro \
 		-e GOPROXY=off -e GOTOOLCHAIN=local \
 		golang:1.26 go test -tags integration ./...
+
+# One live exploration, which costs money: make skeleton ARGS='<start-url> "<question>"'. It joins the sandbox network
+# for the browser and the egress network for the API. The source is read-only; screenshots go to out/skeleton/.
+skeleton:
+	mkdir -p out/skeleton
+	sudo docker run --rm --network monitor_sandbox --network monitor_egress \
+		--env-file .env \
+		-v "$(CURDIR)":/src:ro -w /src \
+		-v "$(CURDIR)/out":/src/out \
+		-v "$(shell go env GOMODCACHE)":/go/pkg/mod:ro \
+		-e GOPROXY=off -e GOTOOLCHAIN=local \
+		golang:1.26 go run ./cmd/skeleton $(ARGS)
 
 up:
 	docker compose -f deploy/compose.yaml up --build
