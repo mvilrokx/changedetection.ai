@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>form test page</title>
+</head>
+<body>
+  <h1>Order options</h1>
+  <label for="colour">Colour</label>
+  <select id="colour">
+    <option value="r">Red</option>
+    <option value="g">Green</option>
+    <option value="b">Blue</option>
+  </select>
+  <label><input type="checkbox" id="gift"> Gift wrap</label>
+  <label for="note">Note</label>
+  <input type="text" id="note">
+  <script>
+    // Each field records the value it had when its change event fired.
+    for (const el of document.querySelectorAll("select, input")) {
+      el.addEventListener("change", () => {
+        el.dataset.changed = el.type === "checkbox" ? String(el.checked) : el.value;
+      });
+    }
+  </script>
+</body>
+</html>

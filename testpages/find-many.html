@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>find cap test page</title>
+</head>
+<body>
+  <h1>Thirty buttons</h1>
+  <script>
+    for (let i = 1; i <= 30; i++) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = "Item " + i;
+      document.body.append(b);
+    }
+  </script>
+</body>
+</html>

@@ -66,11 +66,11 @@ func (x *browserExecutor) member(ctx context.Context, name string, input json.Ra
 		if err := json.Unmarshal(input, &in); err != nil {
 			return nil, fmt.Errorf("read_page: bad input: %w", err)
 		}
-		if in.Ref != "" || in.Depth != 0 {
-			return nil, errors.New("read_page doesn't support ref or depth yet. Read the whole page, or use filter \"interactive\".")
+		depth := int(in.Depth)
+		if !in.JSON.Depth.Valid() {
+			depth = browser.DefaultReadPageDepth
 		}
-		// Without a viewport filter, the default and "all" both list the whole page.
-		out, err := x.session.ReadPage(ctx, in.Filter == anthropic.BetaBrowserReadPageFilterInteractive)
+		out, err := x.session.ReadPage(ctx, browser.ReadPageOptions{Filter: string(in.Filter), Depth: depth, Ref: in.Ref})
 		if err != nil {
 			return nil, err
 		}

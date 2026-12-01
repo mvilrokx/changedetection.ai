@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/chromedp/cdproto/dom"
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
 
@@ -24,11 +26,22 @@ import (
 
 const (
 	maxReadPageChars = 50_000
+	maxFindResults   = 20
 	maxPageTextChars = 50_000
 	maxJSOutputChars = 10_000
 	maxWaitSeconds   = 30
-	// clickSettle gives a click's effects, such as a navigation, time to start before the next call reads the page.
+	maxScrollAmount  = 10
+	// scrollNotch is how far one notch of scroll_amount moves the page.
+	scrollNotch = 100
+	// clickSettle gives the effects of a click or a form input, such as a navigation, time to start before the next
+	// call reads the page.
 	clickSettle = 500 * time.Millisecond
+)
+
+// The defaults the tool documents for inputs the model leaves out.
+const (
+	DefaultReadPageDepth = 15
+	DefaultScrollAmount  = 3
 )
 
 var hasScheme = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*:`)
@@ -107,53 +120,204 @@ func (s *Session) history(ctx context.Context, delta int64) error {
 	}
 }
 
+// ReadPageOptions are read_page's inputs.
+type ReadPageOptions struct {
+	// Filter is "" for every rendered node, "interactive" or "all".
+	Filter string
+	// Depth is how many levels of the tree to list, at least 1.
+	Depth int
+	// Ref, when set, lists only the subtree of that node.
+	Ref string
+}
+
 // ReadPage lists the page's accessibility tree, one node per line as `role "name" [ref_N]`, indented by depth.
-// A ref stays the same across reads until the tab loads another document; left_click accepts it until then.
-func (s *Session) ReadPage(ctx context.Context, interactiveOnly bool) (string, error) {
-	if err := s.syncRefs(ctx); err != nil {
+// A ref stays the same across reads until the tab loads another document; left_click and form_input accept it until
+// then.
+func (s *Session) ReadPage(ctx context.Context, opts ReadPageOptions) (string, error) {
+	if opts.Depth < 1 {
+		return "", fmt.Errorf("depth must be at least 1, not %d.", opts.Depth)
+	}
+	switch opts.Filter {
+	case "", "interactive", "all":
+	default:
+		return "", fmt.Errorf(`unknown filter %q; use "interactive", "all" or none.`, opts.Filter)
+	}
+	var refNode cdp.BackendNodeID
+	if opts.Ref != "" {
+		var err error
+		if refNode, err = s.nodeOfRef(ctx, opts.Ref); err != nil {
+			return "", err
+		}
+	}
+	tree, err := s.axTree(ctx)
+	if err != nil {
 		return "", err
+	}
+	root := tree.nodes[0]
+	if opts.Ref != "" {
+		if root = tree.nodeOf(refNode); root == nil {
+			return "", fmt.Errorf("%s is no longer on the page. Call read_page for current refs.", opts.Ref)
+		}
+	}
+	return capText(listTree(tree, root, opts, s.refFor), maxReadPageChars,
+		`[The output was cut at 50,000 characters. Use filter "interactive" for a shorter list.]`), nil
+}
+
+// Find is the find member: up to 20 of the nodes read_page lists whose name or role contains query, ignoring case.
+// It hands out read_page's refs.
+func (s *Session) Find(ctx context.Context, query string) (string, error) {
+	tree, err := s.axTree(ctx)
+	if err != nil {
+		return "", err
+	}
+	return findInTree(tree, query, s.refFor), nil
+}
+
+// axTree reads the page's accessibility tree, first forgetting refs from an earlier document.
+func (s *Session) axTree(ctx context.Context) (axTree, error) {
+	if err := s.syncRefs(ctx); err != nil {
+		return axTree{}, err
 	}
 	nodes, err := accessibility.GetFullAXTree().Do(s.onTab(ctx))
 	if err != nil {
-		return "", fmt.Errorf("read the accessibility tree: %w", err)
+		return axTree{}, fmt.Errorf("read the accessibility tree: %w", err)
 	}
 	if len(nodes) == 0 {
-		return "", errors.New("the page has no accessibility tree")
+		return axTree{}, errors.New("the page has no accessibility tree")
 	}
+	return newAXTree(nodes), nil
+}
+
+// axTree is a page's accessibility tree. Its first node is the document's root.
+type axTree struct {
+	nodes []*accessibility.Node
+	byID  map[accessibility.NodeID]*accessibility.Node
+}
+
+func newAXTree(nodes []*accessibility.Node) axTree {
 	byID := make(map[accessibility.NodeID]*accessibility.Node, len(nodes))
 	for _, n := range nodes {
 		byID[n.NodeID] = n
 	}
+	return axTree{nodes: nodes, byID: byID}
+}
 
-	var b strings.Builder
+// nodeOf returns the node of a DOM node, or nil when the tree has none.
+func (t axTree) nodeOf(id cdp.BackendNodeID) *accessibility.Node {
+	for _, n := range t.nodes {
+		if n.BackendDOMNodeID == id {
+			return n
+		}
+	}
+	return nil
+}
+
+// axEntry is a node that read_page or find lists. depth counts the listed nodes above it.
+type axEntry struct {
+	node       *accessibility.Node
+	role, name string
+	depth      int
+}
+
+// list walks the subtree at root in document order and returns the nodes that include accepts. A node left out
+// doesn't count towards its children's depth, so they aren't indented under nothing.
+func (t axTree) list(root *accessibility.Node, include func(n *accessibility.Node, role, name, parentName string) bool) []axEntry {
+	var entries []axEntry
 	var walk func(n *accessibility.Node, depth int, parentName string)
 	walk = func(n *accessibility.Node, depth int, parentName string) {
 		role := axString(n.Role)
 		name := strings.Join(strings.Fields(axString(n.Name)), " ")
-		// Text boxes, and text that repeats its parent's name, say nothing new and would double the output.
-		repeats := role == "InlineTextBox" || (role == "StaticText" && name == parentName)
-		if !n.Ignored && role != "" && !repeats && (!interactiveOnly || interactiveRoles[role]) {
-			b.WriteString(strings.Repeat("  ", depth))
-			b.WriteString(role)
-			if name != "" {
-				fmt.Fprintf(&b, " %q", name)
-			}
-			if n.BackendDOMNodeID != 0 {
-				fmt.Fprintf(&b, " [%s]", s.refFor(n.BackendDOMNodeID))
-			}
-			b.WriteByte('\n')
+		if include(n, role, name, parentName) {
+			entries = append(entries, axEntry{node: n, role: role, name: name, depth: depth})
 			depth++
 		}
 		for _, id := range n.ChildIDs {
-			if child, ok := byID[id]; ok {
+			if child, ok := t.byID[id]; ok {
 				walk(child, depth, name)
 			}
 		}
 	}
-	// The first node is the document's root.
-	walk(nodes[0], 0, "")
-	return capText(b.String(), maxReadPageChars,
-		`[The output was cut at 50,000 characters. Use filter "interactive" for a shorter list.]`), nil
+	walk(root, 0, "")
+	return entries
+}
+
+// shown is read_page's rule for the nodes worth a line. Ignored nodes are shown only when withIgnored is set.
+func shown(n *accessibility.Node, role, name, parentName string, withIgnored bool) bool {
+	// Text boxes, and text that repeats its parent's name, say nothing new and would double the output.
+	repeats := role == "InlineTextBox" || (role == "StaticText" && name == parentName)
+	return (withIgnored || !n.Ignored) && role != "" && !repeats
+}
+
+// listTree is read_page's output for the subtree at root. refFor hands out the refs.
+func listTree(t axTree, root *accessibility.Node, opts ReadPageOptions, refFor func(cdp.BackendNodeID) string) string {
+	// The tool documents the default as the visible nodes and "all" as adding the off-viewport ones. Telling those
+	// apart needs a layout query per node, so the default lists every rendered node, and "all" adds the nodes
+	// Chromium marks ignored, such as layout-only containers. Hidden content, aria-hidden included, isn't in
+	// Chromium's tree at all.
+	withIgnored := opts.Filter == "all"
+	interactiveOnly := opts.Filter == "interactive"
+	entries := t.list(root, func(n *accessibility.Node, role, name, parentName string) bool {
+		return shown(n, role, name, parentName, withIgnored) && (!interactiveOnly || interactiveRoles[role])
+	})
+
+	var b strings.Builder
+	deeper := false
+	for _, e := range entries {
+		if e.depth >= opts.Depth {
+			deeper = true
+			continue
+		}
+		b.WriteString(strings.Repeat("  ", e.depth))
+		b.WriteString(axLine(e.role, e.name, nodeRef(e.node, refFor)))
+		b.WriteByte('\n')
+	}
+	if deeper {
+		fmt.Fprintf(&b, "[Nodes deeper than %d levels were left out. "+
+			"Pass a node's ref to read below it, or a larger depth.]\n", opts.Depth)
+	}
+	return b.String()
+}
+
+// findInTree is find's output: the first 20 nodes read_page shows whose name or role contains query, ignoring case.
+func findInTree(t axTree, query string, refFor func(cdp.BackendNodeID) string) string {
+	q := strings.ToLower(query)
+	matches := t.list(t.nodes[0], func(n *accessibility.Node, role, name, parentName string) bool {
+		return shown(n, role, name, parentName, false) &&
+			(strings.Contains(strings.ToLower(name), q) || strings.Contains(strings.ToLower(role), q))
+	})
+	if len(matches) == 0 {
+		return fmt.Sprintf("Nothing on the page matches %q.", query)
+	}
+	var b strings.Builder
+	for _, m := range matches[:min(len(matches), maxFindResults)] {
+		b.WriteString(axLine(m.role, m.name, nodeRef(m.node, refFor)))
+		b.WriteByte('\n')
+	}
+	if len(matches) > maxFindResults {
+		fmt.Fprintf(&b, "[%d of %d matches are shown. Use a narrower query to see the others.]\n",
+			maxFindResults, len(matches))
+	}
+	return b.String()
+}
+
+// axLine is one node of read_page or find: `role "name" [ref_N]`, leaving out an empty name or ref.
+func axLine(role, name, ref string) string {
+	line := role
+	if name != "" {
+		line += " " + strconv.Quote(name)
+	}
+	if ref != "" {
+		line += " [" + ref + "]"
+	}
+	return line
+}
+
+// nodeRef is the ref of a node's DOM node. A node with no DOM node, which can't be acted on, has none.
+func nodeRef(n *accessibility.Node, refFor func(cdp.BackendNodeID) string) string {
+	if n.BackendDOMNodeID == 0 {
+		return ""
+	}
+	return refFor(n.BackendDOMNodeID)
 }
 
 // syncRefs forgets the refs when the tab has loaded another document since they were handed out.
@@ -168,6 +332,18 @@ func (s *Session) syncRefs(ctx context.Context) error {
 		s.refsLoader = frame.LoaderID
 	}
 	return nil
+}
+
+// nodeOfRef returns the DOM node of a ref that read_page or find handed out for the current document.
+func (s *Session) nodeOfRef(ctx context.Context, ref string) (cdp.BackendNodeID, error) {
+	if err := s.syncRefs(ctx); err != nil {
+		return 0, err
+	}
+	id, ok := s.refs[ref]
+	if !ok {
+		return 0, fmt.Errorf("unknown ref %s; the page may have changed. Call read_page for current refs.", ref)
+	}
+	return id, nil
 }
 
 func (s *Session) refFor(id cdp.BackendNodeID) string {
@@ -202,14 +378,11 @@ func (s *Session) PageText(ctx context.Context) (string, error) {
 	return capText(text, maxPageTextChars, "[The text was cut at 50,000 characters.]"), nil
 }
 
-// ClickRef is left_click on a ref from read_page: it scrolls the element into view and clicks its centre.
+// ClickRef is left_click on a ref from read_page or find: it scrolls the element into view and clicks its centre.
 func (s *Session) ClickRef(ctx context.Context, ref string) error {
-	if err := s.syncRefs(ctx); err != nil {
+	id, err := s.nodeOfRef(ctx, ref)
+	if err != nil {
 		return err
-	}
-	id, ok := s.refs[ref]
-	if !ok {
-		return fmt.Errorf("unknown ref %s; the page may have changed. Call read_page for current refs.", ref)
 	}
 	tab := s.onTab(ctx)
 	if err := dom.ScrollIntoViewIfNeeded().WithBackendNodeID(id).Do(tab); err != nil {
@@ -240,6 +413,128 @@ func (s *Session) ClickAt(ctx context.Context, x, y float64) error {
 		if err := ev.Do(tab); err != nil {
 			return fmt.Errorf("click at (%.0f, %.0f): %w", x, y, err)
 		}
+	}
+	return sleep(ctx, clickSettle)
+}
+
+// Scroll is the scroll member: amount notches of the mouse wheel at a viewport coordinate, 100 pixels each.
+func (s *Session) Scroll(ctx context.Context, x, y float64, direction string, amount int64) error {
+	dx, dy, err := scrollDelta(direction, amount)
+	if err != nil {
+		return err
+	}
+	wheel := input.DispatchMouseEvent(input.MouseWheel, x, y).WithDeltaX(dx).WithDeltaY(dy)
+	if err := wheel.Do(s.onTab(ctx)); err != nil {
+		return fmt.Errorf("scroll at (%.0f, %.0f): %w", x, y, err)
+	}
+	return nil
+}
+
+// scrollDelta is the wheel movement of amount notches in direction.
+func scrollDelta(direction string, amount int64) (dx, dy float64, err error) {
+	if amount < 1 || amount > maxScrollAmount {
+		return 0, 0, fmt.Errorf("scroll_amount must be between 1 and %d, not %d.", maxScrollAmount, amount)
+	}
+	d := float64(amount * scrollNotch)
+	switch direction {
+	case "up":
+		return 0, -d, nil
+	case "down":
+		return 0, d, nil
+	case "left":
+		return -d, 0, nil
+	case "right":
+		return d, 0, nil
+	}
+	return 0, 0, fmt.Errorf("unknown scroll_direction %q; use up, down, left or right.", direction)
+}
+
+// formInputGroup holds the handles FormInput takes on elements, so it can release them even after the page has
+// navigated away.
+const formInputGroup = "form_input"
+
+// setFieldJS sets the field it's called on to value, then fires input and change as a person's edit would. It returns
+// what's wrong, or "" when the value is set.
+const setFieldJS = `function (value) {
+	const el = this;
+	const tag = el.nodeName.toLowerCase();
+	// The prototype's setter, because frameworks such as React replace the element's own and would miss the change.
+	const set = (prop, v) => {
+		let proto = Object.getPrototypeOf(el);
+		while (!Object.getOwnPropertyDescriptor(proto, prop)) proto = Object.getPrototypeOf(proto);
+		Object.getOwnPropertyDescriptor(proto, prop).set.call(el, v);
+	};
+	const textTypes = ["text", "search", "email", "url", "tel", "password", "number", "date", "time",
+		"datetime-local", "month", "week"];
+	if (tag === "select") {
+		if (typeof value === "boolean") return "is a select; pass an option's value or text.";
+		const want = String(value);
+		const option = Array.from(el.options).find(o => o.value === want || o.text === want.trim());
+		if (!option) {
+			const texts = Array.from(el.options, o => JSON.stringify(o.text));
+			return "has no option whose value or text is " + JSON.stringify(want) + ". Its options are " +
+				texts.join(", ") + ".";
+		}
+		option.selected = true;
+	} else if (tag === "input" && (el.type === "checkbox" || el.type === "radio")) {
+		if (typeof value !== "boolean") return "is a " + el.type + "; pass true or false.";
+		set("checked", value);
+	} else if (tag === "textarea" || (tag === "input" && textTypes.includes(el.type))) {
+		if (typeof value === "boolean") return "is a text field; pass a string.";
+		set("value", String(value));
+	} else {
+		const kind = tag === "input" ? "<input type=" + el.type + ">" : "<" + tag + ">";
+		return "is the element " + kind + ", not a field form_input can set: " +
+			"a text input, textarea, select, checkbox or radio.";
+	}
+	el.dispatchEvent(new Event("input", {bubbles: true}));
+	el.dispatchEvent(new Event("change", {bubbles: true}));
+	return "";
+}`
+
+// FormInput is the form_input member: it sets the field of a ref from read_page or find. value is a string or number
+// for a text field or a select's option (its value or visible text), and a boolean for a checkbox or radio.
+func (s *Session) FormInput(ctx context.Context, ref string, value any) (err error) {
+	switch value.(type) {
+	case string, float64, bool:
+	default:
+		return errors.New("value must be a string, a number or a boolean.")
+	}
+	arg, err := json.Marshal(value)
+	if err != nil {
+		return fmt.Errorf("encode the value: %w", err)
+	}
+	id, err := s.nodeOfRef(ctx, ref)
+	if err != nil {
+		return err
+	}
+	tab := s.onTab(ctx)
+	obj, err := dom.ResolveNode().WithBackendNodeID(id).WithObjectGroup(formInputGroup).Do(tab)
+	if err != nil {
+		return fmt.Errorf("find %s on the page: %w", ref, err)
+	}
+	defer func() {
+		if releaseErr := runtime.ReleaseObjectGroup(formInputGroup).Do(tab); releaseErr != nil {
+			err = errors.Join(err, fmt.Errorf("browser: release %s: %w", ref, releaseErr))
+		}
+	}()
+	res, exc, err := runtime.CallFunctionOn(setFieldJS).
+		WithObjectID(obj.ObjectID).
+		WithArguments([]*runtime.CallArgument{{Value: arg}}).
+		WithReturnByValue(true).
+		Do(tab)
+	if err != nil {
+		return fmt.Errorf("set %s: %w", ref, err)
+	}
+	if exc != nil {
+		return fmt.Errorf("set %s: %w", ref, exc)
+	}
+	var problem string
+	if err := json.Unmarshal(res.Value, &problem); err != nil {
+		return fmt.Errorf("set %s: decode the result: %w", ref, err)
+	}
+	if problem != "" {
+		return fmt.Errorf("%s %s", ref, problem)
 	}
 	return sleep(ctx, clickSettle)
 }
