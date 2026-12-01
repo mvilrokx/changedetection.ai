@@ -672,7 +672,7 @@ func (s *Session) CheckSite(ctx context.Context) error {
 
 // Tab returns the tab's title and URL.
 func (s *Session) Tab(ctx context.Context) (title, url string, err error) {
-	info, err := target.GetTargetInfo().WithTargetID(s.targetID).Do(s.browser.onBrowser(ctx))
+	info, err := target.GetTargetInfo().WithTargetID(s.targetID).Do(s.onBrowser(ctx))
 	if err != nil {
 		return "", "", fmt.Errorf("browser: read the tab: %w", err)
 	}

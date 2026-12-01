@@ -331,7 +331,7 @@ func TestDownloadsAreDenied(t *testing.T) {
 	var mu sync.Mutex
 	began := map[string]bool{}
 	var ended []cdpbrowser.DownloadProgressState
-	ctx, cancel := context.WithCancel(s.browser.ctx)
+	ctx, cancel := context.WithCancel(s.conn)
 	defer cancel()
 	chromedp.ListenBrowser(ctx, func(ev any) {
 		mu.Lock()

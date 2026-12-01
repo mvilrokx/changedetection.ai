@@ -31,7 +31,9 @@ const (
 
 // Session is one tab in a browser context of its own, so it starts with no cookies or storage.
 type Session struct {
-	browser   *Browser
+	browser *Browser
+	// conn is the browser connection the session was opened on.
+	conn      context.Context
 	site      policy.Site
 	contextID cdp.BrowserContextID
 	targetID  target.ID
@@ -57,12 +59,17 @@ type Session struct {
 // session lasts until Close. While it lasts, the session closes any other tab its page opens, denies downloads and
 // dismisses dialogs, and TakeNotes reports what it did.
 func (b *Browser) NewSession(ctx context.Context, site policy.Site) (*Session, error) {
-	// Raw CDP, because chromedp's WithNewBrowserContext fails against this browser.
-	contextID, err := target.CreateBrowserContext().Do(b.onBrowser(ctx))
+	conn, err := b.addSession()
 	if err != nil {
+		return nil, err
+	}
+	// Raw CDP, because chromedp's WithNewBrowserContext fails against this browser.
+	contextID, err := target.CreateBrowserContext().Do(onConn(conn, ctx))
+	if err != nil {
+		b.removeSession()
 		return nil, fmt.Errorf("browser: create browser context: %w", err)
 	}
-	s := &Session{browser: b, site: site, contextID: contextID}
+	s := &Session{browser: b, conn: conn, site: site, contextID: contextID}
 	if err := s.openTab(ctx); err != nil {
 		return nil, errors.Join(err, s.Close())
 	}
@@ -75,18 +82,18 @@ func (s *Session) openTab(ctx context.Context) error {
 	err := cdpbrowser.SetDownloadBehavior(cdpbrowser.SetDownloadBehaviorBehaviorDeny).
 		WithBrowserContextID(s.contextID).
 		WithEventsEnabled(true).
-		Do(s.browser.onBrowser(ctx))
+		Do(s.onBrowser(ctx))
 	if err != nil {
 		return fmt.Errorf("browser: deny downloads: %w", err)
 	}
 	s.targetID, err = target.CreateTarget("about:blank").
 		WithBrowserContextID(s.contextID).
 		WithNewWindow(true).
-		Do(s.browser.onBrowser(ctx))
+		Do(s.onBrowser(ctx))
 	if err != nil {
 		return fmt.Errorf("browser: create tab: %w", err)
 	}
-	s.tabCtx, s.cancelTab = chromedp.NewContext(s.browser.ctx, chromedp.WithTargetID(s.targetID))
+	s.tabCtx, s.cancelTab = chromedp.NewContext(s.conn, chromedp.WithTargetID(s.targetID))
 	// Before the first Run, which attaches to the tab, so that no event is missed.
 	chromedp.ListenTarget(s.tabCtx, s.onTabEvent)
 
@@ -118,11 +125,12 @@ func (s *Session) close() error {
 			errs = append(errs, fmt.Errorf("browser: close tab: %w", err))
 		}
 	}
-	ctx, cancel := context.WithTimeout(s.browser.ctx, disposeTimeout)
+	ctx, cancel := context.WithTimeout(s.conn, disposeTimeout)
 	defer cancel()
-	if err := target.DisposeBrowserContext(s.contextID).Do(s.browser.onBrowser(ctx)); err != nil {
+	if err := target.DisposeBrowserContext(s.contextID).Do(s.onBrowser(ctx)); err != nil {
 		errs = append(errs, fmt.Errorf("browser: dispose browser context: %w", err))
 	}
+	s.browser.removeSession()
 	return errors.Join(errs...)
 }
 
@@ -143,9 +151,9 @@ func (s *Session) onTabEvent(ev any) {
 }
 
 func (s *Session) closeExtraTab(id target.ID) {
-	ctx, cancel := context.WithTimeout(s.browser.ctx, hygieneTimeout)
+	ctx, cancel := context.WithTimeout(s.conn, hygieneTimeout)
 	defer cancel()
-	err := target.CloseTarget(id).Do(s.browser.onBrowser(ctx))
+	err := target.CloseTarget(id).Do(s.onBrowser(ctx))
 	var cdpErr *cdproto.Error
 	if errors.As(err, &cdpErr) && cdpErr.Message == "No target with given id found" {
 		// The page closed it first, as scripts that test for a popup blocker do.
@@ -237,6 +245,11 @@ func (s *Session) Eval(ctx context.Context, js string) (any, error) {
 		return nil, fmt.Errorf("browser: evaluate: decode %s result: %w", res.Type, err)
 	}
 	return v, nil
+}
+
+// onBrowser returns ctx with the session's connection as the executor of raw CDP commands.
+func (s *Session) onBrowser(ctx context.Context) context.Context {
+	return onConn(s.conn, ctx)
 }
 
 // onTab returns ctx with the tab as the executor of raw CDP commands.
