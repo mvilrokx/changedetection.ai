@@ -1,0 +1,12 @@
+services:
+  checker:
+    build: .
+    env_file: .env
+    # xvfb-run hangs as PID 1, waiting for a signal that PID 1 never gets; an init process takes PID 1 instead.
+    init: true
+    # Chromium crashes with Docker's default 64 MB /dev/shm.
+    shm_size: 1gb
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ./out:/out
