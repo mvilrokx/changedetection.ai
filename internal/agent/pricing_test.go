@@ -71,3 +71,18 @@ func TestAttemptsFallsBackToTopLevelUsageWithoutIterations(t *testing.T) {
 		t.Errorf("attempts = %+v, want [%+v]", got, want)
 	}
 }
+
+// The live API leaves model empty on an ordinary attempt, so it is the response's own model.
+func TestAttemptsPricesAnIterationWithoutModelAtTheResponseModel(t *testing.T) {
+	m := message(t, `{"model": "claude-opus-5-5", "usage": {
+		"input_tokens": 1, "output_tokens": 1, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0,
+		"iterations": [
+			{"type": "message", "model": "", "input_tokens": 1000000, "cache_creation_input_tokens": 0,
+				"cache_read_input_tokens": 0, "output_tokens": 0}
+		]}}`)
+
+	got := attempts(m)
+	if len(got) != 1 || got[0].Model != "claude-opus-5-5" || !near(got[0].CostUSD, 4) {
+		t.Errorf("attempts = %+v, want one claude-opus-5-5 attempt at $4", got)
+	}
+}

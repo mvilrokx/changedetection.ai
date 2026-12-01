@@ -43,7 +43,13 @@ func attempts(m anthropic.BetaMessage) []Attempt {
 	}
 	var out []Attempt
 	for _, it := range u.Iterations {
-		out = append(out, newAttempt(string(it.Model), it.InputTokens, it.CacheCreationInputTokens,
+		// The API leaves model empty on an ordinary attempt. The response's model is then the right price, or, when
+		// a fallback followed, the fallback's price, which errs high.
+		model := string(it.Model)
+		if model == "" {
+			model = string(m.Model)
+		}
+		out = append(out, newAttempt(model, it.InputTokens, it.CacheCreationInputTokens,
 			it.CacheReadInputTokens, it.OutputTokens))
 	}
 	return out
