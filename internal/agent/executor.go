@@ -176,7 +176,10 @@ func (x *browserExecutor) runRecipe(ctx context.Context, recipe Recipe) (extract
 	}
 	deadline := time.Now().Add(recipeRetryWindow)
 	for {
-		v, evalErr := s.Eval(ctx, recipe.ExtractJS)
+		v, evalErr := s.EvalOnSite(ctx, recipe.ExtractJS)
+		if errors.Is(evalErr, browser.ErrLeftSite) {
+			return "", fmt.Sprintf("The page left the site while the app ran the recipe: %v", evalErr), nil
+		}
 		got, empty := extractString(v)
 		if evalErr == nil && !empty {
 			if n := len([]rune(got)); n > maxExtractChars {

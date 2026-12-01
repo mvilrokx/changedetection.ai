@@ -16,12 +16,15 @@ import (
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
+
+	"changedetection/internal/policy"
 )
 
 // The members of the browser toolset that the agent enables. Their errors are shown to the model.
 
 const (
 	maxReadPageChars = 50_000
+	maxPageTextChars = 50_000
 	maxJSOutputChars = 10_000
 	maxWaitSeconds   = 30
 	// clickSettle gives a click's effects, such as a navigation, time to start before the next call reads the page.
@@ -29,6 +32,10 @@ const (
 )
 
 var hasScheme = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*:`)
+
+// ErrLeftSite means a script's result was thrown away because the tab was not on the site, or did not stay on the same
+// document of the site while the script ran.
+var ErrLeftSite = errors.New("the tab left the site")
 
 // interactiveRoles are the roles read_page keeps with filter "interactive".
 var interactiveRoles = map[string]bool{
@@ -192,7 +199,7 @@ func (s *Session) PageText(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("read the page text: %w", err)
 	}
 	text, _ := v.(string)
-	return text, nil
+	return capText(text, maxPageTextChars, "[The text was cut at 50,000 characters.]"), nil
 }
 
 // ClickRef is left_click on a ref from read_page: it scrolls the element into view and clicks its centre.
@@ -248,14 +255,10 @@ func (s *Session) Wait(ctx context.Context, seconds float64) error {
 // ExecJS is the javascript_exec member. It runs only while the tab is on the site, because the script runs with the
 // page's authority. A string comes back as it is and any other value as JSON.
 func (s *Session) ExecJS(ctx context.Context, js string) (string, error) {
-	url, err := s.frameURL(ctx)
-	if err != nil {
-		return "", err
+	v, err := s.EvalOnSite(ctx, js)
+	if errors.Is(err, ErrLeftSite) {
+		return "", fmt.Errorf("javascript_exec runs only on %s: %w", s.site.Domain, err)
 	}
-	if !s.site.Allows(url) {
-		return "", fmt.Errorf("javascript_exec runs only on %s, and the tab is on %s.", s.site.Domain, url)
-	}
-	v, err := s.Eval(ctx, js)
 	if err != nil {
 		return "", fmt.Errorf("the script failed: %w", err)
 	}
@@ -268,6 +271,37 @@ func (s *Session) ExecJS(ctx context.Context, js string) (string, error) {
 		out = string(data)
 	}
 	return capText(out, maxJSOutputChars, "[The output was cut at 10,000 characters.]"), nil
+}
+
+// EvalOnSite runs js only on a document of the site, and returns its result only if that same document is still loaded
+// afterwards. A page can navigate itself between a check and an evaluation, so checking only before is not enough.
+func (s *Session) EvalOnSite(ctx context.Context, js string) (any, error) {
+	before, err := s.mainFrame(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := sameDocumentOnSite(s.site, before, before); err != nil {
+		return nil, err
+	}
+	v, evalErr := s.Eval(ctx, js)
+	after, err := s.mainFrame(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := sameDocumentOnSite(s.site, before, after); err != nil {
+		return nil, err
+	}
+	return v, evalErr
+}
+
+func sameDocumentOnSite(site policy.Site, before, after *cdp.Frame) error {
+	if url := documentURL(after); !site.Allows(url) {
+		return fmt.Errorf("%w: the tab is on %s", ErrLeftSite, url)
+	}
+	if after.LoaderID != before.LoaderID {
+		return fmt.Errorf("%w: the page loaded another document while the script ran", ErrLeftSite)
+	}
+	return nil
 }
 
 // CheckSite is the site lock that runs after every member. A tab that has left the site goes to about:blank, and
@@ -302,10 +336,16 @@ func (s *Session) frameURL(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return documentURL(frame), nil
+}
+
+// documentURL is a frame's document URL. For a document that failed to load, it is the URL that failed, not
+// Chromium's error page.
+func documentURL(frame *cdp.Frame) string {
 	if frame.UnreachableURL != "" {
-		return frame.UnreachableURL, nil
+		return frame.UnreachableURL
 	}
-	return frame.URL + frame.URLFragment, nil
+	return frame.URL + frame.URLFragment
 }
 
 func (s *Session) mainFrame(ctx context.Context) (*cdp.Frame, error) {
