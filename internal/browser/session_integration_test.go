@@ -74,12 +74,12 @@ func eval(t *testing.T, s *Session, js string) any {
 
 func TestConnect(t *testing.T) {
 	b := connect(t)
-	_, product, _, _, _, err := cdpbrowser.GetVersion().Do(b.onBrowser(t.Context()))
+	version, err := cdp.Call(t.Context(), b.cdpBrowser(), cdpbrowser.GetVersion, cdp.Empty{})
 	if err != nil {
 		t.Fatalf("Browser.getVersion: %v", err)
 	}
-	if !strings.Contains(product, "Chrome") {
-		t.Errorf("product = %q, want a Chrome version", product)
+	if !strings.Contains(version.Product, "Chrome") {
+		t.Errorf("product = %q, want a Chrome version", version.Product)
 	}
 }
 
@@ -160,11 +160,11 @@ func TestCloseDisposesTheContextAndIsSafeTwice(t *testing.T) {
 // hasTarget reports whether the browser lists the session's tab or any other target in its browser context.
 func hasTarget(t *testing.T, b *Browser, s *Session) bool {
 	t.Helper()
-	infos, err := target.GetTargets().Do(b.onBrowser(t.Context()))
+	res, err := cdp.Call(t.Context(), b.cdpBrowser(), target.GetTargets, target.GetTargetsParams{})
 	if err != nil {
 		t.Fatalf("Target.getTargets: %v", err)
 	}
-	for _, info := range infos {
+	for _, info := range res.TargetInfos {
 		if info.TargetID == s.targetID || info.BrowserContextID == s.contextID {
 			return true
 		}
@@ -209,7 +209,7 @@ func watchTabs(t *testing.T, s *Session) *tabWatch {
 	w := &tabWatch{opened: map[target.ID]bool{}, closed: map[target.ID]bool{}}
 	ctx, cancel := context.WithCancel(s.tabCtx)
 	t.Cleanup(cancel)
-	chromedp.ListenTarget(ctx, func(ev any) {
+	err := chromedp.Listen(ctx, func(ev any) {
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		switch ev := ev.(type) {
@@ -222,6 +222,9 @@ func watchTabs(t *testing.T, s *Session) *tabWatch {
 			w.closed[ev.TargetID] = true
 		}
 	})
+	if err != nil {
+		t.Fatalf("listen to the tab: %v", err)
+	}
 	return w
 }
 
@@ -252,12 +255,12 @@ func (w *tabWatch) waitAllClosed(t *testing.T) {
 // pageTargets lists the page targets in the session's browser context.
 func pageTargets(t *testing.T, b *Browser, s *Session) []target.ID {
 	t.Helper()
-	infos, err := target.GetTargets().Do(b.onBrowser(t.Context()))
+	res, err := cdp.Call(t.Context(), b.cdpBrowser(), target.GetTargets, target.GetTargetsParams{})
 	if err != nil {
 		t.Fatalf("Target.getTargets: %v", err)
 	}
 	var ids []target.ID
-	for _, info := range infos {
+	for _, info := range res.TargetInfos {
 		if info.BrowserContextID == s.contextID && info.Type == "page" {
 			ids = append(ids, info.TargetID)
 		}
@@ -334,7 +337,7 @@ func TestDownloadsAreDenied(t *testing.T) {
 	var ended []cdpbrowser.DownloadProgressState
 	ctx, cancel := context.WithCancel(s.conn)
 	defer cancel()
-	chromedp.ListenBrowser(ctx, func(ev any) {
+	err := chromedp.ListenBrowser(ctx, func(ev any) {
 		mu.Lock()
 		defer mu.Unlock()
 		switch ev := ev.(type) {
@@ -348,6 +351,9 @@ func TestDownloadsAreDenied(t *testing.T) {
 			}
 		}
 	})
+	if err != nil {
+		t.Fatalf("listen to the browser: %v", err)
+	}
 
 	clickOn(t, s, "download", `link "Download the file"`)
 	// Chromium reports a denied download as one that begins and is cancelled straight away. Seeing it begin shows the

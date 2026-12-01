@@ -16,6 +16,7 @@ import (
 	cdpbrowser "github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/remote"
 )
 
 const (
@@ -84,7 +85,7 @@ func (b *Browser) dial(ctx context.Context) (context.Context, context.CancelFunc
 		return nil, nil, err
 	}
 	wsURL := "ws://" + addr + "/"
-	allocCtx, cancelAlloc := chromedp.NewRemoteAllocator(b.parent, wsURL)
+	allocCtx, cancelAlloc := remote.NewAllocator(b.parent, wsURL)
 	conn, cancelBrowser := chromedp.NewContext(allocCtx)
 	cancel := func() {
 		cancelBrowser()
@@ -136,7 +137,7 @@ func (b *Browser) Healthy(ctx context.Context) bool {
 	}
 	ctx, cancel := context.WithTimeout(ctx, healthTimeout)
 	defer cancel()
-	_, _, _, _, _, err := cdpbrowser.GetVersion().Do(onConn(conn, ctx))
+	_, err := cdp.Call(ctx, cdpBrowser(conn), cdpbrowser.GetVersion, cdp.Empty{})
 	return err == nil
 }
 
@@ -209,7 +210,7 @@ func (b *Browser) closeChromium(ctx context.Context, old context.Context) (err e
 	if err != nil {
 		return err
 	}
-	c, err := chromedp.DialContext(ctx, wsURL)
+	c, err := remote.DialContext(ctx, wsURL)
 	if err != nil {
 		return fmt.Errorf("browser: connect to %s: %w", wsURL, err)
 	}
@@ -280,12 +281,12 @@ func (b *Browser) removeSession() {
 	b.sessions--
 }
 
-// onBrowser returns ctx with the current connection as the executor of raw CDP commands.
-func (b *Browser) onBrowser(ctx context.Context) context.Context {
-	return onConn(b.current(), ctx)
+// cdpBrowser returns the browser's CDP session on the current connection, for raw CDP commands.
+func (b *Browser) cdpBrowser() *chromedp.Browser {
+	return cdpBrowser(b.current())
 }
 
-// onConn returns ctx with the connection conn as the executor of raw CDP commands.
-func onConn(conn, ctx context.Context) context.Context {
-	return cdp.WithExecutor(ctx, chromedp.FromContext(conn).Browser)
+// cdpBrowser returns the browser's CDP session on the connection conn, for raw CDP commands.
+func cdpBrowser(conn context.Context) *chromedp.Browser {
+	return chromedp.FromContext(conn).Browser
 }
