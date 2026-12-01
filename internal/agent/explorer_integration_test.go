@@ -4,6 +4,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image/png"
 	"net/http/httptest"
@@ -230,4 +231,69 @@ func TestExploreAgainstAFakeClaude(t *testing.T) {
 			t.Errorf("javascript_exec text = %q, want %q", text, "sold out")
 		}
 	})
+}
+
+func TestExploreTellsClaudeWhyARecipeReturnedNothing(t *testing.T) {
+	report := func(js string) map[string]any {
+		return map[string]any{
+			"answer": "No. The Test Switch is sold out.", "condition": "The Test Switch can be bought", "condition_met": false,
+			"recipe":           map[string]any{"url": productPage, "extract_js": js},
+			"interval_minutes": 60, "interval_reason": "Stock changes a few times a day at most.", "outcome": "answered",
+		}
+	}
+	// An element the page doesn't have: the expression returns an empty string every time.
+	empty := `document.querySelector(".stock")?.textContent ?? ""`
+	fake := &fakeClaude{t: t, responses: []string{
+		turn(t, 1, reportUse(1, report(empty))),
+		turn(t, 2, reportUse(2, report(recipeJS))),
+	}}
+	ls := openLiveStore(t)
+
+	res, err := liveExplorer(t, fake, ls, events.New(), t.TempDir()).Explore(t.Context(), liveRequest(ls))
+	if err != nil || res.Extract != "sold out" {
+		t.Fatalf("Explore = %+v, %v; want the second report accepted", res, err)
+	}
+
+	result := lastToolResult(t, fake.requests[1].body)
+	want := "The app ran the recipe and it failed: extract_js returned nothing for 15s. " +
+		"Test the recipe with javascript_exec on its URL, fix it and call report_result again."
+	if _, ok := result["toolset_name"]; ok || result["is_error"] != true || firstText(t, result) != want {
+		t.Errorf("tool_result = %v, want an error without toolset_name saying %q", result, want)
+	}
+	if res.Recipe == nil || res.Recipe.ExtractJS != recipeJS {
+		t.Errorf("recipe = %+v, want the second report's", res.Recipe)
+	}
+}
+
+func TestExploreStopsWhenCancelledDuringAWait(t *testing.T) {
+	fake := &fakeClaude{t: t, responses: []string{
+		turn(t, 1, memberUse(1, "navigate", map[string]any{"url": productPage})),
+		turn(t, 2, memberUse(2, "wait", map[string]any{"duration": 20})),
+	}}
+	ls := openLiveStore(t)
+	bus := events.New()
+	published, unsubscribe := bus.Subscribe()
+	defer unsubscribe()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	// The wait's step is recorded just before it starts.
+	go func() {
+		<-published
+		<-published
+		cancel()
+	}()
+
+	start := time.Now()
+	res, err := liveExplorer(t, fake, ls, bus, t.TempDir()).Explore(ctx, liveRequest(ls))
+	elapsed := time.Since(start)
+
+	if !errors.Is(err, ErrExplorationFailed) || !errors.Is(err, context.Canceled) || res.Failure != "cancelled" {
+		t.Errorf("Explore = failure %q, error %v; want a cancelled failure", res.Failure, err)
+	}
+	if elapsed > 10*time.Second {
+		t.Errorf("Explore took %s after a cancellation during a 20 s wait, want it to stop at once", elapsed)
+	}
+	if n := fake.received(); n != 2 {
+		t.Errorf("requests = %d, want 2", n)
+	}
 }
