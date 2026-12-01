@@ -572,6 +572,93 @@ func TestDenyCIDRsWinOverPublicAndAllowCIDRs(t *testing.T) {
 	}
 }
 
+func TestParseCIDRs(t *testing.T) {
+	tests := []struct {
+		in   string
+		want []string
+	}{
+		{"", nil},
+		{"172.30.0.0/24", []string{"172.30.0.0/24"}},
+		{" 107.173.255.47/32 , 2001:db8::/32 ", []string{"107.173.255.47/32", "2001:db8::/32"}},
+		// vet compares unmapped addresses, so a mapped entry must become the IPv4 prefix it names.
+		{"::ffff:107.173.255.47/128", []string{"107.173.255.47/32"}},
+		{"::ffff:172.30.0.0/120", []string{"172.30.0.0/24"}},
+		{"::ffff:0:0/96", []string{"0.0.0.0/0"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			got, err := ParseCIDRs(tt.in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var gotText []string
+			for _, p := range got {
+				gotText = append(gotText, p.String())
+			}
+			if !slices.Equal(gotText, tt.want) {
+				t.Errorf("ParseCIDRs(%q) = %q, want %q", tt.in, gotText, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseCIDRsRejectsBadEntries(t *testing.T) {
+	tests := []struct {
+		in, wantErr string
+	}{
+		{"bogus", "bogus"},
+		{"172.30.0.0/24,", `""`},
+		// Shorter than /96, a mapped prefix also covers IPv6 addresses outside ::ffff:0:0/96, so it has no IPv4 equivalent.
+		{"::ffff:0:0/80", "IPv4-mapped prefix ::ffff:0.0.0.0/80 is shorter than /96"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			got, err := ParseCIDRs(tt.in)
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("ParseCIDRs(%q) = %v, %v; want an error containing %q", tt.in, got, err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestMappedCIDRsMatchPlainIPv4(t *testing.T) {
+	deny, err := ParseCIDRs("::ffff:107.173.255.47/128")
+	if err != nil {
+		t.Fatal(err)
+	}
+	allow, err := ParseCIDRs("::ffff:172.30.0.0/120")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name   string
+		addr   string
+		status int
+	}{
+		{"mapped deny entry refuses the plain IPv4 address", "107.173.255.47", http.StatusForbidden},
+		{"mapped allow entry admits the plain IPv4 address", "172.30.0.10", http.StatusBadGateway},
+		{"mapped allow entry admits nothing else", "172.30.1.10", http.StatusForbidden},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// A failing dialer makes "passed the checks" a dial and a 502.
+			dialer := newFakeDialer()
+			dialer.err = errors.New("connection refused")
+			addr, _ := startProxy(t, Options{
+				Resolver: resolveTo(tt.addr), Dialer: dialer, AllowCIDRs: allow, DenyCIDRs: deny,
+			})
+
+			resp, _, _ := connect(t, addr, "example.com:443")
+			wantStatus(t, resp, tt.status)
+			if tt.status == http.StatusBadGateway {
+				wantDialed(t, dialer, "tcp "+tt.addr+":443")
+			} else {
+				wantDialed(t, dialer)
+			}
+		})
+	}
+}
+
 func TestResolverErrorIsBadGateway(t *testing.T) {
 	dialer := newFakeDialer()
 	addr, logs := startProxy(t, Options{Resolver: &fakeResolver{err: errors.New("dns exploded")}, Dialer: dialer})

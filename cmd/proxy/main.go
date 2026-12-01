@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
-	"strings"
 	"time"
 
 	"changedetection/internal/proxy"
@@ -35,6 +34,10 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	// Not fatal: behind NAT, as on a laptop, the host has no public address to deny.
+	if len(deny) == 0 {
+		logger.Warn("PROXY_DENY_CIDRS is empty: if this host has a public IP, set it, or the browser can reach this host's services through the proxy")
+	}
 
 	srv := &http.Server{
 		Addr: listen,
@@ -54,20 +57,10 @@ func run(logger *slog.Logger) error {
 	return srv.ListenAndServe()
 }
 
-// parseCIDRs reads an optional comma-separated list of prefixes from the environment variable name.
-// PROXY_ALLOW_CIDRS is set only by integration tests; PROXY_DENY_CIDRS holds the host's own public addresses.
 func parseCIDRs(name string) ([]netip.Prefix, error) {
-	s := os.Getenv(name)
-	if s == "" {
-		return nil, nil
+	prefixes, err := proxy.ParseCIDRs(os.Getenv(name))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
-	var out []netip.Prefix
-	for part := range strings.SplitSeq(s, ",") {
-		prefix, err := netip.ParsePrefix(strings.TrimSpace(part))
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", name, err)
-		}
-		out = append(out, prefix)
-	}
-	return out, nil
+	return prefixes, nil
 }

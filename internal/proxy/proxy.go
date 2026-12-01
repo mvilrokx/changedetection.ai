@@ -33,6 +33,8 @@ type Dialer interface {
 type Options struct {
 	Resolver Resolver
 	Dialer   Dialer
+	// AllowCIDRs and DenyCIDRs hold IPv4 ranges as plain IPv4 prefixes, as ParseCIDRs returns them.
+	//
 	// AllowCIDRs exempts these ranges from the public-address rule. Only integration tests set it, so the browser can
 	// reach local test pages.
 	AllowCIDRs []netip.Prefix
@@ -40,6 +42,29 @@ type Options struct {
 	// address counts as public, and without this the browser could reach the host's own services through the proxy.
 	DenyCIDRs []netip.Prefix
 	Logger    *slog.Logger
+}
+
+// ParseCIDRs reads a comma-separated list of prefixes, as PROXY_ALLOW_CIDRS and PROXY_DENY_CIDRS hold them. vet
+// matches unmapped addresses, so an IPv4-mapped prefix (::ffff:a.b.c.d/n) becomes the IPv4 prefix it names.
+func ParseCIDRs(list string) ([]netip.Prefix, error) {
+	if list == "" {
+		return nil, nil
+	}
+	var out []netip.Prefix
+	for part := range strings.SplitSeq(list, ",") {
+		prefix, err := netip.ParsePrefix(strings.TrimSpace(part))
+		if err != nil {
+			return nil, err
+		}
+		if prefix.Addr().Is4In6() {
+			if prefix.Bits() < 96 {
+				return nil, fmt.Errorf("IPv4-mapped prefix %s is shorter than /96, so it is not an IPv4 range", prefix)
+			}
+			prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
+		}
+		out = append(out, prefix)
+	}
+	return out, nil
 }
 
 type proxy struct {
