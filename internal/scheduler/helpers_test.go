@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -89,6 +90,7 @@ type fakeService struct {
 }
 
 func newFakeService(t *testing.T, q *db.Queries, clock *fakeClock) *fakeService {
+	t.Helper()
 	return &fakeService{
 		t: t, q: q, clock: clock,
 		running: map[int64]string{}, peak: map[string]int{}, overlaps: map[[2]int64]bool{},
@@ -245,10 +247,10 @@ type fakeBrowser struct {
 	recycles int
 }
 
-func (b *fakeBrowser) WaitHealthy(_ context.Context, max time.Duration) error {
+func (b *fakeBrowser) WaitHealthy(_ context.Context, maxWait time.Duration) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.waits = append(b.waits, max)
+	b.waits = append(b.waits, maxWait)
 	return b.waitErr
 }
 
@@ -300,7 +302,7 @@ func newHarness(t *testing.T) *harness {
 		t: t, ctx: t.Context(), q: st.Q(), clock: clock, svc: newFakeService(t, st.Q(), clock),
 		br: &fakeBrowser{}, alerts: &fakeAlerts{},
 	}
-	h.s = New(h.br, st.Q(), h.alerts, clock)
+	h.s = New(h.br, st.Q(), h.alerts, clock, slog.New(slog.NewTextHandler(t.Output(), nil)))
 	// Runs before the store closes: no job may outlive the test.
 	t.Cleanup(func() {
 		h.svc.unblock()

@@ -88,7 +88,7 @@ func Run(ctx context.Context, cfg Config) error {
 		Now:           time.Now,
 	})
 	notifier := notify.New(st, bus, notify.ShoutrrrSender{}, budget, ledger, clock)
-	sched := scheduler.New(br, st.Q(), notifier, clock)
+	sched := scheduler.New(br, st.Q(), notifier, clock, slog.Default())
 	svc := monitor.New(st, bus, monitor.BrowserRunner{Browser: br}, judge.New(client, aiGate, ledger), explorer, sched,
 		net.DefaultResolver, clock, monitor.RandomJitter)
 	if len(cfg.MonitorAllowCIDRs) > 0 {
