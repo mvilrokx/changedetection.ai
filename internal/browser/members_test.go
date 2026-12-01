@@ -3,6 +3,7 @@ package browser
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -110,7 +111,7 @@ func testTree() axTree {
 	for id := 1; id <= len(spec); id++ {
 		s := spec[id]
 		node := &accessibility.Node{
-			NodeID:           accessibility.NodeID(fmt.Sprint(id)),
+			NodeID:           accessibility.NodeID(strconv.Itoa(id)),
 			Ignored:          s.ignored,
 			Role:             value(s.role),
 			BackendDOMNodeID: cdp.BackendNodeID(id),
@@ -119,7 +120,7 @@ func testTree() axTree {
 			node.Name = value(s.name)
 		}
 		for _, c := range s.children {
-			node.ChildIDs = append(node.ChildIDs, accessibility.NodeID(fmt.Sprint(c)))
+			node.ChildIDs = append(node.ChildIDs, accessibility.NodeID(strconv.Itoa(c)))
 		}
 		nodes = append(nodes, node)
 	}
@@ -194,7 +195,7 @@ func TestFindInTreeListsAtMost20(t *testing.T) {
 	root := &accessibility.Node{NodeID: "0", Role: &accessibility.Value{Value: []byte(`"RootWebArea"`)}}
 	nodes = append(nodes, root)
 	for i := 1; i <= 25; i++ {
-		id := accessibility.NodeID(fmt.Sprint(i))
+		id := accessibility.NodeID(strconv.Itoa(i))
 		root.ChildIDs = append(root.ChildIDs, id)
 		nodes = append(nodes, &accessibility.Node{
 			NodeID:           id,

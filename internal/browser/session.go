@@ -27,6 +27,8 @@ const (
 	disposeTimeout  = 10 * time.Second
 	// hygieneTimeout bounds closing a tab the page opened and dismissing a dialog.
 	hygieneTimeout = 10 * time.Second
+	// blankPage is where a new tab starts and where the site lock sends a tab that left the site.
+	blankPage = "about:blank"
 )
 
 // Session is one tab in a browser context of its own, so it starts with no cookies or storage.
@@ -89,7 +91,7 @@ func (s *Session) openTab(ctx context.Context) error {
 		return fmt.Errorf("browser: deny downloads: %w", err)
 	}
 	tab, err := cdp.Call(ctx, s.cdpBrowser(), target.CreateTarget, target.CreateTargetParams{
-		URL:              "about:blank",
+		URL:              blankPage,
 		BrowserContextID: s.contextID,
 		NewWindow:        new(true),
 	})
@@ -252,12 +254,12 @@ func (s *Session) Eval(ctx context.Context, js string) (any, error) {
 		return nil, fmt.Errorf("browser: evaluate: %w", &chromedp.ExceptionError{ExceptionDetails: exc})
 	}
 	res := evaluated.Result
-	if res.Type == runtime.RemoteObjectTypeUndefined {
-		return nil, nil
-	}
+	// undefined has no JSON value, so it comes back as nil, as null does.
 	var v any
-	if err := json.Unmarshal(res.Value, &v); err != nil {
-		return nil, fmt.Errorf("browser: evaluate: decode %s result: %w", res.Type, err)
+	if res.Type != runtime.RemoteObjectTypeUndefined {
+		if err := json.Unmarshal(res.Value, &v); err != nil {
+			return nil, fmt.Errorf("browser: evaluate: decode %s result: %w", res.Type, err)
+		}
 	}
 	return v, nil
 }

@@ -141,10 +141,10 @@ func (b *Browser) Healthy(ctx context.Context) bool {
 	return err == nil
 }
 
-// WaitHealthy waits up to max for the browser to be healthy. A lost connection, as after Chromium exited and the
+// WaitHealthy waits up to limit for the browser to be healthy. A lost connection, as after Chromium exited and the
 // container's restart policy started a new one, is replaced.
-func (b *Browser) WaitHealthy(ctx context.Context, max time.Duration) error {
-	ctx, cancel := context.WithTimeout(ctx, max)
+func (b *Browser) WaitHealthy(ctx context.Context, limit time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var lastErr error
 	for {
@@ -161,7 +161,7 @@ func (b *Browser) WaitHealthy(ctx context.Context, max time.Duration) error {
 			if lastErr == nil {
 				lastErr = ctx.Err()
 			}
-			return fmt.Errorf("browser: not healthy within %s: %w", max, lastErr)
+			return fmt.Errorf("browser: not healthy within %s: %w", limit, lastErr)
 		case <-time.After(healthPollEvery):
 		}
 	}
@@ -248,7 +248,7 @@ func browserWebSocketURL(ctx context.Context, addr string) (string, error) {
 	var version struct {
 		WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&version); err != nil {
+	if err = json.NewDecoder(resp.Body).Decode(&version); err != nil {
 		return "", fmt.Errorf("browser: decode the browser's version: %w", err)
 	}
 	u, err := url.Parse(version.WebSocketDebuggerURL)

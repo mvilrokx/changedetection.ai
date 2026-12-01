@@ -206,6 +206,7 @@ type tabWatch struct {
 }
 
 func watchTabs(t *testing.T, s *Session) *tabWatch {
+	t.Helper()
 	w := &tabWatch{opened: map[target.ID]bool{}, closed: map[target.ID]bool{}}
 	ctx, cancel := context.WithCancel(s.tabCtx)
 	t.Cleanup(cancel)
