@@ -26,9 +26,13 @@ services:
       - /tmp:mode=1777,size=1g
     cap_drop: [ALL]
     security_opt:
-      # Docker's default profile (moby/profiles v0.1.0, as in Docker 29.1.3) plus three rules at the end: clone and
-      # unshare may create user, PID and network namespaces, and chroot is allowed. Chromium's own sandbox needs them,
-      # so a renderer exploit stays inside that sandbox instead of owning the container.
+      # Docker's default profile (moby/profiles v0.1.0, as in Docker 29.1.3) with these changes:
+      # - clone and unshare may create user, PID and network namespaces, and chroot is allowed. Chromium's own
+      #   sandbox needs them, so a renderer exploit stays inside that sandbox instead of owning the container.
+      # - socket allows only AF_UNIX, AF_INET, AF_INET6 and AF_NETLINK. Inside a user namespace, AF_PACKET and the
+      #   other families are kernel attack surface.
+      # - The 32-bit x86 ABI is left out, because there socket rules can't check the family. Its syscalls kill the
+      #   process.
       - seccomp=./browser/seccomp.json
       - no-new-privileges:true
     mem_limit: 2g

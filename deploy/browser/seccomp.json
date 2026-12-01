@@ -5,7 +5,6 @@
 		{
 			"architecture": "SCMP_ARCH_X86_64",
 			"subArchitectures": [
-				"SCMP_ARCH_X86",
 				"SCMP_ARCH_X32"
 			]
 		},
@@ -431,19 +430,6 @@
 			"includes": {
 				"minKernel": "4.8"
 			}
-		},
-		{
-			"names": [
-				"socket"
-			],
-			"action": "SCMP_ACT_ALLOW",
-			"args": [
-				{
-					"index": 0,
-					"value": 40,
-					"op": "SCMP_CMP_NE"
-				}
-			]
 		},
 		{
 			"names": [
@@ -919,6 +905,66 @@
 					"CAP_SYS_ADMIN"
 				]
 			}
+		},
+		{
+			"names": [
+				"socket"
+			],
+			"action": "SCMP_ACT_ALLOW",
+			"args": [
+				{
+					"index": 0,
+					"value": 4294967295,
+					"valueTwo": 1,
+					"op": "SCMP_CMP_MASKED_EQ"
+				}
+			],
+			"comment": "socket(AF_UNIX). An allowlist replaces Docker's 'socket unless AF_VSOCK' rule, so AF_PACKET, AF_VSOCK and every other family get EPERM. One rule per family, because runc ORs several conditions on one argument. The mask, because the kernel ignores the upper 32 bits of the family. SCMP_ARCH_X86 is gone from archMap because libseccomp turns socket rules into socketcall rules there and drops the family condition."
+		},
+		{
+			"names": [
+				"socket"
+			],
+			"action": "SCMP_ACT_ALLOW",
+			"args": [
+				{
+					"index": 0,
+					"value": 4294967295,
+					"valueTwo": 2,
+					"op": "SCMP_CMP_MASKED_EQ"
+				}
+			],
+			"comment": "socket(AF_INET). An allowlist replaces Docker's 'socket unless AF_VSOCK' rule, so AF_PACKET, AF_VSOCK and every other family get EPERM. One rule per family, because runc ORs several conditions on one argument. The mask, because the kernel ignores the upper 32 bits of the family. SCMP_ARCH_X86 is gone from archMap because libseccomp turns socket rules into socketcall rules there and drops the family condition."
+		},
+		{
+			"names": [
+				"socket"
+			],
+			"action": "SCMP_ACT_ALLOW",
+			"args": [
+				{
+					"index": 0,
+					"value": 4294967295,
+					"valueTwo": 10,
+					"op": "SCMP_CMP_MASKED_EQ"
+				}
+			],
+			"comment": "socket(AF_INET6). An allowlist replaces Docker's 'socket unless AF_VSOCK' rule, so AF_PACKET, AF_VSOCK and every other family get EPERM. One rule per family, because runc ORs several conditions on one argument. The mask, because the kernel ignores the upper 32 bits of the family. SCMP_ARCH_X86 is gone from archMap because libseccomp turns socket rules into socketcall rules there and drops the family condition."
+		},
+		{
+			"names": [
+				"socket"
+			],
+			"action": "SCMP_ACT_ALLOW",
+			"args": [
+				{
+					"index": 0,
+					"value": 4294967295,
+					"valueTwo": 16,
+					"op": "SCMP_CMP_MASKED_EQ"
+				}
+			],
+			"comment": "socket(AF_NETLINK). An allowlist replaces Docker's 'socket unless AF_VSOCK' rule, so AF_PACKET, AF_VSOCK and every other family get EPERM. One rule per family, because runc ORs several conditions on one argument. The mask, because the kernel ignores the upper 32 bits of the family. SCMP_ARCH_X86 is gone from archMap because libseccomp turns socket rules into socketcall rules there and drops the family condition."
 		}
 	]
 }
