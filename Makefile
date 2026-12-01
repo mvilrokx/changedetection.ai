@@ -1,4 +1,4 @@
-.PHONY: generate test test-integration e2e e2e-wait skeleton up down
+.PHONY: generate test test-integration e2e e2e-wait skeleton acceptance up down
 
 generate:
 	go tool sqlc generate
@@ -61,6 +61,19 @@ skeleton:
 		-v "$(shell go env GOMODCACHE)":/go/pkg/mod:ro \
 		-e GOPROXY=off -e GOTOOLCHAIN=local \
 		golang:1.26 go run ./cmd/skeleton $(ARGS)
+
+# The live acceptance test, which costs about $0.30: real explorations of two firewalla.com products. It needs the
+# production stack (make up), not the test override, because it reaches the real site through the real proxy. Only
+# ANTHROPIC_API_KEY goes from .env into the container. Two explorations can take longer than go test's default 10 min.
+acceptance:
+	@grep -q '^ANTHROPIC_API_KEY=.' .env || { echo "Set ANTHROPIC_API_KEY in .env."; exit 1; }
+	ANTHROPIC_API_KEY="$$(sed -n 's/^ANTHROPIC_API_KEY=//p' .env)" \
+	sudo --preserve-env=ANTHROPIC_API_KEY docker run --rm --network monitor_sandbox --network monitor_egress \
+		-e ANTHROPIC_API_KEY \
+		-v "$(CURDIR)":/src:ro -w /src \
+		-v "$(shell go env GOMODCACHE)":/go/pkg/mod:ro \
+		-e GOPROXY=off -e GOTOOLCHAIN=local -e GOFLAGS=-p=1 \
+		golang:1.26 go test -tags live -run TestLiveAcceptance -v -count=1 -timeout 25m ./internal/acceptance/
 
 # Compose looks for .env next to compose.yaml, so name the root one for PORT and PROXY_DENY_CIDRS.
 up:
