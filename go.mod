@@ -1,6 +1,6 @@
 module changedetection
 
-go 1.26.5
+go 1.27.4
 
 tool (
 	github.com/a-h/templ/cmd/templ
@@ -13,11 +13,11 @@ require (
 	github.com/chromedp/cdproto v0.160.12
 	github.com/chromedp/chromedp v0.24.1
 	github.com/containrrr/shoutrrr v0.8.0
-	github.com/pressly/goose/v3 v3.30.1
+	github.com/pressly/goose/v3 v3.30.2
 	github.com/starfederation/datastar-go v1.2.2
-	golang.org/x/net v0.62.0
+	golang.org/x/net v0.63.0
 	golang.org/x/sync v0.25.0
-	modernc.org/sqlite v1.63.0
+	modernc.org/sqlite v1.64.0
 )
 
 require (
@@ -68,7 +68,6 @@ require (
 	github.com/pingcap/tidb/pkg/parser v0.0.0-20260418072757-ce92298d1124 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/riza-io/grpc-go v0.2.0 // indirect
-	github.com/sethvargo/go-retry v0.5.0 // indirect
 	github.com/spf13/cobra v1.10.2 // indirect
 	github.com/spf13/pflag v1.0.10 // indirect
 	github.com/sqlc-dev/doubleclick v1.0.0 // indirect

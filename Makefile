@@ -21,7 +21,7 @@ test-integration:
 		-v "$(CURDIR)":/src -w /src \
 		-v "$(shell go env GOMODCACHE)":/go/pkg/mod:ro \
 		-e GOPROXY=off -e GOTOOLCHAIN=local -e GOFLAGS="$(GOFLAGS)" \
-		golang:1.26 go test -p 1 -tags integration ./...
+		golang:1.27 go test -p 1 -tags integration ./...
 
 # The end-to-end test: Playwright on the host drives the whole stack, with fakeclaude standing in for the Claude API and
 # for a notification service, so it costs nothing and the app never reads .env. Run it as yourself, not with sudo: it
@@ -60,7 +60,7 @@ skeleton:
 		-v "$(CURDIR)/out":/src/out \
 		-v "$(shell go env GOMODCACHE)":/go/pkg/mod:ro \
 		-e GOPROXY=off -e GOTOOLCHAIN=local \
-		golang:1.26 go run ./cmd/skeleton $(ARGS)
+		golang:1.27 go run ./cmd/skeleton $(ARGS)
 
 # The live acceptance test, which costs about $0.30: real explorations of two firewalla.com products. It needs the
 # production stack (make up), not the test override, because it reaches the real site through the real proxy. Only
@@ -73,7 +73,7 @@ acceptance:
 		-v "$(CURDIR)":/src:ro -w /src \
 		-v "$(shell go env GOMODCACHE)":/go/pkg/mod:ro \
 		-e GOPROXY=off -e GOTOOLCHAIN=local -e GOFLAGS=-p=1 \
-		golang:1.26 go test -tags live -run TestLiveAcceptance -v -count=1 -timeout 25m ./internal/acceptance/
+		golang:1.27 go test -tags live -run TestLiveAcceptance -v -count=1 -timeout 25m ./internal/acceptance/
 
 # Compose looks for .env next to compose.yaml, so name the root one for PORT and PROXY_DENY_CIDRS.
 up:
