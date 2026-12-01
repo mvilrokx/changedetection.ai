@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/chromedp/cdproto/accessibility"
 	"github.com/chromedp/cdproto/cdp"
@@ -281,13 +283,29 @@ func listTree(t axTree, root *accessibility.Node, opts ReadPageOptions, refFor f
 	return b.String()
 }
 
-// findInTree is find's output: the first 20 nodes read_page shows whose name or role contains query, ignoring case.
+// findInTree is find's output: up to 20 of the nodes read_page shows, best match first. Claude writes natural-language
+// queries such as "add to cart button", so each word of the query counts on its own, and the whole query appearing
+// as a phrase ranks a node highest.
 func findInTree(t axTree, query string, refFor func(cdp.BackendNodeID) string) string {
-	q := strings.ToLower(query)
-	matches := t.list(t.nodes[0], func(n *accessibility.Node, role, name, parentName string) bool {
-		return shown(n, role, name, parentName, false) &&
-			(strings.Contains(strings.ToLower(name), q) || strings.Contains(strings.ToLower(role), q))
-	})
+	phrase := strings.ToLower(strings.TrimSpace(query))
+	words := findWords(query)
+	type scored struct {
+		match axEntry
+		score int
+	}
+	var ranked []scored
+	for _, m := range t.list(t.nodes[0], func(n *accessibility.Node, role, name, parentName string) bool {
+		return shown(n, role, name, parentName, false)
+	}) {
+		if score := findScore(strings.ToLower(m.role+" "+m.name), phrase, words); score > 0 {
+			ranked = append(ranked, scored{m, score})
+		}
+	}
+	sort.SliceStable(ranked, func(i, j int) bool { return ranked[i].score > ranked[j].score })
+	matches := make([]axEntry, len(ranked))
+	for i, r := range ranked {
+		matches[i] = r.match
+	}
 	if len(matches) == 0 {
 		return fmt.Sprintf("Nothing on the page matches %q.", query)
 	}
@@ -301,6 +319,40 @@ func findInTree(t axTree, query string, refFor func(cdp.BackendNodeID) string) s
 			maxFindResults, len(matches))
 	}
 	return b.String()
+}
+
+// findStopwords are left out of a query's words, because they match almost every name.
+var findStopwords = map[string]bool{
+	"a": true, "an": true, "and": true, "for": true, "in": true, "is": true,
+	"of": true, "on": true, "or": true, "the": true, "to": true, "with": true,
+}
+
+// findWords is a query's words that count: lowercase runs of letters and digits, without stopwords.
+func findWords(query string) []string {
+	var words []string
+	for _, f := range strings.FieldsFunc(strings.ToLower(query), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		if !findStopwords[f] {
+			words = append(words, f)
+		}
+	}
+	return words
+}
+
+// findScore is how well a node's lowercased "role name" text matches: one point per query word it contains, and more
+// than all the words together when it contains the whole query.
+func findScore(text, phrase string, words []string) int {
+	score := 0
+	for _, w := range words {
+		if strings.Contains(text, w) {
+			score++
+		}
+	}
+	if phrase != "" && strings.Contains(text, phrase) {
+		score += len(words) + 1
+	}
+	return score
 }
 
 // axLine is one node of read_page or find: `role "name" [ref_N]`, leaving out an empty name or ref.

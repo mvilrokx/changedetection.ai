@@ -152,6 +152,10 @@ func TestFindInTree(t *testing.T) {
 		// Ignored nodes, and text that repeats its parent, are left out as read_page leaves them out.
 		{"switch", `link "Switch" [ref_3]` + "\n"},
 		{"hidden", `Nothing on the page matches "hidden".`},
+		// Claude writes natural-language queries, so words count separately and the best match comes first.
+		{"add to cart / buy button and price", `button "Add to cart" [ref_8]` + "\n"},
+		{"switch cart button", `button "Add to cart" [ref_8]` + "\n" + `link "Switch" [ref_3]` + "\n"},
+		{"the and", `Nothing on the page matches "the and".`},
 	}
 	for _, tt := range tests {
 		if got := findInTree(tree, tt.query, refByID); got != tt.want {
