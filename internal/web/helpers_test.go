@@ -1,0 +1,322 @@
+package web
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"html"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"changedetection/internal/events"
+	"changedetection/internal/spend"
+	"changedetection/internal/store"
+	"changedetection/internal/store/db"
+)
+
+var t0 = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+
+const testHost = "localhost:9999"
+
+// fakeClock stands still at t. Its tickers tick only when a test calls tick.
+type fakeClock struct {
+	mu      sync.Mutex
+	t       time.Time
+	tickers []chan time.Time
+	// started receives each new ticker's period, so a test can wait until a handler is listening for ticks.
+	started chan time.Duration
+	stopped int
+}
+
+func newFakeClock() *fakeClock { return &fakeClock{t: t0, started: make(chan time.Duration, 16)} }
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *fakeClock) NewTicker(d time.Duration) (<-chan time.Time, func()) {
+	ch := make(chan time.Time)
+	c.mu.Lock()
+	c.tickers = append(c.tickers, ch)
+	c.mu.Unlock()
+	c.started <- d
+	return ch, func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.stopped++
+	}
+}
+
+func (c *fakeClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
+
+// tick sends one tick to the newest ticker and waits until it is taken.
+func (c *fakeClock) tick(t *testing.T) {
+	t.Helper()
+	c.mu.Lock()
+	ch := c.tickers[len(c.tickers)-1]
+	now := c.t
+	c.mu.Unlock()
+	select {
+	case ch <- now:
+	case <-time.After(5 * time.Second):
+		t.Fatal("nobody took the tick")
+	}
+}
+
+func (c *fakeClock) stops() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.stopped
+}
+
+// fakeActions records the person's actions and answers them with err.
+type fakeActions struct {
+	mu    sync.Mutex
+	calls []string
+	err   error
+	newID int64
+}
+
+func (f *fakeActions) record(format string, args ...any) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, fmt.Sprintf(format, args...))
+	return f.err
+}
+
+func (f *fakeActions) called() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.calls...)
+}
+
+func (f *fakeActions) CheckNow(_ context.Context, id int64) error { return f.record("CheckNow %d", id) }
+func (f *fakeActions) Pause(_ context.Context, id int64) error    { return f.record("Pause %d", id) }
+func (f *fakeActions) Resume(_ context.Context, id int64) error   { return f.record("Resume %d", id) }
+func (f *fakeActions) Delete(_ context.Context, id int64) error   { return f.record("Delete %d", id) }
+func (f *fakeActions) ReExplore(_ context.Context, id int64) error {
+	return f.record("ReExplore %d", id)
+}
+func (f *fakeActions) EditCondition(_ context.Context, id int64, condition string) error {
+	return f.record("EditCondition %d %q", id, condition)
+}
+func (f *fakeActions) Create(_ context.Context, question, rawURL string) (int64, error) {
+	return f.newID, f.record("Create %q %q", question, rawURL)
+}
+
+// recordingBus is the real bus, counting the subscriptions still open.
+type recordingBus struct {
+	*events.Bus
+	mu   sync.Mutex
+	open int
+}
+
+func (b *recordingBus) Subscribe() (<-chan events.Event, func()) {
+	ch, unsubscribe := b.Bus.Subscribe()
+	b.mu.Lock()
+	b.open++
+	b.mu.Unlock()
+	var once sync.Once
+	return ch, func() {
+		once.Do(func() {
+			b.mu.Lock()
+			b.open--
+			b.mu.Unlock()
+		})
+		unsubscribe()
+	}
+}
+
+func (b *recordingBus) subscriptions() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.open
+}
+
+type testEnv struct {
+	server  *Server
+	handler http.Handler
+	store   *store.Store
+	actions *fakeActions
+	clock   *fakeClock
+	bus     *recordingBus
+	health  *Health
+	ledger  *spend.Ledger
+}
+
+func newEnv(t *testing.T) *testEnv {
+	t.Helper()
+	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "monitor.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { st.Close() })
+	clock := newFakeClock()
+	bus := &recordingBus{Bus: events.New()}
+	health := NewHealth(true)
+	health.SetBrowser(BrowserConnected)
+	ledger := spend.NewLedger(st, clock.Now, bus)
+	actions := &fakeActions{}
+	s := New(Options{
+		PublicPort: 9999, Store: st.Q(), Spend: ledger, Actions: actions, Bus: bus, Health: health, Clock: clock,
+	})
+	return &testEnv{
+		server: s, handler: s.Handler(), store: st, actions: actions, clock: clock, bus: bus, health: health,
+		ledger: ledger,
+	}
+}
+
+// do sends a request with the allowed Host and, for a POST, a same-origin fetch header, as Datastar's fetch has.
+func (e *testEnv) do(t *testing.T, method, path string, form url.Values) *httptest.ResponseRecorder {
+	t.Helper()
+	var body io.Reader
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	}
+	req := httptest.NewRequest(method, path, body)
+	req.Host = testHost
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	if method == http.MethodPost {
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+	}
+	rec := httptest.NewRecorder()
+	e.handler.ServeHTTP(rec, req)
+	return rec
+}
+
+// seedMonitor describes a monitor to add to the store.
+type seedMonitor struct {
+	question, url, site string
+	status              string // active, paused, broken, exploring, awaiting_confirmation, exploration_failed
+	answer              string
+	met                 *bool
+	interval            int64
+	stale               bool
+	// checkedAgo is how long before t0 the last check finished; 0 means no check.
+	checkedAgo time.Duration
+	// nextCheckIn is how long after t0 the next check is due; 0 leaves it unset.
+	nextCheckIn         time.Duration
+	failedNotifications bool
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func ts(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+func ns(s string) sql.NullString { return sql.NullString{String: s, Valid: true} }
+
+// seed adds m to the store through the same queries the app uses, and returns its ID.
+func seed(t *testing.T, st *store.Store, m seedMonitor) int64 {
+	t.Helper()
+	ctx := context.Background()
+	q := st.Q()
+	if m.url == "" {
+		m.url, m.site = "https://shop.example.com/item", "example.com"
+	}
+	mon, err := q.CreateMonitor(ctx, db.CreateMonitorParams{
+		Question: m.question, StartUrl: m.url, Site: m.site, CreatedAt: ts(t0.Add(-48 * time.Hour)),
+	})
+	if err != nil {
+		t.Fatalf("CreateMonitor: %v", err)
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("seed %q: %v", m.question, err)
+		}
+	}
+	if m.status != "exploring" && m.status != "exploration_failed" {
+		met := sql.NullBool{}
+		if m.met != nil {
+			met = sql.NullBool{Bool: *m.met, Valid: true}
+		}
+		must(q.RecordProposal(ctx, db.RecordProposalParams{
+			Condition:        ns("the condition holds"),
+			IntervalMinutes:  sql.NullInt64{Int64: m.interval, Valid: true},
+			IntervalReason:   ns("a reason"),
+			LastExtract:      ns("an extract"),
+			LastAnswer:       sql.NullString{String: m.answer, Valid: m.answer != ""},
+			LastConditionMet: met,
+			ID:               mon.ID,
+		}))
+	}
+	if m.status != "exploring" && m.status != "exploration_failed" && m.status != "awaiting_confirmation" {
+		next := sql.NullString{}
+		if m.nextCheckIn != 0 {
+			next = ns(ts(t0.Add(m.nextCheckIn)))
+		}
+		must(q.StartMonitoring(ctx, db.StartMonitoringParams{
+			Condition:       ns("the condition holds"),
+			IntervalMinutes: sql.NullInt64{Int64: m.interval, Valid: true},
+			ActiveSince:     ns(ts(t0.Add(-24 * time.Hour))),
+			NextCheckAt:     next,
+			ID:              mon.ID,
+		}))
+	}
+	switch m.status {
+	case "paused":
+		must(q.PauseMonitor(ctx, mon.ID))
+	case "broken", "exploration_failed":
+		must(q.UpdateMonitorStatus(ctx, db.UpdateMonitorStatusParams{Status: m.status, ID: mon.ID}))
+	}
+	if m.stale {
+		must(q.MarkStale(ctx, mon.ID))
+	}
+	if m.checkedAgo != 0 {
+		at := t0.Add(-m.checkedAgo)
+		c, err := q.InsertCheck(ctx, db.InsertCheckParams{MonitorID: mon.ID, Kind: "routine", StartedAt: ts(at.Add(-5 * time.Second))})
+		must(err)
+		must(q.FinishCheckOutcome(ctx, db.FinishCheckOutcomeParams{
+			FinishedAt: ns(ts(at)), Outcome: ns("unchanged"), ID: c.ID,
+		}))
+	}
+	if m.failedNotifications {
+		_, err := q.InsertNotification(ctx, db.InsertNotificationParams{
+			MonitorID: sql.NullInt64{Int64: mon.ID, Valid: true}, Kind: "condition", Title: "t", Message: "m",
+			Status: "failed", CreatedAt: ts(t0),
+		})
+		must(err)
+	}
+	return mon.ID
+}
+
+func newRequest(method, path string, body io.Reader) *http.Request {
+	return httptest.NewRequest(method, path, body)
+}
+
+func record(h http.Handler, req *http.Request) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func itoa(id int64) string { return fmt.Sprint(id) }
+
+func contextWithCancel(t *testing.T) (context.Context, context.CancelFunc) {
+	return context.WithCancel(t.Context())
+}
+
+// pageText GETs path and returns its HTML with entities decoded, for checking what the person reads.
+func pageText(t *testing.T, e *testEnv, path string) string {
+	t.Helper()
+	rec := e.do(t, http.MethodGet, path, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s: status %d", path, rec.Code)
+	}
+	return html.UnescapeString(rec.Body.String())
+}

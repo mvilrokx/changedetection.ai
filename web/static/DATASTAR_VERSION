@@ -1,0 +1,9 @@
+Datastar client v1.0.5, released 2026-11-09. It speaks the protocol of datastar-go v1.2.2 (events
+datastar-patch-elements and datastar-patch-signals). The app serves this copy from its embed and never loads Datastar
+from a CDN.
+
+Source: https://cdn.jsdelivr.net/gh/starfederation/datastar@1.0.5/bundles/datastar.js
+SHA-256: 7380e0344b7f937d80ad70ededa1c28578173157ee4748be1850991491d911fd
+
+To upgrade: download the release's bundles/datastar.js from the same URL with the new version, update this file, and
+check the attribute syntax at https://data-star.dev/reference/attributes.

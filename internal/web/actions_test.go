@@ -1,0 +1,161 @@
+package web
+
+import (
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+
+	"changedetection/internal/monitor"
+	"changedetection/internal/spend"
+)
+
+const (
+	aiBannerText      = "AI features are off"
+	browserBannerText = "The browser isn't reachable"
+)
+
+func TestDashboardActionsCallTheServiceAndAnswer204(t *testing.T) {
+	e := newEnv(t)
+	for _, tt := range []struct{ path, call string }{
+		{"/monitors/1/check", "CheckNow 1"},
+		{"/monitors/1/pause", "Pause 1"},
+		{"/monitors/1/resume", "Resume 1"},
+		{"/monitors/1/delete", "Delete 1"},
+		{"/monitors/1/reexplore", "ReExplore 1"},
+	} {
+		e.actions.calls = nil
+		rec := e.do(t, http.MethodPost, tt.path, nil)
+		if rec.Code != http.StatusNoContent {
+			t.Errorf("POST %s: status %d, want 204", tt.path, rec.Code)
+		}
+		if calls := e.actions.called(); !slices.Equal(calls, []string{tt.call}) {
+			t.Errorf("POST %s: service calls %v, want [%s]", tt.path, calls, tt.call)
+		}
+	}
+}
+
+func TestActionErrorsAnswer4xxWithAShortMessage(t *testing.T) {
+	e := newEnv(t)
+	for _, tt := range []struct {
+		err  error
+		want int
+	}{
+		{fmt.Errorf("%w: 1", monitor.ErrNotFound), http.StatusNotFound},
+		{fmt.Errorf("%w: can't pause monitor 1 while it is exploring", monitor.ErrWrongStatus), http.StatusConflict},
+		{fmt.Errorf("monitor 1: judge: %w", spend.ErrBudgetExhausted), http.StatusConflict},
+		{monitor.ErrEmptyCondition, http.StatusBadRequest},
+	} {
+		e.actions.err = tt.err
+		rec := e.do(t, http.MethodPost, "/monitors/1/pause", nil)
+		if rec.Code != tt.want {
+			t.Errorf("service error %q: status %d, want %d", tt.err, rec.Code, tt.want)
+		}
+		if msg := strings.TrimSpace(rec.Body.String()); msg == "" || len(msg) > 200 {
+			t.Errorf("service error %q: message %q, want a short one", tt.err, msg)
+		}
+	}
+}
+
+func TestUnknownOrMalformedIDAnswers404(t *testing.T) {
+	e := newEnv(t)
+	e.actions.err = fmt.Errorf("%w: 999", monitor.ErrNotFound)
+	if rec := e.do(t, http.MethodPost, "/monitors/999/pause", nil); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown monitor: status %d, want 404", rec.Code)
+	}
+	e.actions.calls = nil
+	for _, path := range []string{"/monitors/abc/pause", "/monitors/-1/pause", "/monitors/0/pause"} {
+		if rec := e.do(t, http.MethodPost, path, nil); rec.Code != http.StatusNotFound {
+			t.Errorf("POST %s: status %d, want 404", path, rec.Code)
+		}
+	}
+	if calls := e.actions.called(); len(calls) != 0 {
+		t.Errorf("a malformed ID reached the service: %v", calls)
+	}
+}
+
+func TestActionsAreNotGettable(t *testing.T) {
+	e := newEnv(t)
+	if rec := e.do(t, http.MethodGet, "/monitors/1/delete", nil); rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("GET /monitors/1/delete: status %d, want 405", rec.Code)
+	}
+	if calls := e.actions.called(); len(calls) != 0 {
+		t.Errorf("a GET reached the service: %v", calls)
+	}
+}
+
+func TestCreateAndEditConditionCallTheService(t *testing.T) {
+	e := newEnv(t)
+	e.actions.newID = 5
+	rec := e.do(t, http.MethodPost, "/monitors", url.Values{
+		"question": {"Is it in stock?"}, "url": {"https://shop.example.com/item"},
+	})
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/monitors/5" {
+		t.Errorf("POST /monitors: status %d, Location %q; want 303 to /monitors/5", rec.Code, rec.Header().Get("Location"))
+	}
+	rec = e.do(t, http.MethodPost, "/monitors/5/condition", url.Values{"condition": {"in stock"}})
+	if rec.Code != http.StatusNoContent {
+		t.Errorf("POST /monitors/5/condition: status %d, want 204", rec.Code)
+	}
+	want := []string{`Create "Is it in stock?" "https://shop.example.com/item"`, `EditCondition 5 "in stock"`}
+	if calls := e.actions.called(); !slices.Equal(calls, want) {
+		t.Errorf("service calls %v, want %v", calls, want)
+	}
+}
+
+func TestWithoutAnAPIKeyAIActionsAnswer409AndEveryPageShowsTheBanner(t *testing.T) {
+	e := newEnv(t)
+	e.health.aiEnabled = false
+
+	if body := pageText(t, e, "/"); !strings.Contains(body, aiBannerText) {
+		t.Error("the dashboard doesn't show the no-API-key banner")
+	}
+	for _, tt := range []struct {
+		path string
+		form url.Values
+	}{
+		{"/monitors", url.Values{"question": {"q"}, "url": {"https://example.com/"}}},
+		{"/monitors/1/reexplore", nil},
+		{"/monitors/1/condition", url.Values{"condition": {"c"}}},
+	} {
+		rec := e.do(t, http.MethodPost, tt.path, tt.form)
+		if rec.Code != http.StatusConflict {
+			t.Errorf("POST %s without an API key: status %d, want 409", tt.path, rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), "ANTHROPIC_API_KEY") {
+			t.Errorf("POST %s without an API key: message %q, want it to name ANTHROPIC_API_KEY", tt.path, rec.Body.String())
+		}
+	}
+	if calls := e.actions.called(); len(calls) != 0 {
+		t.Errorf("AI actions reached the service without an API key: %v", calls)
+	}
+
+	// Actions that need no AI still work.
+	if rec := e.do(t, http.MethodPost, "/monitors/1/check", nil); rec.Code != http.StatusNoContent {
+		t.Errorf("Check now without an API key: status %d, want 204", rec.Code)
+	}
+}
+
+func TestBrowserBannerShowsUntilTheBrowserConnects(t *testing.T) {
+	e := newEnv(t)
+	body := pageText(t, e, "/")
+	if strings.Contains(body, aiBannerText) || strings.Contains(body, browserBannerText) {
+		t.Error("a healthy app shows a banner")
+	}
+
+	e.health.SetBrowser(BrowserUnreachable)
+	body = pageText(t, e, "/")
+	if !strings.Contains(body, browserBannerText) {
+		t.Error("the dashboard doesn't show the browser banner while the browser is unreachable")
+	}
+	if strings.Contains(body, aiBannerText) {
+		t.Error("the browser being down shows the API key banner")
+	}
+
+	e.health.SetBrowser(BrowserConnected)
+	if body := pageText(t, e, "/"); strings.Contains(body, browserBannerText) {
+		t.Error("the browser banner still shows after the browser connected")
+	}
+}
