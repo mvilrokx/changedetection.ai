@@ -1,0 +1,365 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"changedetection/internal/store/db"
+)
+
+func openTemp(t *testing.T) *Store {
+	t.Helper()
+	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "monitor.db"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Errorf("Close: %v", err)
+		}
+	})
+	return s
+}
+
+func ts(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+func createMonitor(t *testing.T, s *Store, question string) db.Monitor {
+	t.Helper()
+	m, err := s.Q().CreateMonitor(context.Background(), db.CreateMonitorParams{
+		Question:  question,
+		StartUrl:  "https://www.example.com/item",
+		Site:      "example.com",
+		CreatedAt: ts(time.Now()),
+	})
+	if err != nil {
+		t.Fatalf("CreateMonitor: %v", err)
+	}
+	return m
+}
+
+func TestOpenMigratesEmptyFileAndReopenIsNoOp(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "monitor.db")
+
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatalf("first Open: %v", err)
+	}
+	var versions int
+	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM goose_db_version").Scan(&versions); err != nil {
+		t.Fatalf("count goose versions: %v", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	s, err = Open(ctx, path)
+	if err != nil {
+		t.Fatalf("second Open: %v", err)
+	}
+	defer s.Close()
+	var again int
+	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM goose_db_version").Scan(&again); err != nil {
+		t.Fatalf("count goose versions: %v", err)
+	}
+	if again != versions {
+		t.Fatalf("second Open changed goose_db_version rows: %d, then %d", versions, again)
+	}
+
+	for pragma, want := range map[string]string{"journal_mode": "wal", "foreign_keys": "1"} {
+		var got string
+		if err := s.db.QueryRowContext(ctx, "PRAGMA "+pragma).Scan(&got); err != nil {
+			t.Fatalf("PRAGMA %s: %v", pragma, err)
+		}
+		if got != want {
+			t.Errorf("PRAGMA %s = %q, want %q", pragma, got, want)
+		}
+	}
+}
+
+func TestMonitorRoundTripsEveryField(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	q := s.Q()
+	created := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+
+	m, err := q.CreateMonitor(ctx, db.CreateMonitorParams{
+		Question:  "Is the Firewalla Purple in stock?",
+		StartUrl:  "https://firewalla.com/products/purple",
+		Site:      "firewalla.com",
+		CreatedAt: ts(created),
+	})
+	if err != nil {
+		t.Fatalf("CreateMonitor: %v", err)
+	}
+	if err := q.UpdateMonitorSettings(ctx, db.UpdateMonitorSettingsParams{
+		ID:                 m.ID,
+		Condition:          sql.NullString{String: "it is in stock", Valid: true},
+		IntervalMinutes:    sql.NullInt64{Int64: 30, Valid: true},
+		NotifyRule:         "any_change",
+		Muted:              true,
+		NotifyOverrideUrls: sql.NullString{String: "ntfy://ntfy.sh/topic", Valid: true},
+	}); err != nil {
+		t.Fatalf("UpdateMonitorSettings: %v", err)
+	}
+	r, err := q.CreateRecipe(ctx, db.CreateRecipeParams{
+		MonitorID: m.ID,
+		Url:       "https://firewalla.com/products/purple.js",
+		ExtractJs: "return 1",
+		CreatedAt: ts(created),
+	})
+	if err != nil {
+		t.Fatalf("CreateRecipe: %v", err)
+	}
+	if err := q.SetMonitorRecipe(ctx, db.SetMonitorRecipeParams{
+		ID:              m.ID,
+		CurrentRecipeID: sql.NullInt64{Int64: r.ID, Valid: true},
+	}); err != nil {
+		t.Fatalf("SetMonitorRecipe: %v", err)
+	}
+	if err := q.UpdateMonitorStatus(ctx, db.UpdateMonitorStatusParams{ID: m.ID, Status: "active"}); err != nil {
+		t.Fatalf("UpdateMonitorStatus: %v", err)
+	}
+	after := db.UpdateMonitorAfterCheckParams{
+		ID:                      m.ID,
+		LastExtract:             sql.NullString{String: "true", Valid: true},
+		LastAnswer:              sql.NullString{String: "Yes, in stock", Valid: true},
+		LastConditionMet:        sql.NullBool{Bool: true, Valid: true},
+		ConsecutiveFailures:     1,
+		Stale:                   true,
+		LastSuccessAt:           sql.NullString{String: ts(created.Add(time.Hour)), Valid: true},
+		NextCheckAt:             sql.NullString{String: ts(created.Add(90 * time.Minute)), Valid: true},
+		LastCrosscheckAt:        sql.NullString{String: ts(created.Add(2 * time.Hour)), Valid: true},
+		LastUnjudgedExtractHash: sql.NullString{String: "abc123", Valid: true},
+	}
+	if err := q.UpdateMonitorAfterCheck(ctx, after); err != nil {
+		t.Fatalf("UpdateMonitorAfterCheck: %v", err)
+	}
+
+	got, err := q.GetMonitor(ctx, m.ID)
+	if err != nil {
+		t.Fatalf("GetMonitor: %v", err)
+	}
+	want := db.Monitor{
+		ID:                      m.ID,
+		Question:                "Is the Firewalla Purple in stock?",
+		StartUrl:                "https://firewalla.com/products/purple",
+		Site:                    "firewalla.com",
+		Condition:               sql.NullString{String: "it is in stock", Valid: true},
+		IntervalMinutes:         sql.NullInt64{Int64: 30, Valid: true},
+		NotifyRule:              "any_change",
+		Status:                  "active",
+		Stale:                   true,
+		Muted:                   true,
+		NotifyOverrideUrls:      sql.NullString{String: "ntfy://ntfy.sh/topic", Valid: true},
+		CurrentRecipeID:         sql.NullInt64{Int64: r.ID, Valid: true},
+		LastExtract:             after.LastExtract,
+		LastAnswer:              after.LastAnswer,
+		LastConditionMet:        after.LastConditionMet,
+		ConsecutiveFailures:     1,
+		LastSuccessAt:           after.LastSuccessAt,
+		NextCheckAt:             after.NextCheckAt,
+		LastCrosscheckAt:        after.LastCrosscheckAt,
+		LastUnjudgedExtractHash: after.LastUnjudgedExtractHash,
+		CreatedAt:               ts(created),
+	}
+	if got != want {
+		t.Fatalf("GetMonitor:\n got %+v\nwant %+v", got, want)
+	}
+
+	// A new monitor starts exploring, with the defaults the spec names.
+	if m.Status != "exploring" || m.NotifyRule != "becomes_true" || m.Stale || m.Muted || m.ConsecutiveFailures != 0 {
+		t.Errorf("CreateMonitor defaults: %+v", m)
+	}
+
+	cur, err := q.GetCurrentRecipe(ctx, m.ID)
+	if err != nil {
+		t.Fatalf("GetCurrentRecipe: %v", err)
+	}
+	if cur != r {
+		t.Errorf("GetCurrentRecipe = %+v, want %+v", cur, r)
+	}
+}
+
+func TestCheckConstraintRejectsInvalidStatus(t *testing.T) {
+	s := openTemp(t)
+	m := createMonitor(t, s, "q")
+	err := s.Q().UpdateMonitorStatus(context.Background(), db.UpdateMonitorStatusParams{ID: m.ID, Status: "running"})
+	if err == nil || !strings.Contains(err.Error(), "CHECK constraint failed") {
+		t.Fatalf("UpdateMonitorStatus(running) error = %v, want a CHECK constraint failure", err)
+	}
+}
+
+func TestCheckConstraintRejectsNonCanonicalTime(t *testing.T) {
+	s := openTemp(t)
+	_, err := s.Q().CreateMonitor(context.Background(), db.CreateMonitorParams{
+		Question:  "q",
+		StartUrl:  "https://www.example.com/",
+		Site:      "example.com",
+		CreatedAt: time.Date(2026, 12, 1, 9, 0, 0, 500_000_000, time.UTC).Format(time.RFC3339Nano),
+	})
+	if err == nil || !strings.Contains(err.Error(), "CHECK constraint failed") {
+		t.Fatalf("CreateMonitor with a sub-second time: error = %v, want a CHECK constraint failure", err)
+	}
+}
+
+func TestDeleteMonitorCascadesAndKeepsSpend(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	q := s.Q()
+	now := ts(time.Now())
+	m := createMonitor(t, s, "q")
+	other := createMonitor(t, s, "other")
+
+	c, err := q.InsertCheck(ctx, db.InsertCheckParams{MonitorID: m.ID, Kind: "exploration", StartedAt: now})
+	if err != nil {
+		t.Fatalf("InsertCheck: %v", err)
+	}
+	r, err := q.CreateRecipe(ctx, db.CreateRecipeParams{
+		MonitorID:        m.ID,
+		Url:              "https://www.example.com/item.js",
+		ExtractJs:        "return 1",
+		CreatedByCheckID: sql.NullInt64{Int64: c.ID, Valid: true},
+		CreatedAt:        now,
+	})
+	if err != nil {
+		t.Fatalf("CreateRecipe: %v", err)
+	}
+	if err := q.SetMonitorRecipe(ctx, db.SetMonitorRecipeParams{
+		ID: m.ID, CurrentRecipeID: sql.NullInt64{Int64: r.ID, Valid: true},
+	}); err != nil {
+		t.Fatalf("SetMonitorRecipe: %v", err)
+	}
+	if _, err := q.InsertNotification(ctx, db.InsertNotificationParams{
+		MonitorID:     sql.NullInt64{Int64: m.ID, Valid: true},
+		CheckID:       sql.NullInt64{Int64: c.ID, Valid: true},
+		Kind:          "condition",
+		Title:         "t",
+		Message:       "m",
+		Status:        "pending",
+		NextAttemptAt: sql.NullString{String: now, Valid: true},
+		CreatedAt:     now,
+	}); err != nil {
+		t.Fatalf("InsertNotification: %v", err)
+	}
+	sp, err := q.InsertSpend(ctx, db.InsertSpendParams{
+		At:        now,
+		MonitorID: sql.NullInt64{Int64: m.ID, Valid: true},
+		CheckID:   sql.NullInt64{Int64: c.ID, Valid: true},
+		Model:     "claude-opus-5-5",
+		CostUsd:   0.12,
+	})
+	if err != nil {
+		t.Fatalf("InsertSpend: %v", err)
+	}
+	if _, err := q.InsertCheck(ctx, db.InsertCheckParams{MonitorID: other.ID, Kind: "routine", StartedAt: now}); err != nil {
+		t.Fatalf("InsertCheck(other): %v", err)
+	}
+
+	if err := q.DeleteMonitor(ctx, m.ID); err != nil {
+		t.Fatalf("DeleteMonitor: %v", err)
+	}
+
+	for table, want := range map[string]int{"monitors": 1, "recipes": 0, "checks": 1, "notifications": 0, "spend": 1} {
+		var n int
+		if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&n); err != nil {
+			t.Fatalf("count %s: %v", table, err)
+		}
+		if n != want {
+			t.Errorf("%s has %d rows after delete, want %d", table, n, want)
+		}
+	}
+	var monitorID, checkID sql.NullInt64
+	var cost float64
+	if err := s.db.QueryRowContext(ctx, "SELECT monitor_id, check_id, cost_usd FROM spend WHERE id = ?", sp.ID).
+		Scan(&monitorID, &checkID, &cost); err != nil {
+		t.Fatalf("read spend row: %v", err)
+	}
+	if monitorID.Valid || checkID.Valid || cost != 0.12 {
+		t.Errorf("spend row after delete: monitor_id=%v check_id=%v cost=%v, want NULL, NULL, 0.12", monitorID, checkID, cost)
+	}
+}
+
+// The spend ledger is append-only, so no query may update or delete it.
+func TestNoQueryUpdatesOrDeletesSpend(t *testing.T) {
+	files, err := filepath.Glob("queries/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatal("no query files found in queries/")
+	}
+	comment := regexp.MustCompile(`--[^\n]*`)
+	changesSpend := regexp.MustCompile(`(?is)\b(update(\s+or\s+\w+)?\s+spend\b|delete\s+from\s+spend\b|` +
+		`replace\s+into\s+spend\b|insert\s+or\s+\w+\s+into\s+spend\b|into\s+spend\b.*\bon\s+conflict\b)`)
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, stmt := range strings.Split(comment.ReplaceAllString(string(data), ""), ";") {
+			if m := changesSpend.FindString(stmt); m != "" {
+				t.Errorf("%s changes spend rows: %q", f, m)
+			}
+		}
+	}
+}
+
+func TestSettingsRowExistsWithDefaultBudget(t *testing.T) {
+	s := openTemp(t)
+	got, err := s.Q().GetSettings(context.Background())
+	if err != nil {
+		t.Fatalf("GetSettings: %v", err)
+	}
+	if got.MonthlyBudgetUsd != 10 || got.DefaultNotifyUrls != "" {
+		t.Errorf("settings = %+v, want budget 10 and no notify URLs", got)
+	}
+}
+
+func TestListDueMonitors(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	q := s.Q()
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+
+	setup := func(name, status string, next *time.Time) int64 {
+		m := createMonitor(t, s, name)
+		if err := q.UpdateMonitorStatus(ctx, db.UpdateMonitorStatusParams{ID: m.ID, Status: status}); err != nil {
+			t.Fatalf("UpdateMonitorStatus: %v", err)
+		}
+		p := db.UpdateMonitorAfterCheckParams{ID: m.ID}
+		if next != nil {
+			p.NextCheckAt = sql.NullString{String: ts(*next), Valid: true}
+		}
+		if err := q.UpdateMonitorAfterCheck(ctx, p); err != nil {
+			t.Fatalf("UpdateMonitorAfterCheck: %v", err)
+		}
+		return m.ID
+	}
+	past, future := now.Add(-time.Minute), now.Add(time.Second)
+	overdue := setup("active, overdue", "active", &past)
+	exactlyNow := setup("active, due now", "active", &now)
+	setup("active, not yet due", "active", &future)
+	setup("active, never scheduled", "active", nil)
+	for _, status := range []string{"paused", "repairing", "broken", "awaiting_confirmation", "exploring", "exploration_failed"} {
+		setup(status, status, &past)
+	}
+
+	due, err := q.ListDueMonitors(ctx, ts(now))
+	if err != nil {
+		t.Fatalf("ListDueMonitors: %v", err)
+	}
+	var ids []int64
+	for _, m := range due {
+		ids = append(ids, m.ID)
+	}
+	if len(ids) != 2 || ids[0] != overdue || ids[1] != exactlyNow {
+		t.Fatalf("ListDueMonitors = %v, want [%d %d]", ids, overdue, exactlyNow)
+	}
+}
