@@ -114,9 +114,10 @@ func (s *Server) updateMonitorSettings(w http.ResponseWriter, r *http.Request) {
 	s.formMessage(w, r, "settings-message", "Saved.", true)
 }
 
-// notificationURLs returns the URLs in a one-per-line text field. problem names the first line that shoutrrr can't
-// use, and is empty when every line is fine.
-func notificationURLs(text string) (urls []string, problem string) {
+// notificationURLs returns the URLs in a one-per-line text field, and a problem that names the first line that
+// shoutrrr can't use. The problem is empty when every line is fine.
+func notificationURLs(text string) ([]string, string) {
+	var urls []string
 	for i, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {

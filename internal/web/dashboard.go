@@ -105,31 +105,42 @@ func (s *Server) rows(ctx context.Context, set monitorSet) ([]components.Row, er
 	return rows, nil
 }
 
+// The monitor statuses, as the store holds them.
+const (
+	statusExploring            = "exploring"
+	statusAwaitingConfirmation = "awaiting_confirmation"
+	statusExplorationFailed    = "exploration_failed"
+	statusActive               = "active"
+	statusPaused               = "paused"
+	statusRepairing            = "repairing"
+	statusBroken               = "broken"
+)
+
 var statusLabels = map[string]string{
-	"exploring":             "Exploring",
-	"awaiting_confirmation": "Awaiting confirmation",
-	"exploration_failed":    "Exploration failed",
-	"active":                "Active",
-	"paused":                "Paused",
-	"repairing":             "Repairing",
-	"broken":                "Broken",
+	statusExploring:            "Exploring",
+	statusAwaitingConfirmation: "Awaiting confirmation",
+	statusExplorationFailed:    "Exploration failed",
+	statusActive:               "Active",
+	statusPaused:               "Paused",
+	statusRepairing:            "Repairing",
+	statusBroken:               "Broken",
 }
 
 // statusOrder is the order of the summary's counts.
 var statusOrder = []string{
-	"active",
-	"paused",
-	"broken",
-	"repairing",
-	"exploring",
-	"awaiting_confirmation",
-	"exploration_failed",
+	statusActive,
+	statusPaused,
+	statusBroken,
+	statusRepairing,
+	statusExploring,
+	statusAwaitingConfirmation,
+	statusExplorationFailed,
 }
 
 var placeholders = map[string]string{
-	"exploring":             "Claude is exploring the page…",
-	"awaiting_confirmation": "Waiting for you to confirm.",
-	"exploration_failed":    "The exploration failed. Open the monitor to see why.",
+	statusExploring:            "Claude is exploring the page…",
+	statusAwaitingConfirmation: "Waiting for you to confirm.",
+	statusExplorationFailed:    "The exploration failed. Open the monitor to see why.",
 }
 
 func (s *Server) row(ctx context.Context, m db.Monitor, notifyFailed bool) (components.Row, error) {
@@ -150,9 +161,9 @@ func (s *Server) row(ctx context.Context, m db.Monitor, notifyFailed bool) (comp
 		Attention:    needsAttention(m, notifyFailed),
 		Checked:      checked,
 		Interval:     interval(m.IntervalMinutes.Int64),
-		CanCheck:     slices.Contains([]string{"active", "paused", "broken"}, m.Status),
-		CanPause:     slices.Contains([]string{"active", "broken", "repairing"}, m.Status),
-		CanResume:    m.Status == "paused",
+		CanCheck:     slices.Contains([]string{statusActive, statusPaused, statusBroken}, m.Status),
+		CanPause:     slices.Contains([]string{statusActive, statusBroken, statusRepairing}, m.Status),
+		CanResume:    m.Status == statusPaused,
 	}
 	if r.Placeholder == "" {
 		r.Placeholder = "No answer yet."
@@ -167,7 +178,7 @@ func (s *Server) row(ctx context.Context, m db.Monitor, notifyFailed bool) (comp
 }
 
 func needsAttention(m db.Monitor, notifyFailed bool) bool {
-	return m.Status == "broken" || m.Status == "exploration_failed" || m.Stale || notifyFailed
+	return m.Status == statusBroken || m.Status == statusExplorationFailed || m.Stale || notifyFailed
 }
 
 // checked says when the monitor's latest check ran, of any kind.
@@ -241,7 +252,7 @@ func nextCheck(monitors []db.Monitor, now time.Time) (string, error) {
 		if m.CheckRequested == 1 {
 			return "now", nil
 		}
-		if m.Status != "active" || !m.NextCheckAt.Valid {
+		if m.Status != statusActive || !m.NextCheckAt.Valid {
 			continue
 		}
 		t, err := parseTS(m.NextCheckAt.String)
@@ -270,6 +281,12 @@ func ago(d time.Duration) string {
 	return duration(d) + " ago"
 }
 
+const (
+	hoursPerDay    = 24
+	minutesPerHour = 60
+	minutesPerDay  = hoursPerDay * minutesPerHour
+)
+
 // duration is d in its largest whole unit, such as "40s", "3m", "26h" or "5d".
 func duration(d time.Duration) string {
 	switch {
@@ -280,21 +297,21 @@ func duration(d time.Duration) string {
 	case d < 48*time.Hour:
 		return fmt.Sprintf("%dh", int(d.Hours()))
 	}
-	return fmt.Sprintf("%dd", int(d.Hours()/24))
+	return fmt.Sprintf("%dd", int(d.Hours()/hoursPerDay))
 }
 
 func interval(minutes int64) string {
 	switch {
 	case minutes == 0:
 		return ""
-	case minutes == 1440:
+	case minutes == minutesPerDay:
 		return "every day"
-	case minutes%1440 == 0:
-		return fmt.Sprintf("every %d days", minutes/1440)
-	case minutes == 60:
+	case minutes%minutesPerDay == 0:
+		return fmt.Sprintf("every %d days", minutes/minutesPerDay)
+	case minutes == minutesPerHour:
 		return "every hour"
-	case minutes%60 == 0:
-		return fmt.Sprintf("every %d hours", minutes/60)
+	case minutes%minutesPerHour == 0:
+		return fmt.Sprintf("every %d hours", minutes/minutesPerHour)
 	}
 	return fmt.Sprintf("every %d min", minutes)
 }

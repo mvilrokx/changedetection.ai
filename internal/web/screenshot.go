@@ -55,7 +55,7 @@ func (s *Server) screenshot(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", info.ModTime(), f)
 }
 
-// openScreenshot opens path only when it lies inside the screenshot directory. os.Root also refuses a symlink that
+// openScreenshot opens path only when it lies inside the screenshot directory. [os.Root] also refuses a symlink that
 // leads out of it, so the store can't be used to read any other file.
 func (s *Server) openScreenshot(path string) (*os.File, error) {
 	dir, err := filepath.Abs(s.screenshotDir)

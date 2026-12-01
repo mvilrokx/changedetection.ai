@@ -153,11 +153,18 @@ type Timeouts struct {
 	ReadHeader, Read, Write, Idle time.Duration
 }
 
+const (
+	defaultReadHeaderTimeout = 10 * time.Second
+	defaultReadTimeout       = 30 * time.Second
+	defaultWriteTimeout      = 30 * time.Second
+	defaultIdleTimeout       = 2 * time.Minute
+)
+
 var DefaultTimeouts = Timeouts{
-	ReadHeader: 10 * time.Second,
-	Read:       30 * time.Second,
-	Write:      30 * time.Second,
-	Idle:       2 * time.Minute,
+	ReadHeader: defaultReadHeaderTimeout,
+	Read:       defaultReadTimeout,
+	Write:      defaultWriteTimeout,
+	Idle:       defaultIdleTimeout,
 }
 
 const shutdownTimeout = 10 * time.Second

@@ -40,7 +40,7 @@ func (s *Server) monitorPage(w http.ResponseWriter, r *http.Request) {
 var errMonitorGone = errors.New("web: the monitor doesn't exist")
 
 // monitoringStatuses are those of a monitor that monitoring has started for.
-var monitoringStatuses = []string{"active", "paused", "repairing", "broken"}
+var monitoringStatuses = []string{statusActive, statusPaused, statusRepairing, statusBroken}
 
 func (s *Server) loadMonitorView(ctx context.Context, id int64) (components.MonitorView, error) {
 	m, err := s.store.GetMonitor(ctx, id)
@@ -50,17 +50,22 @@ func (s *Server) loadMonitorView(ctx context.Context, id int64) (components.Moni
 	if err != nil {
 		return components.MonitorView{}, fmt.Errorf("monitor %d: %w", id, err)
 	}
+	return s.monitorView(ctx, m)
+}
+
+// monitorView is m's header and the part of its page that its status shows.
+func (s *Server) monitorView(ctx context.Context, m db.Monitor) (components.MonitorView, error) {
 	v := components.MonitorView{Header: monitorHeader(m)}
 	switch m.Status {
-	case "exploring":
+	case statusExploring:
 		x, err := s.exploring(ctx, m)
 		v.Exploring = &x
 		return v, err
-	case "awaiting_confirmation":
+	case statusAwaitingConfirmation:
 		p, err := s.proposal(ctx, m)
 		v.Proposal = &p
 		return v, err
-	case "exploration_failed":
+	case statusExplorationFailed:
 		f, err := s.failure(ctx, m)
 		v.Failure = &f
 		return v, err
@@ -93,8 +98,8 @@ func metOf(b sql.NullBool) components.Met {
 
 func money(usd float64) string { return fmt.Sprintf("$%.2f", usd) }
 
-// latestCheck is the monitor's newest check of any kind; ok is false when it has none.
-func (s *Server) latestCheck(ctx context.Context, monitorID int64) (c db.Check, ok bool, err error) {
+// latestCheck is the monitor's newest check of any kind, and false when it has none.
+func (s *Server) latestCheck(ctx context.Context, monitorID int64) (db.Check, bool, error) {
 	checks, err := s.store.ListRecentChecks(ctx, db.ListRecentChecksParams{MonitorID: monitorID, Limit: 1})
 	if err != nil {
 		return db.Check{}, false, fmt.Errorf("monitor %d: the latest check: %w", monitorID, err)
@@ -124,12 +129,8 @@ func (s *Server) exploring(ctx context.Context, m db.Monitor) (components.Explor
 	if err != nil {
 		return x, fmt.Errorf("monitor %d: the steps of check %d: %w", m.ID, c.ID, err)
 	}
-	for _, st := range steps {
-		at, err := parseTS(st.At)
-		if err != nil {
-			return x, fmt.Errorf("monitor %d: step %d: %w", m.ID, st.ID, err)
-		}
-		x.Feed.Steps = append(x.Feed.Steps, components.FeedStep{At: elapsed(at.Sub(started)), Text: st.Text})
+	if x.Feed.Steps, err = feedSteps(steps, started); err != nil {
+		return x, fmt.Errorf("monitor %d: %w", m.ID, err)
 	}
 	cost, err := s.spend.CheckSpend(ctx, c.ID)
 	if err != nil {
@@ -139,9 +140,24 @@ func (s *Server) exploring(ctx context.Context, m db.Monitor) (components.Explor
 	return x, nil
 }
 
+// feedSteps are the exploration's steps as its feed shows them, each at its time since the exploration started.
+func feedSteps(steps []db.Step, started time.Time) ([]components.FeedStep, error) {
+	var feed []components.FeedStep
+	for _, st := range steps {
+		at, err := parseTS(st.At)
+		if err != nil {
+			return nil, fmt.Errorf("step %d: %w", st.ID, err)
+		}
+		feed = append(feed, components.FeedStep{At: elapsed(at.Sub(started)), Text: st.Text})
+	}
+	return feed, nil
+}
+
+const secondsPerMinute = 60
+
 // elapsed is d as minutes and seconds, like "1:05".
 func elapsed(d time.Duration) string {
-	return fmt.Sprintf("%d:%02d", int(d.Minutes()), int(d.Seconds())%60)
+	return fmt.Sprintf("%d:%02d", int(d.Minutes()), int(d.Seconds())%secondsPerMinute)
 }
 
 func (s *Server) proposal(ctx context.Context, m db.Monitor) (components.Proposal, error) {
@@ -192,10 +208,10 @@ func (s *Server) monitoring(ctx context.Context, m db.Monitor) (components.Monit
 			ID: m.ID, IntervalMinutes: m.IntervalMinutes.Int64, NotifyRule: m.NotifyRule, Muted: m.Muted,
 			OverrideURLs: m.NotifyOverrideUrls.String,
 		},
-		CanCheck:     slices.Contains([]string{"active", "paused", "broken"}, m.Status),
-		CanPause:     slices.Contains([]string{"active", "broken", "repairing"}, m.Status),
-		CanResume:    m.Status == "paused",
-		CanReexplore: slices.Contains([]string{"active", "paused", "broken"}, m.Status),
+		CanCheck:     slices.Contains([]string{statusActive, statusPaused, statusBroken}, m.Status),
+		CanPause:     slices.Contains([]string{statusActive, statusBroken, statusRepairing}, m.Status),
+		CanResume:    m.Status == statusPaused,
+		CanReexplore: slices.Contains([]string{statusActive, statusPaused, statusBroken}, m.Status),
 	}
 	var err error
 	if mon.Timeline, err = s.timeline(ctx, m.ID, now); err != nil {
@@ -212,21 +228,40 @@ func (s *Server) monitoring(ctx context.Context, m db.Monitor) (components.Monit
 	return mon, nil
 }
 
+// The kinds of check.
+const (
+	kindRoutine     = "routine"
+	kindExploration = "exploration"
+	kindRepair      = "repair"
+	kindReexplore   = "reexplore"
+	kindCrosscheck  = "crosscheck"
+)
+
 var checkKindLabels = map[string]string{
-	"routine":     "Routine check",
-	"exploration": "Exploration",
-	"repair":      "Repair",
-	"reexplore":   "Re-explore",
-	"crosscheck":  "Weekly cross-check",
+	kindRoutine:     "Routine check",
+	kindExploration: "Exploration",
+	kindRepair:      "Repair",
+	kindReexplore:   "Re-explore",
+	kindCrosscheck:  "Weekly cross-check",
 }
 
+// The outcomes of a finished check.
+const (
+	outcomeUnchanged      = "unchanged"
+	outcomeChanged        = "changed"
+	outcomeRecipeFailure  = "recipe_failure"
+	outcomeTransientError = "transient_error"
+	outcomeSucceeded      = "succeeded"
+	outcomeFailed         = "failed"
+)
+
 var outcomeLabels = map[string]string{
-	"unchanged":       "No change",
-	"changed":         "Changed",
-	"recipe_failure":  "Recipe failed",
-	"transient_error": "Error",
-	"succeeded":       "Succeeded",
-	"failed":          "Failed",
+	outcomeUnchanged:      "No change",
+	outcomeChanged:        "Changed",
+	outcomeRecipeFailure:  "Recipe failed",
+	outcomeTransientError: "Error",
+	outcomeSucceeded:      "Succeeded",
+	outcomeFailed:         "Failed",
 }
 
 func (s *Server) lastCheck(ctx context.Context, m db.Monitor, now time.Time) (components.LastCheck, error) {
@@ -266,11 +301,11 @@ func nextCheckText(m db.Monitor, now time.Time) (string, error) {
 		return "Next check: now, as you asked.", nil
 	}
 	switch m.Status {
-	case "paused":
+	case statusPaused:
 		return "Paused: no scheduled checks.", nil
-	case "broken":
+	case statusBroken:
 		return "Broken: no scheduled checks until a re-explore fixes the recipe.", nil
-	case "repairing":
+	case statusRepairing:
 		return "Claude is repairing the recipe.", nil
 	}
 	if !m.NextCheckAt.Valid {
@@ -297,14 +332,20 @@ type timelineItem struct {
 	notification *db.Notification
 }
 
+// The collapse keys.
+const (
+	collapseUnchanged = "unchanged"
+	collapseTransient = "transient"
+)
+
 // collapseKey groups items that the timeline shows as one entry while they follow each other: unchanged routine
 // checks, and routine checks that failed for a transient reason. Other items have none.
 func (it timelineItem) collapseKey() string {
 	switch {
 	case it.check == nil && it.notification == nil:
-		return "unchanged"
-	case it.check != nil && it.check.Kind == "routine" && it.check.Outcome.String == "transient_error":
-		return "transient"
+		return collapseUnchanged
+	case it.check != nil && it.check.Kind == kindRoutine && it.check.Outcome.String == outcomeTransientError:
+		return collapseTransient
 	}
 	return ""
 }
@@ -364,6 +405,14 @@ func (s *Server) timeline(ctx context.Context, monitorID int64, now time.Time) (
 	return entries, nil
 }
 
+// The tones of a timeline entry, which style it.
+const (
+	toneChange = "change"
+	toneOK     = "ok"
+	toneError  = "error"
+	toneQuiet  = "quiet"
+)
+
 // timelineEntry describes run, which is one item or a run of items with the same collapse key, newest first.
 func timelineEntry(run []timelineItem, now time.Time) (components.TimelineEntry, error) {
 	newest, err := parseTS(run[0].at)
@@ -372,8 +421,8 @@ func timelineEntry(run []timelineItem, now time.Time) (components.TimelineEntry,
 	}
 	when := ago(now.Sub(newest))
 	switch run[0].collapseKey() {
-	case "unchanged":
-		e := components.TimelineEntry{When: when, Tone: "quiet", Title: plural(len(run), "unchanged check")}
+	case collapseUnchanged:
+		e := components.TimelineEntry{When: when, Tone: toneQuiet, Title: plural(len(run), "unchanged check")}
 		if len(run) > 1 {
 			oldest, err := parseTS(run[len(run)-1].at)
 			if err != nil {
@@ -382,10 +431,10 @@ func timelineEntry(run []timelineItem, now time.Time) (components.TimelineEntry,
 			e.Detail = "The answer stayed the same for " + duration(newest.Sub(oldest)) + "."
 		}
 		return e, nil
-	case "transient":
+	case collapseTransient:
 		e := components.TimelineEntry{
 			When:  when,
-			Tone:  "error",
+			Tone:  toneError,
 			Title: "Check failed",
 			Error: run[0].check.Error.String,
 		}
@@ -409,39 +458,39 @@ func plural(n int, noun string) string {
 }
 
 var runningTitles = map[string]string{
-	"routine":     "Checking now…",
-	"exploration": "Exploring…",
-	"repair":      "Repairing the recipe…",
-	"reexplore":   "Re-exploring…",
-	"crosscheck":  "Weekly cross-check running…",
+	kindRoutine:     "Checking now…",
+	kindExploration: "Exploring…",
+	kindRepair:      "Repairing the recipe…",
+	kindReexplore:   "Re-exploring…",
+	kindCrosscheck:  "Weekly cross-check running…",
 }
 
 func checkEntry(c db.Check, when string) components.TimelineEntry {
 	e := components.TimelineEntry{When: when, Met: metOf(c.ConditionMet), Detail: c.Answer.String}
 	if !c.FinishedAt.Valid {
-		e.Title, e.Tone = runningTitles[c.Kind], "quiet"
+		e.Title, e.Tone = runningTitles[c.Kind], toneQuiet
 		return e
 	}
-	reason, succeeded := c.Error.String, c.Outcome.String == "succeeded"
+	reason, succeeded := c.Error.String, c.Outcome.String == outcomeSucceeded
 	switch {
-	case c.Kind == "routine" && c.Outcome.String == "changed" && c.Answer.Valid:
-		e.Title, e.Tone = "Answer changed", "change"
-	case c.Kind == "routine" && c.Outcome.String == "changed":
-		e.Title, e.Tone, e.Note = "Page changed, not judged yet", "error", reason
-	case c.Kind == "routine" && c.Outcome.String == "recipe_failure":
-		e.Title, e.Tone, e.Error = "Recipe failed", "error", reason
-	case c.Kind == "exploration" && succeeded:
-		e.Title, e.Tone = "Explored", "ok"
-	case c.Kind == "repair" && succeeded:
-		e.Title, e.Tone = "Recipe repaired", "ok"
-	case c.Kind == "reexplore" && succeeded:
-		e.Title, e.Tone, e.Note = "Re-explored", "ok", reason
-	case c.Kind == "crosscheck" && reason == "cross-check OK":
-		e.Title, e.Tone = "Weekly cross-check agreed", "ok"
-	case c.Kind == "crosscheck" && succeeded:
-		e.Title, e.Tone, e.Note = "Weekly cross-check disagreed", "change", "Claude re-explores the page to settle it."
+	case c.Kind == kindRoutine && c.Outcome.String == outcomeChanged && c.Answer.Valid:
+		e.Title, e.Tone = "Answer changed", toneChange
+	case c.Kind == kindRoutine && c.Outcome.String == outcomeChanged:
+		e.Title, e.Tone, e.Note = "Page changed, not judged yet", toneError, reason
+	case c.Kind == kindRoutine && c.Outcome.String == outcomeRecipeFailure:
+		e.Title, e.Tone, e.Error = "Recipe failed", toneError, reason
+	case c.Kind == kindExploration && succeeded:
+		e.Title, e.Tone = "Explored", toneOK
+	case c.Kind == kindRepair && succeeded:
+		e.Title, e.Tone = "Recipe repaired", toneOK
+	case c.Kind == kindReexplore && succeeded:
+		e.Title, e.Tone, e.Note = "Re-explored", toneOK, reason
+	case c.Kind == kindCrosscheck && reason == "cross-check OK":
+		e.Title, e.Tone = "Weekly cross-check agreed", toneOK
+	case c.Kind == kindCrosscheck && succeeded:
+		e.Title, e.Tone, e.Note = "Weekly cross-check disagreed", toneChange, "Claude re-explores the page to settle it."
 	default:
-		e.Title, e.Tone, e.Error = checkKindLabels[c.Kind]+" failed", "error", reason
+		e.Title, e.Tone, e.Error = checkKindLabels[c.Kind]+" failed", toneError, reason
 	}
 	return e
 }
@@ -450,13 +499,13 @@ func notificationEntry(n db.Notification, when string) components.TimelineEntry 
 	e := components.TimelineEntry{When: when, Detail: n.Message, Error: n.LastError.String}
 	switch n.Status {
 	case "sent":
-		e.Title, e.Tone = "Notification sent", "ok"
+		e.Title, e.Tone = "Notification sent", toneOK
 	case "failed":
-		e.Title, e.Tone = "Notification failed", "error"
+		e.Title, e.Tone = "Notification failed", toneError
 	case "muted":
-		e.Title, e.Tone = "Notification muted", "quiet"
+		e.Title, e.Tone = "Notification muted", toneQuiet
 	case "pending":
-		e.Title, e.Tone = "Notification waiting to be sent", "quiet"
+		e.Title, e.Tone = "Notification waiting to be sent", toneQuiet
 	}
 	return e
 }

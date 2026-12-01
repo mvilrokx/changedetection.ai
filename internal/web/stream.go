@@ -23,6 +23,7 @@ var dashboardKinds = map[events.Kind]bool{
 	events.KindCheckStarted:        true,
 	events.KindCheckFinished:       true,
 	events.KindStatusChanged:       true,
+	events.KindExplorationStep:     false,
 	events.KindNotificationChanged: true,
 	events.KindSpendChanged:        true,
 }
@@ -102,13 +103,24 @@ func (s *Server) sendChange(
 		return patch(ctx, sse, components.SummaryBar(summary))
 	}
 	m, exists := set.find(monitorID)
-	if exists && known[monitorID] {
-		row, err := s.row(ctx, m, set.notifyFailed[m.ID])
-		if err != nil {
-			return err
-		}
-		return patch(ctx, sse, components.MonitorRow(row), components.SummaryBar(summary))
+	if !exists || !known[monitorID] {
+		return s.sendRows(ctx, sse, set, summary, known)
 	}
+	row, err := s.row(ctx, m, set.notifyFailed[m.ID])
+	if err != nil {
+		return err
+	}
+	return patch(ctx, sse, components.MonitorRow(row), components.SummaryBar(summary))
+}
+
+// sendRows re-renders the whole list and the summary, and sets known to the IDs of the rows it sent.
+func (s *Server) sendRows(
+	ctx context.Context,
+	sse *datastar.ServerSentEventGenerator,
+	set monitorSet,
+	summary components.Summary,
+	known map[int64]bool,
+) error {
 	rows, err := s.rows(ctx, set)
 	if err != nil {
 		return err
