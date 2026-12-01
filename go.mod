@@ -9,7 +9,7 @@ tool (
 
 require (
 	github.com/a-h/templ v0.3.1118
-	github.com/anthropics/anthropic-sdk-go/v2 v2.16.0
+	github.com/anthropics/anthropic-sdk-go/v2 v2.17.0
 	github.com/chromedp/cdproto v0.160.12
 	github.com/chromedp/chromedp v0.24.1
 	github.com/containrrr/shoutrrr v0.8.0
