@@ -169,6 +169,18 @@ install_lefthook() {
     "https://github.com/evilmartians/lefthook/releases/download/v${v}/lefthook_${v}_${target}" "${sha}"
 }
 
+install_vale() {
+  local v=3.29.0 target sha
+  case "${platform}" in
+    linux-amd64) target=Linux_64-bit sha=00356ae1bacd1160aa415664f3ed0d34ce9ef5319c61d31123a97366ea1a2f64 ;;
+    linux-arm64) target=Linux_arm64 sha=ffff63b3aaf97ca3c7e0a0c5226a8ddf7c21f21f1695e40461b0037d2189ba74 ;;
+    darwin-amd64) target=macOS_64-bit sha=5c983d634074ea0a7a9b40e6450dff1035f2b406a3f79b130ec4cddd8ff14675 ;;
+    darwin-arm64) target=macOS_arm64 sha=62b0eb911aa9255ad4520afa5284d0b8a27f11eea5ffe40390a1eaaca9baab73 ;;
+  esac
+  fetch vale "${v}" \
+    "https://github.com/vale-cli/vale/releases/download/v${v}/vale_${v}_${target}.tar.gz" "${sha}" vale
+}
+
 install_golangci_lint
 install_hadolint
 install_shellcheck
@@ -177,3 +189,4 @@ install_grype
 install_osv_scanner
 install_typos
 install_lefthook
+install_vale

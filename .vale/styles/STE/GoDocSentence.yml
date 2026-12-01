@@ -1,0 +1,39 @@
+# GoDoc.Sentence with a pattern that can't backtrack. The package's pattern, '(?:\S*\s+){3,}', can split a run of
+# spaces between its repeats in many ways, so a comment with an aligned table took minutes. Here each repeat is one
+# whole word, and the atomic group gives none back. .vale.ini turns GoDoc.Sentence off and this on.
+extends: GoDoc.Sentence
+raw:
+  - '^[A-Z]\S*(?>(?:\s+\S+){3,})(?<![.!?:])\s*$'
+
+tests:
+  - name: fires
+    format: go
+    input: |
+      // Add returns the sum of a and b
+      func Add(a, b int) int { return a + b }
+
+    want: |
+      1:4:STE.GoDocSentence:A doc comment is a complete sentence: end it with a period.
+  - name: clean
+    format: go
+    input: |
+      // Add returns the sum of a and b.
+      func Add(a, b int) int { return a + b } // fast path
+
+    want: ""
+  - name: aligned table stays fast
+    format: go
+    input: |
+      // Command fake answers these requests, so that the test never calls the real service. Each reply comes from
+      // its request alone.
+      //
+      //	POST   /v1/messages     the explorer and the judge
+      //	POST   /notify          records a notification's body
+      //	GET    /notifications   the recorded bodies, as a JSON array of strings
+      //	DELETE /notifications   forgets them
+      //	GET    /health
+      //
+      // It is only built into the test stack's own image.
+      package main
+
+    want: ""

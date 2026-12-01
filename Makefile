@@ -82,22 +82,25 @@ up:
 down:
 	docker compose --env-file .env -f deploy/compose.yaml down
 
-# Quality checks. make tools installs the pinned linters and scanners into bin/ (see scripts/install-tools.sh), builds
-# the Go tools pinned in tools/go.mod, and installs the e2e project's npm packages, which include the TypeScript and
-# Markdown linters. make check then runs every check that needs no network; make check-all adds make vuln, which
-# downloads vulnerability databases.
-.PHONY: tools fmt lint lint-changed lint-docker lint-shell lint-ts lint-docs lint-compose gen-check secrets vuln \
-	test-race check check-all
+# Quality checks. make tools installs the pinned linters and scanners into bin/ (see scripts/install-tools.sh), syncs
+# Vale's pinned packages (see .vale.ini), builds the Go tools pinned in tools/go.mod, and installs the e2e project's npm
+# packages, which include the TypeScript and Markdown linters. make check then runs every check that needs no network;
+# make check-all adds make vuln, which downloads vulnerability databases.
+.PHONY: tools fmt lint lint-changed lint-docker lint-shell lint-ts lint-docs lint-prose lint-compose gen-check secrets \
+	vuln test-race check check-all
 
 # go tool with the tools module, so govulncheck's and shfmt's dependencies stay out of the app's go.mod.
 GO_TOOLS = go tool -modfile=tools/go.mod
 # Tracked and new files that .gitignore doesn't ignore.
 SHELL_SCRIPTS = $(shell git ls-files -co --exclude-standard '*.sh')
 DOCKERFILES = $(shell git ls-files -co --exclude-standard '*Dockerfile')
+# .vale.ini's IgnoredPaths leaves out the generated and vendored ones.
+PROSE_FILES = $(shell git ls-files -co --exclude-standard '*.md' '*.go')
 SHFMT_FLAGS = -s -i 2 -ci -bn
 
 tools:
 	scripts/install-tools.sh
+	bin/vale sync
 	$(GO_TOOLS) govulncheck -version >/dev/null
 	$(GO_TOOLS) shfmt --version >/dev/null
 	cd e2e && npm ci --no-audit --no-fund
@@ -127,6 +130,11 @@ lint-ts:
 lint-docs:
 	e2e/node_modules/.bin/markdownlint-cli2
 	bin/typos
+
+# Plain English in the docs and the Go comments, by the rules in .vale.ini. Errors fail the check; warnings only print.
+# --no-global keeps a personal Vale config out of it.
+lint-prose:
+	bin/vale --no-global $(PROSE_FILES)
 
 # Every combination of Compose files that the targets above and the README use. Compose reads compose.yaml's env_file,
 # the root .env that holds the API key, even just to validate. Run from a temporary project directory, it finds empty
@@ -181,6 +189,6 @@ vuln:
 test-race:
 	CGO_ENABLED=1 go test -race -shuffle=on ./...
 
-check: lint lint-docker lint-shell lint-ts lint-docs lint-compose gen-check secrets test-race
+check: lint lint-docker lint-shell lint-ts lint-docs lint-prose lint-compose gen-check secrets test-race
 
 check-all: check vuln

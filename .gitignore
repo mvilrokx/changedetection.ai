@@ -9,3 +9,8 @@ test-results/
 spike/uv.lock
 testpages/e2e-product.live.html
 /bin/
+# Vale's packages and grammars, which make tools downloads. config/ holds the vocabulary and STE/ the project's rules.
+/.vale/styles/*
+!/.vale/styles/config/
+!/.vale/styles/STE/
+/.vale/styles/config/grammars/

@@ -1,0 +1,17 @@
+# Simplified Technical English (ASD-STE100) limits a descriptive sentence to 25 words. A longer one usually holds two
+# ideas; split it so that each sentence holds one. This replaces PlainLanguage.SentenceLength, which only suggests.
+extends: Std.Readability.SentenceLength
+message: "%d words in one sentence. Keep it to 25 or fewer: split it, one idea in each."
+level: error
+max: 25
+
+tests:
+  - name: fires
+    input: |
+      The proxy refuses every connection to a private address, and it logs the refusal with the host and the port so that the user can see what happened.
+    want: |
+      1:1:STE.DescriptionLength:28 words in one sentence. Keep it to 25 or fewer: split it, one idea in each.
+  - name: clean
+    input: |
+      The proxy refuses every connection to a private address. It logs the host and the port of each refusal.
+    want: ""

@@ -1,0 +1,32 @@
+# STE keeps "-ing" forms out of a sentence. One at the start can be a verb, a noun or an adjective ("Running the
+# check ...", "Existing monitors ..."), and the reader has to work out which. Start with the subject or the command:
+# "Run the check", "The monitors that exist". Headings, table cells and labels ("Logging:") name a topic rather than
+# open a sentence, so they're left out, as are words that only look like an -ing form.
+extends: existence
+message: "'%s' opens the sentence with an -ing form. Start with the subject or a command."
+level: warning
+nonword: true
+scope: 'sentence & ~heading & ~table'
+tokens:
+  - '(?<=^|[.!?]\s+)(?!(?:According|Anything|Bring|Ceiling|During|Evening|Everything|King|Morning|Nothing|Ring|Sibling|Something|Spring|String|Thing|Things|Wing)\b)[A-Z][a-z]+ing\b(?!(?:\s+[^\s:.!?]+){0,3}:)'
+
+tests:
+  - name: fires
+    input: |
+      Running more checks at once needs more memory. The app waits. Keeping it simple wins.
+    want: |
+      1:1:STE.IngOpeners:'Running' opens the sentence with an -ing form. Start with the subject or a command.
+      1:63:STE.IngOpeners:'Keeping' opens the sentence with an -ing form. Start with the subject or a command.
+  - name: clean
+    input: |
+      # Troubleshooting
+
+      During a check, the app waits. Nothing changes. Run the check, then read the result.
+
+      - **Logging:** the proxy logs every connection.
+      - **Pricing each attempt:** the app prices each response.
+
+      | Risk | Defense |
+      | --- | --- |
+      | Leaking secrets | Redaction |
+    want: ""

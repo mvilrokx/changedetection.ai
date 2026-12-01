@@ -1,0 +1,17 @@
+# The Readability package's Flesch-Kincaid formula, with a grade limit of 10 instead of its 8. These docs are for
+# developers and use technical words, so grade 8 would flag almost every page.
+extends: Readability.FleschKincaid
+message: "Flesch-Kincaid grade level %s. Keep it to 10 or below, with shorter sentences and shorter words."
+level: warning
+condition: "> 10"
+
+tests:
+  - name: fires
+    input: |
+      Comprehensive verification of authorization configurations necessitates considerable organizational coordination.
+    want: |
+      1:1:STE.FleschKincaid:Flesch-Kincaid grade level 39.05. Keep it to 10 or below, with shorter sentences and shorter words.
+  - name: clean
+    input: |
+      The app checks the page once a day. It sends you a note when the price drops.
+    want: ""
