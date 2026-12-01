@@ -35,6 +35,11 @@ type Session struct {
 	tabCtx    context.Context
 	cancelTab context.CancelFunc
 
+	// read_page's element refs, valid for the document loaded by refsLoader.
+	refs       map[string]cdp.BackendNodeID
+	refOf      map[cdp.BackendNodeID]string
+	refsLoader cdp.LoaderID
+
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -103,15 +108,20 @@ func (s *Session) close() error {
 
 // Navigate loads url in the tab and waits for its load event, for up to 30 seconds.
 func (s *Session) Navigate(ctx context.Context, url string) error {
-	// chromedp.Navigate finds the tab through chromedp's own context, so it runs under the tab's context, which ends
-	// at the timeout or when ctx does.
-	navCtx, cancel := context.WithTimeout(s.tabCtx, navigateTimeout)
-	defer cancel()
-	defer context.AfterFunc(ctx, cancel)()
-	if err := chromedp.Run(navCtx, chromedp.Navigate(url)); err != nil {
+	if err := s.runNavigation(ctx, chromedp.Navigate(url)); err != nil {
 		return fmt.Errorf("browser: navigate to %s: %w", url, err)
 	}
 	return nil
+}
+
+// runNavigation runs a chromedp navigation action and waits for the page's load event, for up to 30 seconds.
+func (s *Session) runNavigation(ctx context.Context, action chromedp.Action) error {
+	// chromedp's navigation actions find the tab through chromedp's own context, so they run under the tab's context,
+	// which ends at the timeout or when ctx does.
+	navCtx, cancel := context.WithTimeout(s.tabCtx, navigateTimeout)
+	defer cancel()
+	defer context.AfterFunc(ctx, cancel)()
+	return chromedp.Run(navCtx, action)
 }
 
 // Screenshot returns a PNG of the viewport.
