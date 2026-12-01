@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"changedetection/internal/agent"
 	"changedetection/internal/browser"
+	"changedetection/internal/events"
 	"changedetection/internal/policy"
 	"changedetection/internal/store/db"
 )
@@ -17,6 +19,8 @@ import (
 type JobKind string
 
 const (
+	// JobExplore answers a new monitor's question, for the person to confirm.
+	JobExplore JobKind = "explore"
 	// JobRepair looks for a new recipe after the current one failed twice in a row.
 	JobRepair JobKind = "repair"
 	// JobReexplore answers the question again from scratch, at the user's request.
@@ -68,6 +72,11 @@ func (s *Service) RunExploration(ctx context.Context, job ExplorationJob) error 
 	// The store has no check kind for an escalation: it is a re-explore that the cross-check asked for.
 	checkKind := "reexplore"
 	switch job.Kind {
+	case JobExplore:
+		if m.Status != statusExploring {
+			return fmt.Errorf("monitor %d: explore: the monitor is %s, not exploring", m.ID, m.Status)
+		}
+		checkKind = "exploration"
 	case JobRepair:
 		// Paused, or otherwise out of active, since the repair was queued. The monitor keeps its failure count, so
 		// resuming it queues the repair again.
@@ -90,6 +99,8 @@ func (s *Service) RunExploration(ctx context.Context, job ExplorationJob) error 
 	}
 	var outcome, reason string
 	switch job.Kind {
+	case JobExplore:
+		outcome, reason, err = s.firstExploration(ctx, m, checkID)
 	case JobRepair:
 		outcome, reason, err = s.repair(ctx, m, checkID, job.Reason)
 	case JobReexplore:
@@ -104,8 +115,47 @@ func (s *Service) RunExploration(ctx context.Context, job ExplorationJob) error 
 	if job.Kind == JobCrosscheckEscalation {
 		reason = escalationNote + ": " + reason
 	}
-	// A cancelled ctx must not leave the check open.
-	return errors.Join(err, s.finishCheck(context.WithoutCancel(ctx), m.ID, checkID, outcome, reason))
+	// A cancelled ctx, such as a cancelled exploration's, must not leave the check open or the monitor exploring.
+	ctx = context.WithoutCancel(ctx)
+	if job.Kind == JobExplore && outcome == outcomeFailed {
+		err = errors.Join(err, s.setStatus(ctx, m.ID, statusExplorationFailed))
+	}
+	return errors.Join(err, s.finishCheck(ctx, m.ID, checkID, outcome, reason))
+}
+
+// firstExploration answers a new monitor's question. An answer is a proposal: it waits, with its recipe, condition and
+// interval, for the person to confirm it, so it isn't applied as an observation and notifies nobody. RunExploration
+// marks a failed one.
+func (s *Service) firstExploration(ctx context.Context, m db.Monitor, checkID int64) (outcome, reason string, err error) {
+	res, answered, err := s.explore(ctx, freshRequest(agent.KindExploration, m, checkID))
+	if err != nil {
+		return "", "", err
+	}
+	if !answered {
+		return outcomeFailed, res.Failure, nil
+	}
+	if err := s.adoptRecipe(ctx, m, checkID, res); err != nil {
+		return "", "", err
+	}
+	q := s.store.Q()
+	if err := q.SetCheckObservation(ctx, db.SetCheckObservationParams{
+		Answer: nullString(res.Answer), ConditionMet: nullBool(res.ConditionMet), ID: checkID,
+	}); err != nil {
+		return "", "", fmt.Errorf("record the answer: %w", err)
+	}
+	if err := q.RecordProposal(ctx, db.RecordProposalParams{
+		Condition:        nullString(res.Condition),
+		IntervalMinutes:  sql.NullInt64{Int64: int64(res.IntervalMinutes), Valid: true},
+		IntervalReason:   nullString(res.IntervalReason),
+		LastExtract:      nullString(strings.TrimSpace(res.Extract)),
+		LastAnswer:       nullString(res.Answer),
+		LastConditionMet: nullBool(res.ConditionMet),
+		ID:               m.ID,
+	}); err != nil {
+		return "", "", fmt.Errorf("record the proposal: %w", err)
+	}
+	s.publish(events.KindStatusChanged, m.ID)
+	return outcomeSucceeded, "", nil
 }
 
 // refuseRepair makes m broken instead of giving it one repair too many within the window. Only repairs that ran are
@@ -146,7 +196,7 @@ func (s *Service) repair(ctx context.Context, m db.Monitor, checkID int64, failu
 	})
 	if err != nil {
 		// Not the page's doing, such as the API being down, so it doesn't count toward broken.
-		return "", "", errors.Join(err, s.setStatus(ctx, m.ID, statusActive))
+		return "", "", errors.Join(err, s.settleStatus(ctx, m.ID, statusActive))
 	}
 	if !answered {
 		return outcomeFailed, res.Failure, s.repairFailed(ctx, m, checkID)
@@ -154,7 +204,7 @@ func (s *Service) repair(ctx context.Context, m db.Monitor, checkID int64, failu
 	if err := s.adoptRecipe(ctx, m, checkID, res); err != nil {
 		return "", "", err
 	}
-	if err := s.setStatus(ctx, m.ID, statusActive); err != nil {
+	if err := s.settleStatus(ctx, m.ID, statusActive); err != nil {
 		return "", "", err
 	}
 	if err := s.applyExploration(ctx, m, checkID, res, SourceRepair); err != nil {
@@ -175,17 +225,18 @@ func (s *Service) repairFailed(ctx context.Context, m db.Monitor, checkID int64)
 			"in the app.", failures)
 		return s.markBroken(ctx, m, checkID, message)
 	}
-	return s.setStatus(ctx, m.ID, statusActive)
+	return s.settleStatus(ctx, m.ID, statusActive)
 }
 
 func (s *Service) markBroken(ctx context.Context, m db.Monitor, checkID int64, message string) error {
-	if err := s.setStatus(ctx, m.ID, statusBroken); err != nil {
+	if err := s.settleStatus(ctx, m.ID, statusBroken); err != nil {
 		return err
 	}
 	return s.notify(ctx, m, checkID, notificationBroken, "✗ "+shortQuestion(m.Question), message)
 }
 
-// reexplore keeps the monitor's status and recipe until the exploration answers.
+// reexplore keeps the monitor's status and recipe until the exploration answers. Then a broken monitor becomes
+// active, and a paused one resumes as active, whatever it was before the pause.
 func (s *Service) reexplore(ctx context.Context, m db.Monitor, checkID int64) (outcome, reason string, err error) {
 	res, answered, err := s.explore(ctx, freshRequest(agent.KindReexplore, m, checkID))
 	if err != nil {
@@ -197,8 +248,8 @@ func (s *Service) reexplore(ctx context.Context, m db.Monitor, checkID int64) (o
 	if err := s.adoptRecipe(ctx, m, checkID, res); err != nil {
 		return "", "", err
 	}
-	if m.Status == statusBroken {
-		if err := s.setStatus(ctx, m.ID, statusActive); err != nil {
+	if m.Status != statusActive {
+		if err := s.settleStatus(ctx, m.ID, statusActive); err != nil {
 			return "", "", err
 		}
 	}
@@ -260,7 +311,7 @@ func (s *Service) explore(ctx context.Context, req agent.ExploreRequest) (res ag
 	return res, true, nil
 }
 
-// adoptRecipe makes res's recipe m's current one. The old recipe is kept, retired.
+// adoptRecipe makes res's recipe m's current one. The old recipe, if there is one, is kept, retired.
 func (s *Service) adoptRecipe(ctx context.Context, m db.Monitor, checkID int64, res agent.ExploreResult) error {
 	q := s.store.Q()
 	now := ts(s.clock.Now())
@@ -271,8 +322,10 @@ func (s *Service) adoptRecipe(ctx context.Context, m db.Monitor, checkID int64, 
 	if err != nil {
 		return fmt.Errorf("store the new recipe: %w", err)
 	}
-	if err := q.RetireRecipe(ctx, db.RetireRecipeParams{RetiredAt: nullString(now), ID: m.CurrentRecipeID.Int64}); err != nil {
-		return fmt.Errorf("retire recipe %d: %w", m.CurrentRecipeID.Int64, err)
+	if m.CurrentRecipeID.Valid {
+		if err := q.RetireRecipe(ctx, db.RetireRecipeParams{RetiredAt: nullString(now), ID: m.CurrentRecipeID.Int64}); err != nil {
+			return fmt.Errorf("retire recipe %d: %w", m.CurrentRecipeID.Int64, err)
+		}
 	}
 	if err := q.SetMonitorRecipe(ctx, db.SetMonitorRecipeParams{CurrentRecipeID: optionalID(r.ID), ID: m.ID}); err != nil {
 		return fmt.Errorf("make recipe %d current: %w", r.ID, err)

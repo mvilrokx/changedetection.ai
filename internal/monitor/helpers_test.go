@@ -3,6 +3,9 @@ package monitor
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"net"
+	"net/netip"
 	"path/filepath"
 	"testing"
 	"time"
@@ -99,6 +102,24 @@ type fakeQueue struct{ jobs []ExplorationJob }
 
 func (q *fakeQueue) Enqueue(job ExplorationJob) { q.jobs = append(q.jobs, job) }
 
+// fakeResolver resolves the hosts in addrs, and no others.
+type fakeResolver struct {
+	addrs map[string][]netip.Addr
+	hosts []string
+}
+
+func (r *fakeResolver) LookupNetIP(_ context.Context, network, host string) ([]netip.Addr, error) {
+	r.hosts = append(r.hosts, host)
+	if network != "ip" {
+		return nil, fmt.Errorf("network %q, want ip", network)
+	}
+	addrs, ok := r.addrs[host]
+	if !ok {
+		return nil, &net.DNSError{Err: "no such host", Name: host, IsNotFound: true}
+	}
+	return addrs, nil
+}
+
 type exploration struct {
 	res agent.ExploreResult
 	err error
@@ -134,6 +155,7 @@ type harness struct {
 	judge    *fakeJudge
 	explorer *fakeExplorer
 	queue    *fakeQueue
+	resolver *fakeResolver
 	clock    *fakeClock
 	// jittered records the intervals the service asked to jitter.
 	jittered []time.Duration
@@ -166,13 +188,16 @@ func newHarness(t *testing.T) *harness {
 		judge:    &fakeJudge{},
 		explorer: &fakeExplorer{t: t},
 		queue:    &fakeQueue{},
-		clock:    &fakeClock{t: t0},
+		resolver: &fakeResolver{addrs: map[string][]netip.Addr{
+			"firewalla.com": {netip.MustParseAddr("104.18.10.30"), netip.MustParseAddr("2606:4700::6812:a1e")},
+		}},
+		clock: &fakeClock{t: t0},
 	}
 	jitter := func(interval time.Duration) time.Duration {
 		h.jittered = append(h.jittered, interval)
 		return testJitter(interval)
 	}
-	h.svc = New(st, bus, h.runner, h.judge, h.explorer, h.queue, h.clock, jitter)
+	h.svc = New(st, bus, h.runner, h.judge, h.explorer, h.queue, h.resolver, h.clock, jitter)
 	return h
 }
 
@@ -232,8 +257,18 @@ func (h *harness) createMonitor(s monitorSetup) db.Monitor {
 	}); err != nil {
 		h.t.Fatalf("UpdateMonitorSettings: %v", err)
 	}
-	if err := q.UpdateMonitorStatus(ctx, db.UpdateMonitorStatusParams{Status: s.status, ID: m.ID}); err != nil {
+	// A paused monitor was paused while active, so Resume makes it active.
+	status := s.status
+	if status == "paused" {
+		status = "active"
+	}
+	if err := q.UpdateMonitorStatus(ctx, db.UpdateMonitorStatusParams{Status: status, ID: m.ID}); err != nil {
 		h.t.Fatalf("UpdateMonitorStatus: %v", err)
+	}
+	if s.status == "paused" {
+		if err := q.PauseMonitor(ctx, m.ID); err != nil {
+			h.t.Fatalf("PauseMonitor: %v", err)
+		}
 	}
 	if err := q.SetActiveSince(ctx, db.SetActiveSinceParams{ActiveSince: nullString(ts(s.activeSince)), ID: m.ID}); err != nil {
 		h.t.Fatalf("SetActiveSince: %v", err)

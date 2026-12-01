@@ -1,7 +1,7 @@
-// Package monitor is the monitor lifecycle: routine checks, explorations, cross-checks, the stale flag, applying
-// observations and the notify rules. The web handlers and the scheduler call it; it reaches the browser, the judge,
-// the explorer and the exploration queue through small interfaces, so tests use fakes. It never starts goroutines:
-// the scheduler's workers call it.
+// Package monitor is the monitor lifecycle: the person's actions on a monitor, routine checks, explorations,
+// cross-checks, the stale flag, applying observations and the notify rules, and recovery after a restart. The web
+// handlers and the scheduler call it; it reaches the browser, the judge, the explorer, the exploration queue and DNS
+// through small interfaces, so tests use fakes. It never starts goroutines: the scheduler's workers call it.
 package monitor
 
 import (
@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"fmt"
 	"math/rand/v2"
+	"net/netip"
 	"time"
 
 	"changedetection/internal/agent"
@@ -45,6 +46,11 @@ type Queue interface {
 	Enqueue(job ExplorationJob)
 }
 
+// Resolver looks up a host's addresses. *net.Resolver is the real one.
+type Resolver interface {
+	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
+}
+
 type Clock interface {
 	Now() time.Time
 }
@@ -65,13 +71,16 @@ type Service struct {
 	judge    Judge
 	explorer Explorer
 	queue    Queue
+	resolver Resolver
 	clock    Clock
 	jitter   Jitter
 }
 
-func New(st *store.Store, bus *events.Bus, runner Runner, j Judge, explorer Explorer, queue Queue, clock Clock, jitter Jitter) *Service {
+func New(st *store.Store, bus *events.Bus, runner Runner, j Judge, explorer Explorer, queue Queue, resolver Resolver,
+	clock Clock, jitter Jitter) *Service {
 	return &Service{
-		store: st, bus: bus, runner: runner, judge: j, explorer: explorer, queue: queue, clock: clock, jitter: jitter,
+		store: st, bus: bus, runner: runner, judge: j, explorer: explorer, queue: queue, resolver: resolver,
+		clock: clock, jitter: jitter,
 	}
 }
 
@@ -79,17 +88,30 @@ func (s *Service) publish(kind events.Kind, monitorID int64) {
 	s.bus.Publish(events.Event{Kind: kind, MonitorID: monitorID, At: s.clock.Now()})
 }
 
-// The monitor statuses the lifecycle moves between here.
+// The monitor statuses.
 const (
-	statusActive    = "active"
-	statusPaused    = "paused"
-	statusRepairing = "repairing"
-	statusBroken    = "broken"
+	statusExploring            = "exploring"
+	statusAwaitingConfirmation = "awaiting_confirmation"
+	statusExplorationFailed    = "exploration_failed"
+	statusActive               = "active"
+	statusPaused               = "paused"
+	statusRepairing            = "repairing"
+	statusBroken               = "broken"
 )
 
 func (s *Service) setStatus(ctx context.Context, monitorID int64, status string) error {
 	if err := s.store.Q().UpdateMonitorStatus(ctx, db.UpdateMonitorStatusParams{Status: status, ID: monitorID}); err != nil {
 		return fmt.Errorf("monitor %d: set the status to %s: %w", monitorID, status, err)
+	}
+	s.publish(events.KindStatusChanged, monitorID)
+	return nil
+}
+
+// settleStatus is setStatus for the end of a repair or re-explore. A monitor paused meanwhile stays paused, and
+// status becomes the one Resume restores.
+func (s *Service) settleStatus(ctx context.Context, monitorID int64, status string) error {
+	if err := s.store.Q().SettleMonitorStatus(ctx, db.SettleMonitorStatusParams{Status: status, ID: monitorID}); err != nil {
+		return fmt.Errorf("monitor %d: settle the status at %s: %w", monitorID, status, err)
 	}
 	s.publish(events.KindStatusChanged, monitorID)
 	return nil

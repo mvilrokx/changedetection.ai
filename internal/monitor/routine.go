@@ -170,7 +170,8 @@ func (s *Service) finishRoutineCheck(ctx context.Context, m db.Monitor, checkID 
 		return fmt.Errorf("monitor %d: finish routine check %d: %w", m.ID, checkID, err)
 	}
 	interval := time.Duration(m.IntervalMinutes.Int64) * time.Minute
-	if err := q.SetNextCheckAt(ctx, db.SetNextCheckAtParams{
+	// Also clears a Check now request, which this check answered.
+	if err := q.ScheduleAfterRoutineCheck(ctx, db.ScheduleAfterRoutineCheckParams{
 		NextCheckAt: nullString(ts(now.Add(interval + s.jitter(interval)))), ID: m.ID,
 	}); err != nil {
 		return fmt.Errorf("monitor %d: schedule the next check: %w", m.ID, err)
