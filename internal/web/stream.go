@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -35,7 +34,7 @@ func (s *Server) dashboardStream(w http.ResponseWriter, r *http.Request) {
 	// The stream stays open for as long as the page does, past the server's write timeout. (net/http lifts the read
 	// deadline itself once the request is read.)
 	if err := http.NewResponseController(w).SetWriteDeadline(time.Time{}); err != nil {
-		slog.Error("web: open the dashboard stream", "err", err)
+		s.log.ErrorContext(r.Context(), "web: open the dashboard stream", "err", err)
 		http.Error(w, "The stream couldn't be opened. The app's log has the details.", http.StatusInternalServerError)
 		return
 	}
@@ -65,7 +64,7 @@ func (s *Server) dashboardStream(w http.ResponseWriter, r *http.Request) {
 	}
 	// A client that left mid-send isn't a failure.
 	if ctx.Err() == nil {
-		slog.Error("web: the dashboard stream failed", "err", err)
+		s.log.ErrorContext(ctx, "web: the dashboard stream failed", "err", err)
 	}
 }
 

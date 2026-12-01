@@ -98,7 +98,7 @@ func Run(ctx context.Context, cfg Config) error {
 	}
 	ui := web.New(web.Options{
 		PublicPort: cfg.PublicPort, Store: st.Q(), Spend: ledger, Actions: svc, Bus: bus, Health: health, Clock: clock,
-		ScreenshotDir: screenshots, Notifier: notifier,
+		ScreenshotDir: screenshots, Notifier: notifier, Logger: slog.Default(),
 	})
 
 	l, err := net.Listen("tcp", ":"+strconv.Itoa(cfg.Port))
@@ -110,7 +110,7 @@ func Run(ctx context.Context, cfg Config) error {
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
-		return web.Serve(ctx, web.FilterListener(l, cfg.SandboxCIDR), ui.Handler(), web.DefaultTimeouts)
+		return web.Serve(ctx, web.FilterListener(l, cfg.SandboxCIDR, slog.Default()), ui.Handler(), web.DefaultTimeouts)
 	})
 	g.Go(func() error { return sched.Run(ctx, svc) })
 	g.Go(func() error { return deliver(ctx, notifier) })

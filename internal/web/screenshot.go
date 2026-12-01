@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -26,7 +25,7 @@ func (s *Server) screenshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		slog.Error("web: read a screenshot's check", "check", checkID, "err", err)
+		s.log.ErrorContext(r.Context(), "web: read a screenshot's check", "check", checkID, "err", err)
 		http.Error(
 			w,
 			"The screenshot couldn't be loaded. The app's log has the details.",
@@ -36,14 +35,14 @@ func (s *Server) screenshot(w http.ResponseWriter, r *http.Request) {
 	}
 	f, err := s.openScreenshot(c.ScreenshotPath.String)
 	if err != nil {
-		slog.Warn("web: refused a screenshot", "monitor", id, "check", checkID, "err", err)
+		s.log.WarnContext(r.Context(), "web: refused a screenshot", "monitor", id, "check", checkID, "err", err)
 		http.NotFound(w, r)
 		return
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		slog.Error("web: read a screenshot", "check", checkID, "err", err)
+		s.log.ErrorContext(r.Context(), "web: read a screenshot", "check", checkID, "err", err)
 		http.Error(
 			w,
 			"The screenshot couldn't be loaded. The app's log has the details.",

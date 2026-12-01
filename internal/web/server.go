@@ -91,6 +91,7 @@ type Options struct {
 	// ScreenshotDir is the only directory screenshots are served from.
 	ScreenshotDir string
 	Notifier      Notifier
+	Logger        *slog.Logger
 }
 
 type Server struct {
@@ -103,12 +104,13 @@ type Server struct {
 	clock         Clock
 	screenshotDir string
 	notifier      Notifier
+	log           *slog.Logger
 }
 
 func New(o Options) *Server {
 	return &Server{
 		publicPort: o.PublicPort, store: o.Store, spend: o.Spend, actions: o.Actions, bus: o.Bus, health: o.Health,
-		clock: o.Clock, screenshotDir: o.ScreenshotDir, notifier: o.Notifier,
+		clock: o.Clock, screenshotDir: o.ScreenshotDir, notifier: o.Notifier, log: o.Logger,
 	}
 }
 

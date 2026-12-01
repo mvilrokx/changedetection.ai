@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"time"
 
@@ -26,7 +25,7 @@ func (s *Server) monitorStream(w http.ResponseWriter, r *http.Request) {
 	}
 	// As for the dashboard's stream: it stays open past the server's write timeout.
 	if err := http.NewResponseController(w).SetWriteDeadline(time.Time{}); err != nil {
-		slog.Error("web: open a monitor's stream", "monitor", id, "err", err)
+		s.log.ErrorContext(r.Context(), "web: open a monitor's stream", "monitor", id, "err", err)
 		http.Error(w, "The stream couldn't be opened. The app's log has the details.", http.StatusInternalServerError)
 		return
 	}
@@ -66,7 +65,7 @@ func (s *Server) monitorStream(w http.ResponseWriter, r *http.Request) {
 	}
 	// A client that left mid-send isn't a failure.
 	if err != nil && ctx.Err() == nil {
-		slog.Error("web: a monitor's stream failed", "monitor", id, "err", err)
+		s.log.ErrorContext(ctx, "web: a monitor's stream failed", "monitor", id, "err", err)
 	}
 }
 

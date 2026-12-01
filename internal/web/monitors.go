@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -31,7 +30,7 @@ func (s *Server) monitorPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		slog.Error("web: load a monitor's page", "monitor", id, "err", err)
+		s.log.ErrorContext(r.Context(), "web: load a monitor's page", "monitor", id, "err", err)
 		http.Error(w, "The monitor couldn't be loaded. The app's log has the details.", http.StatusInternalServerError)
 		return
 	}

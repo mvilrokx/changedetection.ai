@@ -157,7 +157,7 @@ func TestCreateRefusesAURLWhoseHostHasAPrivateAddress(t *testing.T) {
 	svc := monitor.New(e.store, events.New(), nil, nil, nil, noQueue{}, privateResolver{}, e.clock, nil)
 	h := New(Options{
 		PublicPort: 9999, Store: e.store.Q(), Spend: e.ledger, Actions: svc, Bus: e.bus, Health: e.health,
-		Clock: e.clock, ScreenshotDir: e.screenshots,
+		Clock: e.clock, ScreenshotDir: e.screenshots, Logger: testLogger(t),
 	}).Handler()
 	req := newRequest(
 		http.MethodPost,

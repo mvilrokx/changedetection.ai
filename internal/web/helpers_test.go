@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -229,7 +230,7 @@ func newEnv(t *testing.T) *testEnv {
 	notifier := notify.New(st, bus.Bus, sender, spend.NewGate(ledger, clock.Now), ledger, clock)
 	s := New(Options{
 		PublicPort: 9999, Store: st.Q(), Spend: ledger, Actions: actions, Bus: bus, Health: health, Clock: clock,
-		ScreenshotDir: screenshots, Notifier: notifier,
+		ScreenshotDir: screenshots, Notifier: notifier, Logger: testLogger(t),
 	})
 	return &testEnv{
 		server: s, handler: s.Handler(), store: st, actions: actions, clock: clock, bus: bus, health: health,
@@ -396,6 +397,12 @@ func itoa(id int64) string { return fmt.Sprint(id) }
 
 func contextWithCancel(t *testing.T) (context.Context, context.CancelFunc) {
 	return context.WithCancel(t.Context())
+}
+
+// testLogger writes to the test's output, which go test shows only for a failed test or with -v.
+func testLogger(t *testing.T) *slog.Logger {
+	t.Helper()
+	return slog.New(slog.NewTextHandler(t.Output(), nil))
 }
 
 // pageText GETs path and returns its HTML with entities decoded, for checking what the person reads.

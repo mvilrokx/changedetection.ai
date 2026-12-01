@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -19,7 +18,7 @@ import (
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	d, err := s.loadDashboard(r.Context())
 	if err != nil {
-		slog.Error("web: load the dashboard", "err", err)
+		s.log.ErrorContext(r.Context(), "web: load the dashboard", "err", err)
 		http.Error(
 			w,
 			"The dashboard couldn't be loaded. The app's log has the details.",
@@ -304,12 +303,12 @@ func interval(minutes int64) string {
 func (s *Server) render(w http.ResponseWriter, r *http.Request, c templ.Component) {
 	var buf bytes.Buffer
 	if err := c.Render(r.Context(), &buf); err != nil {
-		slog.Error("web: render a page", "path", r.URL.Path, "err", err)
+		s.log.ErrorContext(r.Context(), "web: render a page", "path", r.URL.Path, "err", err)
 		http.Error(w, "The page couldn't be rendered. The app's log has the details.", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if _, err := buf.WriteTo(w); err != nil {
-		slog.Warn("web: send a page", "path", r.URL.Path, "err", err)
+		s.log.WarnContext(r.Context(), "web: send a page", "path", r.URL.Path, "err", err)
 	}
 }
