@@ -86,7 +86,7 @@ down:
 # Vale's pinned packages (see .vale.ini), builds the Go tools pinned in tools/go.mod, and installs the e2e project's npm
 # packages, which include the TypeScript and Markdown linters. make check then runs every check that needs no network;
 # make check-all adds make vuln, which downloads vulnerability databases.
-.PHONY: tools fmt lint lint-changed lint-docker lint-shell lint-ts lint-docs lint-prose lint-compose gen-check secrets \
+.PHONY: tools hooks fmt lint lint-changed lint-docker lint-shell lint-ts lint-docs lint-prose lint-compose gen-check secrets \
 	vuln test-race check check-all
 
 # go tool with the tools module, so govulncheck's and shfmt's dependencies stay out of the app's go.mod.
@@ -104,6 +104,10 @@ tools:
 	$(GO_TOOLS) govulncheck -version >/dev/null
 	$(GO_TOOLS) shfmt --version >/dev/null
 	cd e2e && npm ci --no-audit --no-fund
+
+# Installs the git hooks in lefthook.yml: pre-commit checks on the staged files, and the commit message check.
+hooks:
+	bin/lefthook install
 
 fmt:
 	bin/golangci-lint fmt
