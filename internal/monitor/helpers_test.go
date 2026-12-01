@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"changedetection/internal/agent"
 	"changedetection/internal/browser"
 	"changedetection/internal/events"
 	"changedetection/internal/judge"
@@ -32,6 +33,10 @@ type fakeRunner struct {
 	outcomes []browser.RecipeOutcome
 	sites    []policy.Site
 	recipes  []browser.Recipe
+
+	pageText      string
+	pageTextErr   error
+	pageTextCalls []pageTextCall
 }
 
 func (r *fakeRunner) RunRecipe(_ context.Context, site policy.Site, rec browser.Recipe) browser.RecipeOutcome {
@@ -43,6 +48,16 @@ func (r *fakeRunner) RunRecipe(_ context.Context, site policy.Site, rec browser.
 	o := r.outcomes[0]
 	r.outcomes = r.outcomes[1:]
 	return o
+}
+
+type pageTextCall struct {
+	site policy.Site
+	url  string
+}
+
+func (r *fakeRunner) PageText(_ context.Context, site policy.Site, url string) (string, error) {
+	r.pageTextCalls = append(r.pageTextCalls, pageTextCall{site, url})
+	return r.pageText, r.pageTextErr
 }
 
 type differCall struct {
@@ -58,6 +73,16 @@ type fakeJudge struct {
 	differ      bool
 	differErr   error
 	differCalls []differCall
+
+	met            bool
+	metAnswer      string
+	metErr         error
+	conditionCalls []judge.ConditionInput
+}
+
+func (j *fakeJudge) ConditionMet(_ context.Context, in judge.ConditionInput) (bool, string, error) {
+	j.conditionCalls = append(j.conditionCalls, in)
+	return j.met, j.metAnswer, j.metErr
 }
 
 func (j *fakeJudge) JudgeChange(_ context.Context, in judge.ChangeInput) (judge.ChangeVerdict, error) {
@@ -70,25 +95,46 @@ func (j *fakeJudge) AnswersDiffer(_ context.Context, oldAnswer, newAnswer, quest
 	return j.differ, j.differErr
 }
 
-type queuedRepair struct {
-	monitorID int64
-	reason    string
+type fakeQueue struct{ jobs []ExplorationJob }
+
+func (q *fakeQueue) Enqueue(job ExplorationJob) { q.jobs = append(q.jobs, job) }
+
+type exploration struct {
+	res agent.ExploreResult
+	err error
 }
 
-type fakeRepairs struct{ queued []queuedRepair }
+// fakeExplorer returns its explorations in order, one per call. during, if set, runs inside each call, so a test can
+// look at the store while the exploration is running.
+type fakeExplorer struct {
+	t      *testing.T
+	runs   []exploration
+	reqs   []agent.ExploreRequest
+	during func()
+}
 
-func (r *fakeRepairs) QueueRepair(monitorID int64, reason string) {
-	r.queued = append(r.queued, queuedRepair{monitorID, reason})
+func (e *fakeExplorer) Explore(_ context.Context, req agent.ExploreRequest) (agent.ExploreResult, error) {
+	e.reqs = append(e.reqs, req)
+	if len(e.runs) == 0 {
+		e.t.Fatalf("Explore call %d, but the test gave no more explorations", len(e.reqs))
+	}
+	if e.during != nil {
+		e.during()
+	}
+	r := e.runs[0]
+	e.runs = e.runs[1:]
+	return r.res, r.err
 }
 
 type harness struct {
-	t       *testing.T
-	store   *store.Store
-	events  <-chan events.Event
-	runner  *fakeRunner
-	judge   *fakeJudge
-	repairs *fakeRepairs
-	clock   *fakeClock
+	t        *testing.T
+	store    *store.Store
+	events   <-chan events.Event
+	runner   *fakeRunner
+	judge    *fakeJudge
+	explorer *fakeExplorer
+	queue    *fakeQueue
+	clock    *fakeClock
 	// jittered records the intervals the service asked to jitter.
 	jittered []time.Duration
 	svc      *Service
@@ -113,32 +159,40 @@ func newHarness(t *testing.T) *harness {
 	t.Cleanup(unsubscribe)
 
 	h := &harness{
-		t:       t,
-		store:   st,
-		events:  ch,
-		runner:  &fakeRunner{t: t},
-		judge:   &fakeJudge{},
-		repairs: &fakeRepairs{},
-		clock:   &fakeClock{t: t0},
+		t:        t,
+		store:    st,
+		events:   ch,
+		runner:   &fakeRunner{t: t},
+		judge:    &fakeJudge{},
+		explorer: &fakeExplorer{t: t},
+		queue:    &fakeQueue{},
+		clock:    &fakeClock{t: t0},
 	}
 	jitter := func(interval time.Duration) time.Duration {
 		h.jittered = append(h.jittered, interval)
 		return testJitter(interval)
 	}
-	h.svc = New(st, bus, h.runner, h.judge, h.repairs, h.clock, jitter)
+	h.svc = New(st, bus, h.runner, h.judge, h.explorer, h.queue, h.clock, jitter)
 	return h
 }
 
-// monitorSetup is an active monitor's state before the code under test runs. The zero value is a becomes_true
-// monitor whose condition was false at the baseline.
+// monitorSetup is a monitor's state before the code under test runs. The zero value is an active becomes_true
+// monitor with a 10-minute interval, whose condition was false at the baseline and which became active, and was
+// created, 24 hours before t0.
 type monitorSetup struct {
-	rule         string
-	muted        bool
-	lastExtract  string
-	lastAnswer   string
-	lastMet      bool
-	failures     int64
-	unjudgedHash string
+	status          string
+	rule            string
+	muted           bool
+	intervalMinutes int64
+	lastExtract     string
+	lastAnswer      string
+	lastMet         bool
+	failures        int64
+	repairFailures  int
+	unjudgedHash    string
+	stale           bool
+	lastSuccessAt   time.Time
+	activeSince     time.Time
 }
 
 const (
@@ -146,7 +200,7 @@ const (
 	recipeJS  = "document.querySelector('.stock').innerText"
 )
 
-// createMonitor stores an active monitor with a 10-minute interval and a current recipe.
+// createMonitor stores a monitor with a current recipe.
 func (h *harness) createMonitor(s monitorSetup) db.Monitor {
 	h.t.Helper()
 	ctx := context.Background()
@@ -157,20 +211,32 @@ func (h *harness) createMonitor(s monitorSetup) db.Monitor {
 	if err != nil {
 		h.t.Fatalf("CreateMonitor: %v", err)
 	}
+	if s.status == "" {
+		s.status = "active"
+	}
 	if s.rule == "" {
 		s.rule = "becomes_true"
 	}
+	if s.intervalMinutes == 0 {
+		s.intervalMinutes = 10
+	}
+	if s.activeSince.IsZero() {
+		s.activeSince = t0.Add(-24 * time.Hour)
+	}
 	if err := q.UpdateMonitorSettings(ctx, db.UpdateMonitorSettingsParams{
 		Condition:       sql.NullString{String: "it is in stock", Valid: true},
-		IntervalMinutes: sql.NullInt64{Int64: 10, Valid: true},
+		IntervalMinutes: sql.NullInt64{Int64: s.intervalMinutes, Valid: true},
 		NotifyRule:      s.rule,
 		Muted:           s.muted,
 		ID:              m.ID,
 	}); err != nil {
 		h.t.Fatalf("UpdateMonitorSettings: %v", err)
 	}
-	if err := q.UpdateMonitorStatus(ctx, db.UpdateMonitorStatusParams{Status: "active", ID: m.ID}); err != nil {
+	if err := q.UpdateMonitorStatus(ctx, db.UpdateMonitorStatusParams{Status: s.status, ID: m.ID}); err != nil {
 		h.t.Fatalf("UpdateMonitorStatus: %v", err)
+	}
+	if err := q.SetActiveSince(ctx, db.SetActiveSinceParams{ActiveSince: nullString(ts(s.activeSince)), ID: m.ID}); err != nil {
+		h.t.Fatalf("SetActiveSince: %v", err)
 	}
 	r, err := q.CreateRecipe(ctx, db.CreateRecipeParams{
 		MonitorID: m.ID, Url: recipeURL, ExtractJs: recipeJS, CreatedAt: ts(t0.Add(-24 * time.Hour)),
@@ -188,10 +254,17 @@ func (h *harness) createMonitor(s monitorSetup) db.Monitor {
 		LastAnswer:              sql.NullString{String: s.lastAnswer, Valid: true},
 		LastConditionMet:        sql.NullBool{Bool: s.lastMet, Valid: true},
 		ConsecutiveFailures:     s.failures,
+		Stale:                   s.stale,
+		LastSuccessAt:           sql.NullString{String: ts(s.lastSuccessAt), Valid: !s.lastSuccessAt.IsZero()},
 		LastUnjudgedExtractHash: sql.NullString{String: s.unjudgedHash, Valid: s.unjudgedHash != ""},
 		ID:                      m.ID,
 	}); err != nil {
 		h.t.Fatalf("UpdateMonitorAfterCheck: %v", err)
+	}
+	for range s.repairFailures {
+		if _, err := q.CountRepairFailure(ctx, m.ID); err != nil {
+			h.t.Fatalf("CountRepairFailure: %v", err)
+		}
 	}
 	return h.monitor(m.ID)
 }
@@ -208,8 +281,13 @@ func (h *harness) monitor(id int64) db.Monitor {
 // insertCheck starts a check row of kind, as the flows that call ApplyObservation do.
 func (h *harness) insertCheck(monitorID int64, kind string) db.Check {
 	h.t.Helper()
+	return h.insertCheckAt(monitorID, kind, t0)
+}
+
+func (h *harness) insertCheckAt(monitorID int64, kind string, at time.Time) db.Check {
+	h.t.Helper()
 	c, err := h.store.Q().InsertCheck(context.Background(), db.InsertCheckParams{
-		MonitorID: monitorID, Kind: kind, StartedAt: ts(t0),
+		MonitorID: monitorID, Kind: kind, StartedAt: ts(at),
 	})
 	if err != nil {
 		h.t.Fatalf("InsertCheck: %v", err)
@@ -224,6 +302,15 @@ func (h *harness) checks(monitorID int64) []db.Check {
 		h.t.Fatalf("ListRecentChecks: %v", err)
 	}
 	return cs
+}
+
+func (h *harness) recipes(monitorID int64) []db.Recipe {
+	h.t.Helper()
+	rs, err := h.store.Q().ListMonitorRecipes(context.Background(), monitorID)
+	if err != nil {
+		h.t.Fatalf("ListMonitorRecipes: %v", err)
+	}
+	return rs
 }
 
 func (h *harness) notifications(monitorID int64) []db.Notification {

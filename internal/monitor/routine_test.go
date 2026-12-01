@@ -179,8 +179,8 @@ func TestRoutineCheckExtractNotAnsweringIsRecipeFailure(t *testing.T) {
 	if ns := h.notifications(m.ID); len(ns) != 0 {
 		t.Errorf("got %d notifications, want 0", len(ns))
 	}
-	if len(h.repairs.queued) != 0 {
-		t.Errorf("repairs queued after one failure: %v", h.repairs.queued)
+	if len(h.queue.jobs) != 0 {
+		t.Errorf("jobs queued after one failure: %v", h.queue.jobs)
 	}
 	h.wantScheduled(m)
 }
@@ -198,8 +198,8 @@ func TestRoutineCheckTransientLeavesCounter(t *testing.T) {
 	if got := h.monitor(m.ID); got.ConsecutiveFailures != 1 || got.LastSuccessAt.Valid {
 		t.Errorf("consecutive_failures=%d last_success_at=%v, want 1, NULL", got.ConsecutiveFailures, got.LastSuccessAt)
 	}
-	if len(h.repairs.queued) != 0 {
-		t.Errorf("repairs queued after a transient error: %v", h.repairs.queued)
+	if len(h.queue.jobs) != 0 {
+		t.Errorf("jobs queued after a transient error: %v", h.queue.jobs)
 	}
 	h.wantScheduled(m)
 }
@@ -214,17 +214,36 @@ func TestRoutineCheckTwoRecipeFailuresQueueRepair(t *testing.T) {
 	if c.Outcome.String != "recipe_failure" || c.Error.String != failure.Err {
 		t.Errorf("first check outcome=%v error=%v, want recipe_failure, %q", c.Outcome, c.Error, failure.Err)
 	}
-	if got := h.monitor(m.ID).ConsecutiveFailures; got != 1 || len(h.repairs.queued) != 0 {
-		t.Errorf("after one failure: consecutive_failures=%d repairs=%v, want 1 and none", got, h.repairs.queued)
+	if got := h.monitor(m.ID).ConsecutiveFailures; got != 1 || len(h.queue.jobs) != 0 {
+		t.Errorf("after one failure: consecutive_failures=%d jobs=%v, want 1 and none", got, h.queue.jobs)
 	}
 
 	h.routineCheck(m)
 	if got := h.monitor(m.ID).ConsecutiveFailures; got != 2 {
 		t.Errorf("after two failures: consecutive_failures=%d, want 2", got)
 	}
-	want := []queuedRepair{{monitorID: m.ID, reason: failure.Err}}
-	if !slices.Equal(h.repairs.queued, want) {
-		t.Errorf("repairs queued = %v, want %v", h.repairs.queued, want)
+	want := []ExplorationJob{{MonitorID: m.ID, Kind: JobRepair, Priority: PriorityRepair, Reason: failure.Err}}
+	if !slices.Equal(h.queue.jobs, want) {
+		t.Errorf("jobs queued = %v, want %v", h.queue.jobs, want)
+	}
+}
+
+// Check now runs on a paused monitor and counts its failures, but its repair waits until it is resumed.
+func TestRoutineCheckOnPausedMonitorQueuesNoRepair(t *testing.T) {
+	h := newHarness(t)
+	m := h.createMonitor(monitorSetup{status: "paused", lastExtract: "Sold out", failures: 1})
+	h.runner.outcomes = []browser.RecipeOutcome{{Kind: browser.RecipeFailure, Err: "HTTP 404"}}
+
+	c := h.routineCheck(m)
+
+	if c.Outcome.String != "recipe_failure" {
+		t.Errorf("outcome = %v, want recipe_failure", c.Outcome)
+	}
+	if got := h.monitor(m.ID); got.ConsecutiveFailures != 2 || got.Status != "paused" {
+		t.Errorf("consecutive_failures=%d status=%q, want 2, paused", got.ConsecutiveFailures, got.Status)
+	}
+	if len(h.queue.jobs) != 0 {
+		t.Errorf("jobs queued for a paused monitor: %v", h.queue.jobs)
 	}
 }
 

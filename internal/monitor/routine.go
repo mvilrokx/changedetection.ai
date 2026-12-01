@@ -115,14 +115,15 @@ func (s *Service) routineCheck(ctx context.Context, m db.Monitor, r browser.Reci
 	return outcomeChanged, "", s.recordSuccess(ctx, m.ID)
 }
 
-// recipeFailure counts a recipe failure and queues a repair once they repeat.
+// recipeFailure counts a recipe failure and queues a repair once they repeat. A paused monitor, checked with Check
+// now, keeps counting, but its repair waits until it is resumed.
 func (s *Service) recipeFailure(ctx context.Context, m db.Monitor, reason string) (outcome, why string, err error) {
 	failures, err := s.store.Q().CountRecipeFailure(ctx, m.ID)
 	if err != nil {
 		return "", "", fmt.Errorf("count the recipe failure: %w", err)
 	}
-	if failures >= repairAfterFailures {
-		s.repairs.QueueRepair(m.ID, reason)
+	if failures >= repairAfterFailures && m.Status != statusPaused {
+		s.queue.Enqueue(ExplorationJob{MonitorID: m.ID, Kind: JobRepair, Priority: PriorityRepair, Reason: reason})
 	}
 	return outcomeRecipeFailure, reason, nil
 }

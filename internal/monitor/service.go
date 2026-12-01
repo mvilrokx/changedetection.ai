@@ -1,35 +1,48 @@
-// Package monitor is the monitor lifecycle: routine checks, applying observations and the notify rules. The web
-// handlers and the scheduler call it; it reaches the browser, the judge and the repair queue through small
-// interfaces, so tests use fakes.
+// Package monitor is the monitor lifecycle: routine checks, explorations, cross-checks, the stale flag, applying
+// observations and the notify rules. The web handlers and the scheduler call it; it reaches the browser, the judge,
+// the explorer and the exploration queue through small interfaces, so tests use fakes. It never starts goroutines:
+// the scheduler's workers call it.
 package monitor
 
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"math/rand/v2"
 	"time"
 
+	"changedetection/internal/agent"
 	"changedetection/internal/browser"
 	"changedetection/internal/events"
 	"changedetection/internal/judge"
 	"changedetection/internal/policy"
 	"changedetection/internal/store"
+	"changedetection/internal/store/db"
 )
 
-// Runner runs a recipe in a fresh browser session locked to site. BrowserRunner is the real one.
+// Runner works in a fresh browser session locked to site. BrowserRunner is the real one.
 type Runner interface {
 	RunRecipe(ctx context.Context, site policy.Site, r browser.Recipe) browser.RecipeOutcome
+	// PageText loads url and returns the page's visible text.
+	PageText(ctx context.Context, site policy.Site, url string) (string, error)
 }
 
 // Judge is the part of *judge.Judge the lifecycle uses.
 type Judge interface {
 	JudgeChange(ctx context.Context, in judge.ChangeInput) (judge.ChangeVerdict, error)
+	ConditionMet(ctx context.Context, in judge.ConditionInput) (bool, string, error)
 	AnswersDiffer(ctx context.Context, oldAnswer, newAnswer, question string, monitorID, checkID int64) (bool, error)
 }
 
-// Repairs queues a repair exploration. The scheduler implements it, because repairs share its exploration queue.
-type Repairs interface {
-	QueueRepair(monitorID int64, reason string)
+// Explorer runs one exploration with Claude. *agent.Explorer is the real one.
+type Explorer interface {
+	Explore(ctx context.Context, req agent.ExploreRequest) (agent.ExploreResult, error)
+}
+
+// Queue is the scheduler's prioritised exploration queue; its workers run each job with RunExploration. Enqueue drops
+// a job when one for the same monitor is already queued or running, so callers queue without checking.
+type Queue interface {
+	Enqueue(job ExplorationJob)
 }
 
 type Clock interface {
@@ -46,25 +59,70 @@ func RandomJitter(interval time.Duration) time.Duration {
 
 // Service holds the monitor lifecycle's domain logic.
 type Service struct {
-	store   *store.Store
-	bus     *events.Bus
-	runner  Runner
-	judge   Judge
-	repairs Repairs
-	clock   Clock
-	jitter  Jitter
+	store    *store.Store
+	bus      *events.Bus
+	runner   Runner
+	judge    Judge
+	explorer Explorer
+	queue    Queue
+	clock    Clock
+	jitter   Jitter
 }
 
-func New(st *store.Store, bus *events.Bus, runner Runner, j Judge, repairs Repairs, clock Clock, jitter Jitter) *Service {
-	return &Service{store: st, bus: bus, runner: runner, judge: j, repairs: repairs, clock: clock, jitter: jitter}
+func New(st *store.Store, bus *events.Bus, runner Runner, j Judge, explorer Explorer, queue Queue, clock Clock, jitter Jitter) *Service {
+	return &Service{
+		store: st, bus: bus, runner: runner, judge: j, explorer: explorer, queue: queue, clock: clock, jitter: jitter,
+	}
 }
 
 func (s *Service) publish(kind events.Kind, monitorID int64) {
 	s.bus.Publish(events.Event{Kind: kind, MonitorID: monitorID, At: s.clock.Now()})
 }
 
+// The monitor statuses the lifecycle moves between here.
+const (
+	statusActive    = "active"
+	statusPaused    = "paused"
+	statusRepairing = "repairing"
+	statusBroken    = "broken"
+)
+
+func (s *Service) setStatus(ctx context.Context, monitorID int64, status string) error {
+	if err := s.store.Q().UpdateMonitorStatus(ctx, db.UpdateMonitorStatusParams{Status: status, ID: monitorID}); err != nil {
+		return fmt.Errorf("monitor %d: set the status to %s: %w", monitorID, status, err)
+	}
+	s.publish(events.KindStatusChanged, monitorID)
+	return nil
+}
+
+// startCheck adds a running check of kind and announces it.
+func (s *Service) startCheck(ctx context.Context, monitorID int64, kind string) (int64, error) {
+	c, err := s.store.Q().InsertCheck(ctx, db.InsertCheckParams{MonitorID: monitorID, Kind: kind, StartedAt: ts(s.clock.Now())})
+	if err != nil {
+		return 0, fmt.Errorf("monitor %d: start a %s check: %w", monitorID, kind, err)
+	}
+	s.publish(events.KindCheckStarted, monitorID)
+	return c.ID, nil
+}
+
+// finishCheck records how a check ended and announces it. reason is stored only when it isn't empty.
+func (s *Service) finishCheck(ctx context.Context, monitorID, checkID int64, outcome, reason string) error {
+	if err := s.store.Q().FinishCheckOutcome(ctx, db.FinishCheckOutcomeParams{
+		FinishedAt: nullString(ts(s.clock.Now())),
+		Outcome:    nullString(outcome),
+		Error:      sql.NullString{String: reason, Valid: reason != ""},
+		ID:         checkID,
+	}); err != nil {
+		return fmt.Errorf("monitor %d: finish check %d: %w", monitorID, checkID, err)
+	}
+	s.publish(events.KindCheckFinished, monitorID)
+	return nil
+}
+
 // ts is the store's one time format.
 func ts(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+func parseTS(s string) (time.Time, error) { return time.Parse(time.RFC3339, s) }
 
 func nullString(s string) sql.NullString { return sql.NullString{String: s, Valid: true} }
 

@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
 	"changedetection/internal/browser"
@@ -26,4 +27,26 @@ func (r BrowserRunner) RunRecipe(ctx context.Context, site policy.Site, rec brow
 		}
 	}()
 	return sess.RunRecipe(ctx, rec)
+}
+
+// PageText loads url in a session of its own and returns the page's visible text.
+func (r BrowserRunner) PageText(ctx context.Context, site policy.Site, url string) (string, error) {
+	sess, err := r.Browser.NewSession(ctx, site)
+	if err != nil {
+		return "", fmt.Errorf("open a browser session: %w", err)
+	}
+	defer func() {
+		// The text doesn't depend on a clean close, so a failed close is logged rather than failing the check.
+		if err := sess.Close(); err != nil {
+			slog.Error("monitor: close a page text's browser session", "site", site.Domain, "err", err)
+		}
+	}()
+	if err := sess.GoTo(ctx, url); err != nil {
+		return "", err
+	}
+	// A redirect off the site must not have its text judged as the monitored page's.
+	if err := sess.CheckSite(ctx); err != nil {
+		return "", err
+	}
+	return sess.PageText(ctx)
 }
