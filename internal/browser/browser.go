@@ -53,6 +53,15 @@ func Connect(ctx context.Context, cdpAddr string) (*Browser, error) {
 	return b, nil
 }
 
+// New returns a browser that isn't connected yet, for an app that must start while the browser container is down.
+// WaitHealthy connects it; until then sessions fail. It stays usable until ctx is done.
+func New(ctx context.Context, cdpAddr string) *Browser {
+	// A connection that is already lost is what WaitHealthy knows how to replace.
+	lost, cancel := context.WithCancel(ctx)
+	cancel()
+	return &Browser{cdpAddr: cdpAddr, parent: ctx, conn: lost, cancelConn: cancel}
+}
+
 // resolve returns the forwarder's address with its host resolved now, because a restarted browser container can have
 // a new address. Chromium refuses DevTools requests whose Host header is a name rather than an IP address.
 func (b *Browser) resolve(ctx context.Context) (string, error) {
@@ -256,6 +265,10 @@ func (b *Browser) addSession() (context.Context, error) {
 	defer b.mu.Unlock()
 	if b.recycling {
 		return nil, errors.New("browser: the browser is being recycled")
+	}
+	// A lost connection can't open a tab, and one from New that never connected has no chromedp browser at all.
+	if b.conn.Err() != nil {
+		return nil, errors.New("browser: not connected")
 	}
 	b.sessions++
 	return b.conn, nil

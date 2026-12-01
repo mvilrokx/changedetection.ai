@@ -62,6 +62,7 @@ func IsPublic(ip netip.Addr) bool                 // §3 proxy list; IPv4-mapped
 // internal/browser
 type Browser struct{ /* chromedp remote allocator over CDP forwarder, by IP */ }
 func Connect(ctx context.Context, cdpAddr string) (*Browser, error)
+func New(ctx context.Context, cdpAddr string) *Browser                               // not connected yet; WaitHealthy connects it (the app starts while the browser is down)
 func (b *Browser) NewSession(ctx context.Context, site policy.Site) (*Session, error) // fresh context + tab-1
 func (s *Session) Close() error                                                      // dispose context
 func (s *Session) RunRecipe(ctx context.Context, r Recipe) RecipeOutcome             // §4.4 steps 1–2
