@@ -19,3 +19,9 @@ WHERE id = ?;
 
 -- name: ListMonitorNotifications :many
 SELECT * FROM notifications WHERE monitor_id = ? ORDER BY id;
+
+-- name: ListMonitorsWithFailedNotifications :many
+-- For "Needs attention". Budget notifications belong to no monitor, so they aren't listed.
+SELECT DISTINCT CAST(monitor_id AS INTEGER) AS monitor_id FROM notifications
+WHERE status = 'failed' AND monitor_id IS NOT NULL
+ORDER BY monitor_id;

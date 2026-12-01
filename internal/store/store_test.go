@@ -456,3 +456,35 @@ func TestStepsAreNumberedPerCheckAndGoWithTheirCheck(t *testing.T) {
 		t.Errorf("steps has %d rows after its checks were deleted, want 0", n)
 	}
 }
+
+func TestListMonitorsWithFailedNotifications(t *testing.T) {
+	ctx := context.Background()
+	s := openTemp(t)
+	q := s.Q()
+	insert := func(monitorID int64, status string) {
+		t.Helper()
+		if _, err := q.InsertNotification(ctx, db.InsertNotificationParams{
+			MonitorID: sql.NullInt64{Int64: monitorID, Valid: monitorID != 0},
+			Kind:      "condition", Title: "t", Message: "m", Status: status, CreatedAt: ts(time.Now()),
+		}); err != nil {
+			t.Fatalf("InsertNotification: %v", err)
+		}
+	}
+	failedTwice := createMonitor(t, s, "failed twice")
+	sent := createMonitor(t, s, "sent")
+	failedOnce := createMonitor(t, s, "failed once and pending")
+	insert(failedTwice.ID, "failed")
+	insert(failedTwice.ID, "failed")
+	insert(sent.ID, "sent")
+	insert(failedOnce.ID, "pending")
+	insert(failedOnce.ID, "failed")
+	insert(0, "failed") // a budget notification belongs to no monitor
+
+	ids, err := q.ListMonitorsWithFailedNotifications(ctx)
+	if err != nil {
+		t.Fatalf("ListMonitorsWithFailedNotifications: %v", err)
+	}
+	if want := []int64{failedTwice.ID, failedOnce.ID}; !slices.Equal(ids, want) {
+		t.Errorf("ListMonitorsWithFailedNotifications = %v, want %v", ids, want)
+	}
+}

@@ -159,6 +159,36 @@ func (q *Queries) ListMonitorNotifications(ctx context.Context, monitorID sql.Nu
 	return items, nil
 }
 
+const listMonitorsWithFailedNotifications = `-- name: ListMonitorsWithFailedNotifications :many
+SELECT DISTINCT CAST(monitor_id AS INTEGER) AS monitor_id FROM notifications
+WHERE status = 'failed' AND monitor_id IS NOT NULL
+ORDER BY monitor_id
+`
+
+// For "Needs attention". Budget notifications belong to no monitor, so they aren't listed.
+func (q *Queries) ListMonitorsWithFailedNotifications(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listMonitorsWithFailedNotifications)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var monitor_id int64
+		if err := rows.Scan(&monitor_id); err != nil {
+			return nil, err
+		}
+		items = append(items, monitor_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateNotificationDelivery = `-- name: UpdateNotificationDelivery :exec
 UPDATE notifications
 SET status = ?, attempts = ?, next_attempt_at = ?, last_error = ?
