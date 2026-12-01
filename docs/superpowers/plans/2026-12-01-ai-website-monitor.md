@@ -110,6 +110,17 @@ func (g *Gate) Allow(ctx context.Context, worstCaseUSD float64) error // wraps E
 func (g *Gate) Crossed(ctx context.Context, now time.Time) ([]int, error)
 func (l *Ledger) Record(ctx context.Context, monitorID, checkID *int64, attempts []Attempt) (float64, error)
 
+// internal/scheduler (implements monitor.Queue). New takes no Service, because the Service needs the scheduler as its
+// queue first: build the scheduler, then monitor.New(..., sched, ...), then sched.Run(ctx, svc).
+type Service interface{ RunRoutineCheck; RunExploration; RunCrossCheck; CheckStale; RecoverAfterRestart } // *monitor.Service
+type Browser interface{ WaitHealthy(ctx, max) error; Recycle(ctx) error }                                     // *browser.Browser
+type Store interface{ ListDueMonitors; ListMonitorsByStatus; GetMonitor; DeleteOldUnchangedChecks }          // store.Q()
+type BudgetAlerts interface{ CheckBudget(ctx context.Context) error }                                        // Phase 8
+type Clock interface{ Now() time.Time; NewTicker(d time.Duration) (<-chan time.Time, func()) }               // SystemClock{}
+func New(br Browser, st Store, alerts BudgetAlerts, clock Clock) *Scheduler
+func (s *Scheduler) Enqueue(job monitor.ExplorationJob)
+func (s *Scheduler) Run(ctx context.Context, svc Service) error // recovery error, or nil once cancelled and jobs returned
+
 // internal/events
 func (b *Bus) Publish(e Event)
 func (b *Bus) Subscribe() (<-chan Event, func())
