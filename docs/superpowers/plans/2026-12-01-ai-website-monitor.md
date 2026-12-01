@@ -1,11 +1,11 @@
-# AI website monitor: implementation plan
+# Artificial intelligence (AI) website monitor: implementation plan
 
 **Spec:** `docs/superpowers/specs/2026-12-01-ai-website-monitor-design.md`, revision 2. Section numbers below (§)
 refer to it.
 
 **Goal:** a containerized Go and Datastar web app on `localhost:9999`. Claude explores a page once in a locked-down
-Chromium and writes a recipe. Scheduled checks run the recipe without a model, and the user is notified when the
-answer changes.
+Chromium and writes a recipe. Scheduled checks run the recipe without a model, and the app sends the user a
+notification when the answer changes.
 
 **Architecture:** three containers (§3).
 
@@ -27,9 +27,9 @@ answer changes.
 
 ## Conventions for every task
 
-- **TDD.** Write the failing test first. Run it and see it fail for the expected reason. Then write the smallest
-  implementation that passes, and run it again. Prefer single-test runs, for example `go test ./internal/policy -run
-  TestSiteOf -v`.
+- **Test-driven development (TDD).** Write the failing test first. Run it and see it fail for the expected reason.
+  Then write the smallest implementation that passes, and run it again. Prefer single-test runs, for example `go test
+  ./internal/policy -run TestSiteOf -v`.
 - **Test levels:**
   - `go test ./...` runs unit tests, with no Docker and no network.
   - `go test -tags integration ./...` needs the test stack running:
@@ -46,7 +46,7 @@ answer changes.
 - **Commits** are small and use conventional messages (`feat:`, `fix:`, `test:`, `chore:`, `docs:`, `refactor:`), each
   ending with the session's attribution lines. Check `.gitignore` before staging. `.env`, `out/` and `.venv/` are
   never committed.
-- **UI tasks** are verified visually with Playwright screenshots (the user's global rule).
+- **UI tasks** need a visual check with Playwright screenshots (the user's global rule).
 - **Fail fast and loud.** No silently swallowed errors, and no defensive checks for impossible cases. Comments explain
   "why", not "what".
 
@@ -143,8 +143,8 @@ func (b *Bus) Subscribe() (<-chan Event, func())
 type Sender interface{ Send(url, title, message string) error } // shoutrrr in production, a fake in tests
 ```
 
-The spec's package list gains `internal/monitor` for the lifecycle service (§4). Keeping it out of `web` and
-`scheduler` makes it testable with fakes.
+The spec's package list gains `internal/monitor` for the lifecycle service (§4). With the service kept out of `web`
+and `scheduler`, its tests can use fakes.
 
 ---
 
@@ -161,8 +161,8 @@ The spec's package list gains `internal/monitor` for the lifecycle service (§4)
 
 **Steps:**
 
-1. `git mv` is not available for files that were never committed. Use `mkdir spike && mv … spike/`, then check that
-   the spike's tests still pass from their new place:
+1. `git mv` is not available for files that were never committed. Use `mkdir spike && mv … spike/` instead. Then
+   check that the spike's tests still pass from their new place:
    `cd spike && uv run --with anthropic==2.15.0 --with websockets==17.4 --with pytest pytest -q`.
    Expected result: 31 passed.
 2. `go mod init changedetection`. Then add the tools:
@@ -191,15 +191,15 @@ later phases extend, not throwaway code.
 - **`SiteOf`:**
   - `https://firewalla.com/products/x` gives `firewalla.com`.
   - `https://WWW.Firewalla.COM./x` gives `firewalla.com` (case and trailing dot).
-  - An IDN host gives its punycode registrable domain.
+  - An internationalized domain name (IDN) host gives its punycode registrable domain.
   - `https://Foo.Myshopify.com/` gives `foo.myshopify.com` (the review found the case bug here).
   - These all error: `http://192.168.1.1/`, `https://[::1]/`, `ftp://x.com`, `javascript:alert(1)`, `file:///etc/passwd`.
 - **`Allows`:**
   - Allowed: the host itself, `www.` and deeper subdomains.
   - Refused: `firewalla.com.evil.com`, `evilfirewalla.com`, `evil.com\@firewalla.com`, `view-source:` and `data:` URLs.
   - A URL with no scheme gets `https://`.
-- **`IsPublic`:** every range in §3 is refused, including `0.0.0.0/8`, `240.0.0.0/4`, `64:ff9b::/96`, `2002::/16`,
-  `2001::/32` and `::ffff:10.0.0.1`. `1.1.1.1` and `2606:4700::1111` are allowed.
+- **`IsPublic`:** it refuses every range in §3, including `0.0.0.0/8`, `240.0.0.0/4`, `64:ff9b::/96`, `2002::/16`,
+  `2001::/32` and `::ffff:10.0.0.1`. It allows `1.1.1.1` and `2606:4700::1111`.
 
 **Implementation:**
 
@@ -216,12 +216,12 @@ later phases extend, not throwaway code.
 **Tests first** (with `httptest`, an injected resolver and an injected dialer):
 
 - CONNECT to a host that resolves to a public address gets a tunnel to *that IP*. Check the dialer's argument.
-- A host that resolves to `[public, 10.0.0.1]` is refused with 403.
+- The proxy refuses a host that resolves to `[public, 10.0.0.1]`, with 403.
 - A resolver that answers public on its first call and private on its second can't get through: there's exactly one
   resolution per request.
-- Port 22 is refused. Plain-HTTP forwarding to a public address works.
+- The proxy refuses port 22. Plain-HTTP forwarding to a public address works.
 - `PROXY_ALLOW_CIDRS=172.30.0.0/16` allows a host in that range, and nothing else outside the public rules.
-- Every connection is logged with host and decision (`slog`).
+- The proxy logs every connection with its host and decision (`slog`).
 
 **Commit:** `feat(proxy): egress proxy that dials only vetted public IPs`.
 
@@ -262,33 +262,34 @@ later phases extend, not throwaway code.
 
 **`isolation.sh` asserts:**
 
-- It **can't** reach the gateway IP on any port, `169.254.169.254`, or a LAN address passed in as an argument.
-- The check that it can't reach `app:9999` is added in Task 10.1. That protection is the app's listener filter (Task
-  9.1), which doesn't exist yet.
+- It **can't** reach the gateway IP on any port, `169.254.169.254`, or a local area network (LAN) address passed in
+  as an argument.
+- Task 10.1 adds the check that it can't reach `app:9999`. That protection is the app's listener filter (Task 9.1),
+  which doesn't exist yet.
 - `curl -x http://proxy:3128 https://example.com` **works**.
 - A direct `curl https://example.com` **fails** (no route).
 
-**Run** the isolation test on this Linux VPS. Note in the results whether `gateway_mode_ipv4: isolated` was accepted
-and enforced.
+**Run** the isolation test on this Linux VPS. Note in the results whether Docker accepted and enforced
+`gateway_mode_ipv4: isolated`.
 
 **Commit:** `feat(deploy): sandbox network and isolation test`.
 
 ### Task 1.4b: Hardening from the Task 1.3/1.4 findings
 
-1. **`PROXY_DENY_CIDRS`** (TDD in `internal/proxy`): an optional extra deny list, checked before `AllowCIDRs`. It's
-   needed on hosts with a public IP, such as the VPS, where the host's own address is "public". Without it, the
-   browser could reach host services through the proxy, appearing to come from a private source address. Compose
-   passes `${PROXY_DENY_CIDRS:-}`. `isolation.sh` checks that the host's public IP through the proxy gets 403 when it
-   is set.
-2. **Chromium's own sandbox:** try running without `--no-sandbox`, using a seccomp profile that allows the user
-   namespaces Chromium's sandbox needs (`security_opt: seccomp=…`), plus whatever AppArmor setting the Ubuntu 24.04
-   host requires. Adopt it if Chromium runs and `chrome://sandbox` reports the namespace sandbox; otherwise record
-   why not. A renderer exploit then stays inside Chromium's sandbox instead of owning the container.
+1. **`PROXY_DENY_CIDRS`** (TDD in `internal/proxy`): an optional extra deny list, checked before `AllowCIDRs`. Hosts
+   with a public IP need it, such as the VPS, where the host's own address is "public". Without it, the browser could
+   reach host services through the proxy, appearing to come from a private source address. Compose passes
+   `${PROXY_DENY_CIDRS:-}`. If the variable has a value, `isolation.sh` checks that the host's public IP through the
+   proxy gets 403.
+2. **Chromium's own sandbox:** try running without `--no-sandbox`. Use a seccomp profile that allows the user
+   namespaces that Chromium's sandbox needs (`security_opt: seccomp=…`). Add whatever AppArmor setting the Ubuntu
+   24.04 host requires. Adopt it if Chromium runs and `chrome://sandbox` reports the namespace sandbox; otherwise
+   record why not. A renderer exploit then stays inside Chromium's sandbox instead of owning the container.
 3. **Background traffic:** add `--disable-background-networking`, `--disable-component-update` and
-   `--disable-sync`. Check that the idle proxy log shows no Google hosts.
+   `--disable-sync`. Check that the proxy's log shows no Google hosts while the browser is idle.
 4. **Chromium version:** install the latest `chromium` at build time instead of pinning it. A pinned browser misses
-   security fixes, and Debian's mirrors only carry the current version, so a pin breaks the build anyway. Record the
-   installed version as an image label and print it at start-up.
+   security fixes. Debian's mirrors also carry only the current version, so a pin breaks the build anyway. Record the
+   installed version as an image label. Print it at start-up too.
 5. **A root `.dockerignore`** that excludes `.env`, `.git`, `spike/`, `data/` and `out/`. Build hosts without buildx
    ignore the per-Dockerfile ignore files.
 
@@ -305,7 +306,7 @@ and enforced.
 - `NewSession` creates a context with raw CDP: `Target.createBrowserContext`, then `Target.createTarget{newWindow:
   true}`, then `chromedp.WithTargetID`. It applies `Emulation.setDeviceMetricsOverride(1280,720,1)`.
 - A screenshot of `testpages/index.html` is exactly 1280×720.
-- Navigating to a test page and running JavaScript returns `document.title`.
+- JavaScript run after navigation to a test page returns `document.title`.
 - `Close` disposes the context, and a second session sees no cookie set by the first.
 
 **Commit:** `feat(browser): sessions in fresh browser contexts over CDP`.
@@ -319,7 +320,7 @@ and enforced.
 - `navigate`, `get_page_text`, `screenshot`, `left_click`, `wait`, `javascript_exec`
 - `read_page` from the accessibility tree
 - `report_result` handling
-- per-attempt pricing printed at the end
+- pricing for each try, printed at the end
 
 Phase 3 hardens these with full tests. Here, write unit tests only for the dispatcher's stop-at-first-failure rule and
 `browser_state` building. Those are wire-contract rules, and getting them wrong causes 400s.
@@ -354,7 +355,7 @@ Present `docs/skeleton-results.md`. If anything failed, update the spec (and thi
 - **B.** `find` is enabled as the 10th member.
 - **C.** gVisor stays optional (`deploy/compose.gvisor.yaml`).
 
-Also adopted from the results: the prompt points at data URLs more explicitly, and the recipe runner waits for
+Also adopted from the results: the prompt points at data URLs more explicitly, and the recipe runner now waits for
 `DOMContentLoaded`. The spec reflects all of this.
 
 **Phase 1 already built parts of later tasks**:
@@ -362,7 +363,7 @@ Also adopted from the results: the prompt points at data URLs more explicitly, a
 - the wire layer and dispatcher (`internal/agent`)
 - 7 members and the after-action site lock (`internal/browser`)
 - `EvalOnSite`
-- per-attempt pricing
+- pricing for each try
 - the request builder, the loop and `report_result` validation
 
 Later tasks **extend and harden that code** with the tests they list. They don't recreate it. Where a task's file
@@ -381,15 +382,16 @@ names differ from what exists, keep the existing files.
   `notifications(status, next_attempt_at)`.
 - `internal/store/queries/*.sql`
 - `sqlc.yaml`: engine `sqlite`, schema from the migrations directory.
-- `internal/store/db.go`: open the database with WAL and `foreign_keys=on`, run goose migrations from `embed.FS`.
+- `internal/store/db.go`: open the database with write-ahead logging (WAL) and `foreign_keys=on`, and run goose
+  migrations from `embed.FS`.
 - `db_test.go`
 
-**Tests first** (a temp-file DB):
+**Tests first** (a temp-file database):
 
 - Migrations apply to an empty database.
 - Insert a monitor and read it back.
-- Deleting a monitor cascades to its checks, recipes and notifications, but `spend.monitor_id` becomes NULL and the
-  spend row survives.
+- A monitor's deletion cascades to its checks, recipes and notifications, but `spend.monitor_id` becomes `NULL` and
+  the row in `spend` survives.
 - `spend` has no update or delete query in `queries/` (check by grepping the queries directory in the test).
 
 **Commit:** `feat(store): SQLite schema, goose migrations and sqlc queries`.
@@ -397,17 +399,18 @@ names differ from what exists, keep the existing files.
 ### Task 2.2: Pricing, the spend ledger and the budget gate
 
 **Files:** `internal/spend/` (pricing, `Ledger`, `Gate`, `WorstCase`) and the migration `00002_budget_alerts.sql`.
-Pricing moved out of `internal/agent` so that the explorer and the judge share it. **Done:** `1759ee4`, `9e7fa48`.
+The pricing code moved out of `internal/agent` so that the explorer and the judge share it. **Done:** `1759ee4`,
+`9e7fa48`.
 
 **Tests first:**
 
-- Pricing a usage with two iterations (Opus 5.5, then a fallback model) prices each one at its own model's rate.
+- For a usage with two iterations (Opus 5.5, then a fallback model), each one gets its own model's rate.
 - An unknown model logs an error and uses the highest rates.
-- Cache write and read tokens are priced separately.
+- Cache writes and cache reads have separate prices.
 - **The gate:**
-  - With spend $9.80 of $10, a request whose worst case is $0.25 is refused, and one of $0.15 is allowed.
+  - With spend $9.80 of $10, it refuses a request whose worst case is $0.25, and allows one of $0.15.
   - The worst case uses the most expensive possible fallback model.
-- 80% and 100% crossings are reported once per calendar month (UTC).
+- The gate reports 80% and 100% crossings once per calendar month (UTC).
 
 **Commit:** `feat(agent): per-attempt pricing, spend ledger and budget gate`.
 
@@ -418,7 +421,7 @@ Pricing moved out of `internal/agent` so that the explorer and the judge share i
 **Tests:**
 
 - Publish reaches every subscriber.
-- Cancelling unsubscribes.
+- The cancel function that `Subscribe` returns ends the subscription.
 - A slow subscriber doesn't block others: buffered channels drop the *oldest* event, which is safe because streams
   re-render the full piece.
 
@@ -448,21 +451,21 @@ Pricing moved out of `internal/agent` so that the explorer and the judge share i
 
 **Tests first, one test page per behaviour:**
 
-- **`navigate`:** a URL, `back`, `forward` and `reload`; a missing scheme gets `https://`; an off-site URL is
-  refused before loading.
+- **`navigate`:** a URL, `back`, `forward` and `reload`; a missing scheme gets `https://`; it refuses an off-site URL
+  before loading.
 - **`read_page`:** `role "name" [ref_N]` lines; refs stay stable across two reads; they reset after navigation;
   `filter: interactive`; `depth`; a `ref` subtree; truncation at 50,000 characters with a notice.
 - **`find`:** a case-insensitive match on names and roles; at most 20 lines, with refs that `left_click` accepts; an
   empty result says so.
 - **`get_page_text`:** visible text only, capped at 50,000 characters with a notice.
 - **`screenshot`:** a 1280×720 PNG.
-- **`scroll`:** the scroll position changes.
+- **`scroll`:** it changes the scroll position.
 - **`left_click`:** by ref and by coordinate; it changes the page.
 - **`form_input`:** sets a `<select>` and a text `<input>`.
 - **`wait`:** refuses a duration outside 0–30 s.
 - **`javascript_exec`:**
   - It runs on the site.
-  - It's refused when the tab's URL is off the site.
+  - It refuses to run when the tab's URL is off the site.
   - Output is capped at 10,000 characters.
   - Non-string values come back as JSON.
 
@@ -472,8 +475,8 @@ Pricing moved out of `internal/agent` so that the explorer and the judge share i
 
 **Tests first:**
 
-- A test page link to an off-site host: after `left_click`, the result is the error "The page left \<site>…" and the
-  tab is on `about:blank`.
+- A link on a test page goes to an off-site host. After `left_click`, the result is the error "The page left
+  \<site>…", and the tab is on `about:blank`.
 - A redirect off the site behaves the same.
 - `window.open` leaves exactly one target in the context.
 - A download link creates no download.
@@ -487,8 +490,11 @@ Pricing moved out of `internal/agent` so that the explorer and the judge share i
 
 **Tests first:**
 
-- **OK:** an extract from a static page; an extract from a page that renders after 3 s (retried within 15 s); a page
-  whose images never finish loading still succeeds, because the runner waits for `DOMContentLoaded`, not `load`.
+- **OK:**
+  - an extract from a static page
+  - an extract from a page that renders after 3 s (retried within 15 s)
+  - a page whose images never finish loading still succeeds, because the runner waits for `DOMContentLoaded`, not
+    `load`
 - **Recipe failure:**
   - JavaScript that keeps throwing for more than 15 s
   - an empty result after 15 s
@@ -506,7 +512,7 @@ The main-document status comes from CDP `Network.responseReceived` for the top f
 
 **Tests:**
 
-- `Healthy()` returns false when the CDP forwarder is unreachable. `WaitHealthy(60s)` succeeds after the browser
+- `Healthy()` returns false when the CDP forwarder is unreachable. `WaitHealthy(60s)` succeeds after the browser's
   container restarts (integration: `docker compose restart browser`).
 - `Recycle()` sends `Browser.close`. The container comes back, and a new `Connect` works.
 
@@ -520,11 +526,11 @@ The main-document status comes from CDP `Network.responseReceived` for the top f
 
 **Files:** `internal/agent/request.go`, `request_test.go`.
 
-**Tests first.** The request is marshalled to JSON and the assertions run on the JSON:
+**Tests first.** The test marshals the request to JSON and runs the assertions on the JSON:
 
 - The model is `claude-opus-5-5`, effort `medium`, `max_tokens` 8000.
 - `tool_choice` is `auto`.
-- The toolset entry enables exactly the 10 members and disables every other member explicitly.
+- The entry for the toolset enables exactly the 10 members and disables every other member explicitly.
 - `report_result` has `strict: true`, no `minimum` keyword, a nullable `recipe`, and an `outcome` enum
   (`answered`, `blocked`, `needs_login`, `not_found`) in place of `blocked`.
 - Top-level `cache_control` is present. This test catches the zero-value-struct trap.
@@ -539,21 +545,21 @@ The main-document status comes from CDP `Network.responseReceived` for the top f
 
 **Tests first** (the real driver runs against test pages, so these use the `integration` tag):
 
-- **Happy path:** navigate, read, test the recipe, then `report_result`. The result is accepted after the app runs the
-  recipe. Spend rows are written per attempt.
-- **A recipe that returns empty:** the error `tool_result` text tells Claude to fix it. A second `report_result`
-  is accepted.
+- **Happy path:** navigate, read, test the recipe, then `report_result`. The app accepts the result after it runs the
+  recipe. It writes one spend row per try.
+- **A recipe that returns empty:** the error `tool_result` text tells Claude to fix it. The app accepts a second
+  `report_result`.
 - **Each outcome other than `answered`** (`blocked`, `needs_login`, `not_found`), with `recipe: null`, fails with
-  that reason. No recipe is run.
+  that reason. The app runs no recipe.
 - **`answered` with `recipe: null`:** the error `tool_result` asks for a recipe.
-- **`end_turn` without `report_result`:** one nudge, then failure.
+- **`end_turn` without `report_result`:** one nudge, then the exploration fails.
 - **`refusal`:** fails with the category.
 - **Limits:** 25 turns; 5 minutes (with an injected clock); $0.50 (with injected pricing).
 - **A batch where call 2 of 3 fails:** call 3 gets the skip text.
-- **A fallback iteration** is priced at the fallback model's rate.
+- **A fallback iteration** gets the fallback model's rate.
 - **The event bus** receives one event per step.
-- **Cancelling** the context stops the loop within one step. The exploration is recorded as failed ("cancelled") and
-  the browser context is disposed.
+- **A cancelled context** stops the loop within one step. The app records the exploration as failed ("cancelled")
+  and disposes of the browser context.
 - **A successful exploration** saves a 1280×720 screenshot under `/data/screenshots/` and records its path on the
   check.
 
@@ -590,7 +596,7 @@ The main-document status comes from CDP `Network.responseReceived` for the top f
 - The message is capped at 500 characters with control characters stripped.
 - `ConditionMet` truncates page text at 20,000 characters.
 - `AnswersDiffer` works.
-- Spend is written for each call.
+- The judge writes spend for each call.
 - The budget gate refuses when the budget is exhausted.
 
 **Commit:** `feat(judge): Haiku judge with structured output`.
@@ -601,15 +607,15 @@ The main-document status comes from CDP `Network.responseReceived` for the top f
 
 These are all unit tests with fakes for the browser, explorer, judge, notifier and clock.
 
-### Task 6.1: `ApplyObservation` and the notify rules
+### Task 6.1: `ApplyObservation` and the notification rules
 
 **Tests first:**
 
-- **`becomes_true`:** false→true notifies. true→true, true→false and false→false don't.
-- **`any_change`:** notifies only when the answers differ (for routine checks from the judge's `answer_changed`, for
-  explorations from `AnswersDiffer`).
-- **Baselines** (Start monitoring, Edit condition) never notify.
-- **Muted:** the notification is stored as `muted`.
+- **`becomes_true`:** false→true sends a notification. true→true, true→false and false→false don't.
+- **`any_change`:** sends a notification only when the answers differ (for routine checks from the judge's
+  `answer_changed`, for explorations from `AnswersDiffer`).
+- **Baselines** (Start monitoring, Edit condition) never send a notification.
+- **Muted:** the app stores the notification as `muted`.
 - Every call adds a timeline entry with its source.
 
 **Commit:** `feat(monitor): apply observation and notify rules`.
@@ -622,14 +628,14 @@ These are all unit tests with fakes for the browser, explorer, judge, notifier a
 - **Changed:**
   - It confirms with a second run.
   - If the second run differs, it's a transient error and the judge isn't called.
-  - If it's confirmed: the judge is called, the observation applied, and `last_extract` updated.
-- **The judge says the extract doesn't answer the question:** a recipe failure; the extract isn't stored and nothing
-  is notified.
+  - If the second run confirms it: the app calls the judge, applies the observation and updates `last_extract`.
+- **The judge says the extract doesn't answer the question:** a recipe failure. The app doesn't store the extract and
+  sends no notification.
 - **Transient:** the counter doesn't change.
-- **Two recipe failures in a row:** a repair is queued.
+- **Two recipe failures in a row:** the app queues a repair.
 - **Budget used up and the extract changed:**
-  - One `budget_exhausted_change` notification per distinct extract hash.
-  - `last_extract` is unchanged.
+  - One `budget_exhausted_change` notification per distinct hash of the extract.
+  - `last_extract` stays the same.
 
 **Commit:** `feat(monitor): routine check flow`.
 
@@ -638,18 +644,18 @@ These are all unit tests with fakes for the browser, explorer, judge, notifier a
 **Tests first:**
 
 - **A successful repair:** replaces and retires the recipe, sets the status `active`, and applies the observation. A
-  repair that finds "in stock" notifies.
+  repair that finds "in stock" sends a notification.
 - **Two failed repairs in a row** turn the monitor `broken` and send an alert.
 - **A fourth repair within 7 days** turns it `broken`.
 - **A successful re-explore** sets a `broken` monitor to `active`.
 - **Stale:**
-  - It's set after max(24 h, 3 × interval) without a success, with one notification.
-  - It's cleared on success.
+  - The app sets it after max(24 h, 3 × interval) without a success, with one notification.
+  - A success clears it.
   - Never while paused.
   - The timer resets on resume.
 - **Cross-check:**
   - When the judge agrees: recorded, and no exploration.
-  - When it disagrees: a priority-3 exploration is queued.
+  - When it disagrees: the app queues a priority-3 exploration.
   - If the escalation fails: recorded, and nothing else changes.
 
 **Commit:** `feat(monitor): repair, broken, stale and cross-check flows`.
@@ -660,9 +666,10 @@ These are all unit tests with fakes for the browser, explorer, judge, notifier a
 
 - **Create:** refuses IP-literal URLs, non-http(s) URLs and hosts that resolve to non-public addresses; stores `site`
   from `SiteOf`.
-- **Confirm:** an interval below 5 is refused; Start monitoring sets the baseline without notifying.
+- **Confirm:** it refuses an interval below 5; Start monitoring sets the baseline without sending a notification.
 - **Pause:** blocks scheduling and repair. Check now works while paused, and counts failures without repairing.
-- **Edit condition:** re-evaluates through the judge as a baseline; it's refused while the budget is used up.
+- **Edit condition:** re-evaluates through the judge as a baseline; the app refuses it while the month has no budget
+  left.
 - **Delete:** removes the monitor's rows and screenshot files, and the spend survives.
 - **Start-up recovery:**
   - `exploring` becomes `exploration_failed` ("app restarted").
@@ -679,9 +686,10 @@ These are all unit tests with fakes for the browser, explorer, judge, notifier a
 **Tests first** (with a fake clock):
 
 - **Jitter:** `next_check_at` is within ±10% of the interval.
-- **Due selection:** due monitors are picked; paused ones are not.
+- **Due selection:** the scheduler picks due monitors, not paused ones.
 - **Workers:** at most 2 routine checks at once.
-- **The exploration queue:** 1 at a time, ordered user-initiated, then repair, then cross-check escalation.
+- **The exploration queue:** 1 at a time, in this order: the ones the user started, repairs, and cross-check
+  escalations.
 - **Per-site spacing:** never two checks on one site at once; at least 10 s apart.
 - **Browser down:** the check waits up to 60 s, then records a transient error.
 - **Daily retention:** deletes `unchanged` routine checks older than 30 days.
@@ -699,10 +707,10 @@ These are all unit tests with fakes for the browser, explorer, judge, notifier a
 **Tests first** (with a fake `Sender`):
 
 - **Retries** follow 1 m, 5 m, 30 m and 2 h, then `failed`, all with a fake clock.
-- **Restart:** pending notifications resume after a restart (read from the DB).
+- **Restart:** pending notifications resume after a restart (read from the database).
 - **The override** replaces the defaults.
-- **Redaction:** an error such as `Post "https://hooks.slack.com/services/T0/B0/SECRET": dial tcp …` is stored as
-  `Post "https://hooks.slack.com/***": dial tcp …`. Credentials in `smtp://user:pass@…` are redacted too.
+- **Redaction:** the app stores an error such as `Post "https://hooks.slack.com/services/T0/B0/SECRET": dial tcp …`
+  as `Post "https://hooks.slack.com/***": dial tcp …`. It redacts credentials in `smtp://user:pass@…` too.
 - **Send test:** delivers once and has no retry entry.
 - **Budget alerts:** an 80% or 100% crossing reported by the budget gate (2.2) creates exactly one `budget`
   notification per crossing per month.
@@ -725,11 +733,11 @@ its version recorded.
 
 **Tests first:**
 
-- **The listener filter:** a connection from `172.30.0.5` (the sandbox subnet) is closed before HTTP. One from
-  `172.31.0.5` is served.
+- **The listener filter:** the server closes a connection from `172.30.0.5` (the sandbox subnet) before HTTP. It
+  serves one from `172.31.0.5`.
 - **Host:** `Host: evil.com` gives 403; `localhost:9999` and `127.0.0.1:9999` give 200.
-- **Cross-origin:** a cross-origin POST is rejected by `http.CrossOriginProtection`; a same-origin one is allowed.
-- **Static files:** `datastar.js` is served from the embed.
+- **Cross-origin:** `http.CrossOriginProtection` rejects a cross-origin POST and allows a same-origin one.
+- **Static files:** the server serves `datastar.js` from the embed.
 - **The start-up banner:** with no `ANTHROPIC_API_KEY`, every page shows a red banner, AI actions answer 409 with a
   message, and routine checks still run. A browser unreachable at start-up and a failed migration each show their own
   banner text and log line (§8).
@@ -761,7 +769,7 @@ layout.
 
 - `POST /monitors` with a question and URL creates the monitor and redirects.
 - The exploring view streams feed entries from step events.
-- **Confirm:** an edited condition and interval, then Start monitoring, gives `active`.
+- **Confirm:** after an edit to the condition and the interval, Start monitoring gives `active`.
 - **Actions:** Pause, Resume, Check now, Re-explore and Delete each return 204, and the change arrives through the
   stream to **two** subscribers.
 - Cancel stops an exploration.
@@ -774,9 +782,9 @@ layout.
 
 **Tests first:**
 
-- Notification URLs are saved.
+- The page saves notification URLs.
 - Send test reports success or a redacted failure.
-- The budget is saved and validated (a positive number).
+- The page saves and validates the budget (a positive number).
 - The API key shows only as "set" or "missing".
 
 **Visual check:** a Playwright screenshot.
