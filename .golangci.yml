@@ -23,6 +23,10 @@ formatters:
     - goimports
     - golines
   settings:
+    gofumpt:
+      # The module name has no dot, so without this gofumpt files our own packages with the standard library and
+      # fights goimports' local-prefixes grouping.
+      module-path: changedetection
     goimports:
       local-prefixes:
         - changedetection
