@@ -1,5 +1,5 @@
-// Package store owns the SQLite database: it opens it, applies the goose migrations and hands out the sqlc queries
-// generated into package db from queries/*.sql.
+// Package store owns the SQLite database. It opens the database, applies the goose migrations and hands out the sqlc
+// queries generated into package db from queries/*.sql.
 package store
 
 import (

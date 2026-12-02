@@ -38,8 +38,8 @@ func (l *filterListener) Accept() (net.Conn, error) {
 	}
 }
 
-// hostCheck refuses requests for any Host but the app's own, so a web page can't reach the app through a DNS name
-// that it rebinds to 127.0.0.1.
+// hostCheck refuses requests for any Host but the app's own. That way, a web page can't reach the app through a DNS
+// name that it rebinds to 127.0.0.1.
 func hostCheck(publicPort int, next http.Handler) http.Handler {
 	allowed := map[string]bool{
 		fmt.Sprintf("localhost:%d", publicPort): true,

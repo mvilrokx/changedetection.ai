@@ -56,8 +56,8 @@ func (h *harness) lastCheck(monitorID int64) db.Check {
 	return c
 }
 
-// wantScheduled checks what every routine check must leave behind: the next check time from the injected jitter, and
-// the started and finished events around whatever else was published.
+// wantScheduled checks what every routine check must leave behind. These are the next check time from the injected
+// jitter, and the started and finished events around whatever else was published.
 func (h *harness) wantScheduled(m db.Monitor) {
 	h.t.Helper()
 	if got := h.monitor(m.ID).NextCheckAt.String; got != wantNextCheckAt {

@@ -55,8 +55,8 @@ const (
 
 var hasScheme = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*:`)
 
-// ErrLeftSite means a script's result was thrown away because the tab was not on the site, or did not stay on the same
-// document of the site while the script ran.
+// ErrLeftSite means a script's result was thrown away for one of two reasons. The tab was not on the site, or it did
+// not stay on the same document of the site while the script ran.
 var ErrLeftSite = errors.New("the tab left the site")
 
 // interactiveRoles are the roles read_page keeps with filter "interactive".
@@ -349,8 +349,8 @@ func findWords(query string) []string {
 	return words
 }
 
-// findScore is how well a node's lowercased "role name" text matches: one point per query word it contains, and more
-// than all the words together when it contains the whole query.
+// findScore is how well a node's lowercased "role name" text matches. It scores one point per query word the text
+// contains. When the text contains the whole query, it scores more than all the words together.
 func findScore(text, phrase string, words []string) int {
 	score := 0
 	for _, w := range words {
@@ -496,8 +496,8 @@ func (s *Session) Scroll(ctx context.Context, x, y float64, direction string, am
 	return sleep(ctx, scrollSettle)
 }
 
-// dispatchWheel is Input.dispatchMouseEvent with parameters of its own, because cdproto's leave out a zero deltaX or
-// deltaY, and Chromium rejects a mouseWheel event that lacks either.
+// dispatchWheel is Input.dispatchMouseEvent with parameters of its own. It needs them because cdproto's leave out a
+// zero deltaX or deltaY, and Chromium rejects a mouseWheel event that lacks either.
 var dispatchWheel = cdp.Command[wheelParams, cdp.Empty]{Method: input.CommandDispatchMouseEvent}
 
 type wheelParams struct {

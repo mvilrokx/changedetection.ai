@@ -167,8 +167,8 @@ func (b *Browser) WaitHealthy(ctx context.Context, limit time.Duration) error {
 	}
 }
 
-// Recycle closes Chromium with CDP Browser.close, so that the container's restart policy starts a fresh one, and
-// waits up to 60 seconds for it. It refuses while a session is open rather than close the session's tab.
+// Recycle closes Chromium with CDP Browser.close, so that the container's restart policy starts a fresh one. It waits
+// up to 60 seconds for the fresh one. It refuses while a session is open rather than close the session's tab.
 func (b *Browser) Recycle(ctx context.Context) error {
 	b.mu.Lock()
 	var err error

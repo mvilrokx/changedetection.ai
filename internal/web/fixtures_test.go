@@ -185,8 +185,9 @@ func seedFailedAt(t *testing.T, st *store.Store, now time.Time) int64 {
 	return id
 }
 
-// seedActiveAt adds an active monitor with three days of history: its exploration, unchanged checks, errors, recipe
-// failures and a repair, two changes with their notifications, a cross-check, and $0.42 of spend this month.
+// seedActiveAt adds an active monitor with three days of history. The history holds its exploration, unchanged checks,
+// errors, recipe failures and a repair. It also holds two changes with their notifications, a cross-check, and $0.42 of
+// spend this month.
 func seedActiveAt(t *testing.T, st *store.Store, now time.Time) int64 {
 	t.Helper()
 	id := seedAt(t, st, now, seedMonitor{

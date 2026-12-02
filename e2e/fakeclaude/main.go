@@ -121,9 +121,9 @@ func reply(model string, n int64, content []map[string]any, stop string) map[str
 
 var startAt = regexp.MustCompile(`(?m)^Start at: (\S+)$`)
 
-// exploreReply scripts the explorer's next turn from the conversation so far: open the start URL, read the page's
-// text, report what it says, then stop. A failed tool, or anything else unexpected, ends the turn, which fails the
-// exploration after the explorer's one reminder.
+// exploreReply scripts the explorer's next turn from the conversation so far. The script opens the start URL, reads the
+// page's text, reports what it says, then stops. A failed tool, or anything else unexpected, ends the turn, which fails
+// the exploration after the explorer's one reminder.
 func exploreReply(req request) ([]map[string]any, string, error) {
 	if len(req.Messages) == 0 || len(req.Messages[0].Content) == 0 {
 		return nil, "", errors.New("the exploration has no task")
@@ -215,8 +215,8 @@ func stockAnswer(pageText string) (string, bool) {
 
 var pageData = regexp.MustCompile(`(?s)<page_data name="[^"]*">\n(.*?)\n</page_data>`)
 
-// judgeReply answers the judge from the page data in its request: the last block is the text being judged, and the
-// first, when there are two, is the earlier answer it is compared with. The reply holds exactly the properties the
+// judgeReply answers the judge from the page data in its request. The last block is the text being judged. When there
+// are two blocks, the first is the earlier answer it is compared with. The reply holds exactly the properties the
 // request's output schema asks for.
 func judgeReply(req request) (string, error) {
 	if len(req.Messages) == 0 {
@@ -308,7 +308,7 @@ func main() {
 	log.Fatal(srv.ListenAndServe())
 }
 
-// apiError answers 400 in the API's error shape: the SDK doesn't retry a 400, so a request the script can't answer
+// apiError answers 400 in the API's error shape. The SDK doesn't retry a 400. So a request the script can't answer
 // fails the exploration or the check at once, with this message.
 func apiError(w http.ResponseWriter, err error) {
 	log.Printf("error: %v", err)

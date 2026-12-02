@@ -74,10 +74,10 @@ func acceptReport(ctx context.Context, x executor, site policy.Site, input json.
 	return &accepted{report: r, extract: extract}, "", nil
 }
 
-// checkReport returns why a report must be rejected, or "" if it is accepted, which for an answered report means the
-// app goes on to run its recipe. The schema is strict but can't express the range and site rules, so they are checked
-// here. A report with any other outcome fails the exploration, and its recipe and interval are never used, so they
-// aren't checked.
+// checkReport returns why a report must be rejected, or "" if it is accepted. For an answered report, accepted means
+// the app goes on to run its recipe. The schema is strict but can't express the range and site rules, so they are
+// checked here. A report with any other outcome fails the exploration, and its recipe and interval are never used, so
+// they aren't checked.
 func checkReport(site policy.Site, r report) string {
 	switch r.Outcome {
 	case OutcomeAnswered:

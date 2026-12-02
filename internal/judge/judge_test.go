@@ -285,8 +285,8 @@ func checkSchema(t *testing.T, body map[string]any, wantTypes map[string]string)
 	}
 }
 
-// checkCommon checks what every judge request shares: the model, low effort, the token limit, no fallbacks, and a
-// system prompt that marks page data as data.
+// checkCommon checks what every judge request shares. These are the model, low effort, the token limit, no fallbacks,
+// and a system prompt that marks page data as data.
 func checkCommon(t *testing.T, body map[string]any) {
 	t.Helper()
 	if body["model"] != "claude-haiku-5-5" {

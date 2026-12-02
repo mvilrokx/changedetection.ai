@@ -242,8 +242,8 @@ func (h *harness) wantFirstRepairFailed(monitorID int64) {
 	}
 }
 
-// wantSecondRepairBroke checks the monitor after the second failed repair in a row: broken, with one broken
-// notification for that repair's check, muted if the monitor is.
+// wantSecondRepairBroke checks the monitor after the second failed repair in a row. The monitor must be broken, with
+// one broken notification for that repair's check, muted if the monitor is.
 func (h *harness) wantSecondRepairBroke(monitorID int64, muted bool) {
 	h.t.Helper()
 	c := h.lastFinished(monitorID, "repair")

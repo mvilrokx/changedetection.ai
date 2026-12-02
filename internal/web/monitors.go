@@ -338,8 +338,8 @@ const (
 	collapseTransient = "transient"
 )
 
-// collapseKey groups items that the timeline shows as one entry while they follow each other: unchanged routine
-// checks, and routine checks that failed for a transient reason. Other items have none.
+// collapseKey groups items that the timeline shows as one entry while they follow each other. These are unchanged
+// routine checks, and routine checks that failed for a transient reason. Other items have none.
 func (it timelineItem) collapseKey() string {
 	switch {
 	case it.check == nil && it.notification == nil:

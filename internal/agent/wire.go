@@ -85,7 +85,7 @@ func toolError(toolUseID, text string) anthropic.BetaToolResultBlockParam {
 	}
 }
 
-// localPath matches an absolute path under the roots where this app's files live, but not a URL's path, which
+// localPath matches an absolute path under the roots where this app's files live, but not a URL's path. A URL's path
 // follows a letter, digit, dot or slash.
 var localPath = regexp.MustCompile(`(^|[^\w./])/(?:tmp|data|src|home|root|go)(?:/[^\s"'()<>\[\]{},;:]*|\b)`)
 

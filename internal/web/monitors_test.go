@@ -544,7 +544,7 @@ const (
 	xssStep      = `Read "<img src=x onerror=alert(5)>"`
 )
 
-// checkOnlyEscaped fails if any hostile value escaped element content in page: each must be in a text node, and no
+// checkOnlyEscaped fails if any hostile value escaped element content in page. Each must be in a text node, and no
 // attribute may hold any part of one.
 func checkOnlyEscaped(t *testing.T, where, page string, values ...string) {
 	t.Helper()

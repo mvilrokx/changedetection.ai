@@ -78,8 +78,8 @@ func (s *Server) sendMonitor(ctx context.Context, sse *datastar.ServerSentEventG
 	return v.Header.Status, patch(ctx, sse, components.MonitorBody(v), components.Banners(s.banners()))
 }
 
-// sendMonitorUpdate re-reads the monitor and sends the pieces that pick chooses, or the whole body when the status is
-// no longer the one the stream last rendered. It returns the status it rendered.
+// sendMonitorUpdate re-reads the monitor and sends the pieces that pick chooses. It sends the whole body instead when
+// the status is no longer the one the stream last rendered. It returns the status it rendered.
 func (s *Server) sendMonitorUpdate(ctx context.Context, sse *datastar.ServerSentEventGenerator, id int64, status string,
 	pick func(components.MonitorView) []templ.Component,
 ) (string, error) {

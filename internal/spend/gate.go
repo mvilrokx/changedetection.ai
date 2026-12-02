@@ -58,7 +58,7 @@ func WorstCase(model string, estInputTokens, maxTokens int64) float64 {
 }
 
 // Crossed returns the thresholds that now's month's spend has reached and that no earlier call returned in that
-// month (UTC), and records them as returned. Concurrent callers never both get the same threshold. Sending the
+// month (UTC). It records them as returned. Concurrent callers never both get the same threshold. Sending the
 // notification is the caller's job.
 func (g *Gate) Crossed(ctx context.Context, now time.Time) ([]int, error) {
 	spent, err := g.ledger.MonthSpend(ctx, now)

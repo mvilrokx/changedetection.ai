@@ -58,7 +58,7 @@ func repairTask(req ExploreRequest) string {
 	return b.String()
 }
 
-// closingTag matches anything a model could read as the end of a page data block, so page text can't end its own
+// closingTag matches anything a model could read as the end of a page data block. That way, page text can't end its own
 // block early and have the rest read as instructions. It is the judge's rule; the packages share no code.
 var closingTag = regexp.MustCompile(`(?i)<\s*/\s*page_data`)
 

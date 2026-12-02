@@ -205,8 +205,8 @@ func (s *Session) noteErr(err error) {
 	s.notesErr = errors.Join(s.notesErr, err)
 }
 
-// TakeNotes returns, and forgets, what the session did on its own since the last call, as sentences for the model,
-// and any error from doing it.
+// TakeNotes returns, and forgets, what the session did on its own since the last call, as sentences for the model. It
+// also returns, and forgets, any error from doing it.
 func (s *Session) TakeNotes() ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

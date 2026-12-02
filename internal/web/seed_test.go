@@ -17,10 +17,10 @@ import (
 )
 
 // TestSeedForVisualCheck fills the database at $WEB_SEED_DB with the dashboard tests' monitors and one monitor in each
-// state the monitor page tells apart, timed from now, so the real app can be run on it and screenshotted. The
-// screenshot goes to screenshots/ next to the database, as in the app's data directory. It runs only when WEB_SEED_DB
-// is set. Seed a database the app has already opened: at start-up the app fails explorations left running, the seeded
-// one included.
+// state the monitor page tells apart. They are all timed from now, so the real app can be run on the database and
+// screenshotted. The screenshot goes to screenshots/ next to the database, as in the app's data directory. It runs only
+// when WEB_SEED_DB is set. Seed a database the app has already opened: at start-up the app fails explorations left
+// running, the seeded one included.
 func TestSeedForVisualCheck(t *testing.T) {
 	path := os.Getenv("WEB_SEED_DB")
 	if path == "" {

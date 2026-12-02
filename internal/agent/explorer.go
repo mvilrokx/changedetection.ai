@@ -30,9 +30,9 @@ const (
 	screenshotTimeout = 10 * time.Second
 )
 
-// ErrExplorationFailed is wrapped by every error that means the exploration ran but has no answer: a report with an
-// outcome other than answered, a limit, a refusal, cancellation or the budget. ExploreResult.Failure then says why, for
-// people. Any other error from Explore is a bug or a broken dependency.
+// ErrExplorationFailed is wrapped by every error that means the exploration ran but has no answer. The causes are a
+// report with an outcome other than answered, a limit, a refusal, cancellation or the budget. ExploreResult.Failure
+// then says why, for people. Any other error from Explore is a bug or a broken dependency.
 var ErrExplorationFailed = errors.New("agent: the exploration failed")
 
 // outcomeFailures are the reasons shown for the outcomes that can't become a monitor. Answered can, so it has none.
@@ -225,8 +225,9 @@ func failed(res *ExploreResult, reason string, cause error) error {
 	return fmt.Errorf("%w: %s", ErrExplorationFailed, reason)
 }
 
-// interrupted returns the failure behind err when the exploration was cancelled or ran out of time, since whatever
-// was running then fails with a context error of its own. ctx is the caller's context and runCtx the exploration's.
+// interrupted returns the failure behind err when the exploration was cancelled or ran out of time. It's needed because
+// whatever was running then fails with a context error of its own. ctx is the caller's context and runCtx the
+// exploration's.
 func interrupted(ctx, runCtx context.Context, res *ExploreResult, err error) error {
 	switch {
 	case errors.Is(err, ErrExplorationFailed):
@@ -295,8 +296,8 @@ func (e *Explorer) loop(
 	}
 }
 
-// checkLimits fails the exploration when it has used up its turns or its time, or when the next turn, of about
-// inputTokens, could take the month's spend over the budget.
+// checkLimits fails the exploration when it has used up its turns or its time. It does the same when the next turn, of
+// about inputTokens, could take the month's spend over the budget.
 func (e *Explorer) checkLimits(ctx context.Context, start time.Time, inputTokens int64, res *ExploreResult) error {
 	if res.Turns == maxTurns {
 		return failed(res, fmt.Sprintf("reached the %d-turn limit", maxTurns), nil)

@@ -77,7 +77,7 @@ func TestScrollDelta(t *testing.T) {
 	}
 }
 
-// testTree is a small page:
+// testTree is the small page below.
 //
 //	RootWebArea "Shop"
 //	  navigation "Menu"

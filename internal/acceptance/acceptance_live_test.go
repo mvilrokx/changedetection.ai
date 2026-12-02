@@ -173,8 +173,8 @@ func checkConditionMet(t *testing.T, m db.Monitor, truth product) {
 	}
 }
 
-// harness is the app's real services, wired as internal/app wires them, except for the exploration queue, which only
-// captures jobs so the test runs them itself.
+// harness is the app's real services, wired as internal/app wires them, except for the exploration queue. That queue
+// only captures jobs, so the test runs them itself.
 type harness struct {
 	store    *store.Store
 	ledger   *spend.Ledger

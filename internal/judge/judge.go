@@ -1,6 +1,6 @@
-// Package judge asks Claude Haiku small, structured questions about text taken from a monitored page: whether a
-// changed extract still answers the question and what it now says, whether a condition holds, and whether two answers
-// mean different things. Every call is gated by the budget and recorded in the spend ledger.
+// Package judge asks Claude Haiku small, structured questions about text taken from a monitored page. It asks whether a
+// changed extract still answers the question and what it now says. It also asks whether a condition holds, and whether
+// two answers mean different things. Every call is gated by the budget and recorded in the spend ledger.
 package judge
 
 import (
@@ -123,8 +123,8 @@ func (j *Judge) JudgeChange(ctx context.Context, in ChangeInput) (ChangeVerdict,
 	}, nil
 }
 
-// ConditionInput is text from a monitored page to judge a condition on: the last extract after the person edits the
-// condition, or the page's visible text for the weekly cross-check. MonitorID and CheckID attribute the spend; a 0
+// ConditionInput is text from a monitored page to judge a condition on. It is the last extract after the person edits
+// the condition, or the page's visible text for the weekly cross-check. MonitorID and CheckID attribute the spend; a 0
 // is recorded as no ID.
 type ConditionInput struct {
 	Question, Condition, PageText string
@@ -267,7 +267,7 @@ func objectSchema(properties map[string]any) map[string]any {
 	}
 }
 
-// closingTag matches anything a model could read as the end of a page data block, so page text can't end its own
+// closingTag matches anything a model could read as the end of a page data block. That way, page text can't end its own
 // block early and have the rest read as instructions.
 var closingTag = regexp.MustCompile(`(?i)<\s*/\s*page_data`)
 

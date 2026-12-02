@@ -12,8 +12,8 @@ import (
 
 const testStartURL = "http://shop.e2e.test/e2e-product.html"
 
-// send puts params on the wire as the SDK does, and decodes the fake's reply as the SDK does, so the test checks the
-// shapes both ways.
+// send puts params on the wire as the SDK does, and decodes the fake's reply as the SDK does. That way, the test checks
+// the shapes both ways.
 func send(t *testing.T, params anthropic.BetaMessageNewParams) anthropic.BetaMessage {
 	t.Helper()
 	body, err := json.Marshal(params)

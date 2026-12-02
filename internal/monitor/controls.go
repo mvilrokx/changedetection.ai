@@ -223,7 +223,7 @@ func (s *Service) Pause(ctx context.Context, id int64) error {
 }
 
 // Resume makes a paused monitor active again, or broken if it was broken when paused and no re-explore has revived it
-// since: pausing must not be a way around broken. The stale timer starts again, and a repair that waited while the
+// since. Pausing must not be a way around broken. The stale timer starts again, and a repair that waited while the
 // monitor was paused is queued.
 func (s *Service) Resume(ctx context.Context, id int64) error {
 	m, err := s.get(ctx, id)
