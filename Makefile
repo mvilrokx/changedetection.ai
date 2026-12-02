@@ -82,6 +82,20 @@ up:
 down:
 	docker compose --env-file .env -f deploy/compose.yaml down
 
+# The release archive for an LXC, for one architecture: out/website-monitor_linux_$(ARCH).tar.gz. It holds the app, the
+# proxy and deploy/lxc's files, with install.sh at the top. The release workflow builds it for amd64 and arm64.
+ARCH ?= amd64
+LXC_DIR = out/lxc/$(ARCH)/website-monitor
+.PHONY: lxc-release
+lxc-release:
+	rm -rf $(LXC_DIR) && mkdir -p $(LXC_DIR)/bin
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -trimpath -o $(LXC_DIR)/bin/website-monitor ./cmd/app
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -trimpath -o $(LXC_DIR)/bin/website-monitor-proxy ./cmd/proxy
+	cp -R deploy/lxc/. $(LXC_DIR)/
+	cp deploy/browser/policies.json $(LXC_DIR)/chromium-policies.json
+	git describe --tags --always --dirty > $(LXC_DIR)/VERSION
+	tar -czf out/website-monitor_linux_$(ARCH).tar.gz -C out/lxc/$(ARCH) website-monitor
+
 # Quality checks. make tools installs the pinned linters and scanners into bin/ (see scripts/install-tools.sh), syncs
 # Vale's pinned packages (see .vale.ini), builds the Go tools pinned in tools/go.mod, and installs the e2e project's npm
 # packages, which include the TypeScript and Markdown linters. make check then runs every check that needs no network;

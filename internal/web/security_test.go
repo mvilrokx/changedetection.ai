@@ -152,6 +152,37 @@ func TestHostCheck(t *testing.T) {
 	}
 }
 
+// In an LXC the person opens the UI at the container's address, which UI_HOSTS names. A page still can't rebind a DNS
+// name of its own to that address, because only the listed names pass.
+func TestHostCheckAlsoAllowsTheConfiguredHosts(t *testing.T) {
+	s := New(Options{PublicPort: 9999, UIHosts: []string{"192.168.1.50", "website-monitor", "fd00::5"}})
+	h := s.Handler()
+	for host, want := range map[string]int{
+		"192.168.1.50:9999":    http.StatusOK,
+		"WEBSITE-MONITOR:9999": http.StatusOK,
+		"[fd00::5]:9999":       http.StatusOK,
+		"localhost:9999":       http.StatusOK,
+		"192.168.1.50:8080":    http.StatusForbidden,
+		"192.168.1.51:9999":    http.StatusForbidden,
+		"evil.com:9999":        http.StatusForbidden,
+	} {
+		req := newRequest(http.MethodGet, "/static/app.css", nil)
+		req.Host = host
+		if rec := record(h, req); rec.Code != want {
+			t.Errorf("Host %q: status %d, want %d", host, rec.Code, want)
+		}
+	}
+
+	req := newRequest(http.MethodGet, "/static/app.css", nil)
+	req.Host = "monitor.lan:9999"
+	body := record(h, req).Body.String()
+	for _, want := range []string{"192.168.1.50:9999", "UI_HOSTS"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the refusal %q doesn't mention %s, so the person can't tell how to fix it", body, want)
+		}
+	}
+}
+
 func TestCrossOriginPostIsRejected(t *testing.T) {
 	e := newEnv(t)
 	id := seed(t, e.store, seedMonitor{question: "q", status: "active", interval: 30})

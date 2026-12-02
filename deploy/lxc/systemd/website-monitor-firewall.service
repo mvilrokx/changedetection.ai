@@ -1,0 +1,13 @@
+[Unit]
+Description=Website monitor: the firewall rules that wall the browser in
+# Before the proxy and Chromium, which both require this unit, so neither runs without the rules.
+Before=website-monitor-proxy.service website-monitor-browser.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /usr/local/lib/website-monitor/firewall.nft
+ExecStop=/usr/sbin/nft delete table inet website_monitor
+
+[Install]
+WantedBy=multi-user.target

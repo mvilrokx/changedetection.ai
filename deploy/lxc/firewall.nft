@@ -1,0 +1,25 @@
+#!/usr/sbin/nft -f
+# Walls the browser in, as the sandbox network in deploy/compose.yaml does under Docker. website-monitor-firewall.service
+# loads it before the proxy and Chromium start. Rules match the user a socket belongs to, so they hold inside the one
+# network namespace that the app, the proxy and Chromium share.
+
+# Replaces only this table, so a reload neither doubles the rules nor touches anyone else's.
+table inet website_monitor
+delete table inet website_monitor
+
+table inet website_monitor {
+	chain output {
+		type filter hook output priority filter; policy accept;
+
+		# Chromium answers the app's connections to its DevTools port.
+		meta skuid "website-monitor-browser" ct state established,related accept
+		# The proxy is Chromium's only way out, and it refuses private addresses. So pages reach neither the UI, DevTools
+		# nor the LAN, and Chromium's own DNS and UDP go nowhere.
+		meta skuid "website-monitor-browser" ip daddr 127.0.0.1 tcp dport 3128 accept
+		meta skuid "website-monitor-browser" counter reject
+
+		# The proxy dials only public addresses, but it parses what the browser sends, so it doesn't get the app's ports
+		# either.
+		meta skuid "website-monitor-proxy" tcp dport { 9222, 9999 } counter reject
+	}
+}

@@ -43,6 +43,7 @@ func TestConfigFromEnvReadsEverySetting(t *testing.T) {
 		"SANDBOX_CIDR":        "10.9.0.0/16",
 		"ANTHROPIC_API_KEY":   "sk-test",
 		"MONITOR_ALLOW_CIDRS": "172.30.0.0/24, 10.1.0.0/16",
+		"UI_HOSTS":            "192.168.1.50, Website-Monitor,,",
 	}
 	cfg, err := ConfigFromEnv(func(k string) string { return env[k] })
 	if err != nil {
@@ -52,6 +53,7 @@ func TestConfigFromEnvReadsEverySetting(t *testing.T) {
 		Port: 8080, PublicPort: 18080, DataDir: "/tmp/x", BrowserCDP: "10.0.0.2:9223",
 		SandboxCIDR: netip.MustParsePrefix("10.9.0.0/16"), APIKey: "sk-test",
 		MonitorAllowCIDRs: []netip.Prefix{netip.MustParsePrefix("172.30.0.0/24"), netip.MustParsePrefix("10.1.0.0/16")},
+		UIHosts:           []string{"192.168.1.50", "website-monitor"},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("ConfigFromEnv = %+v, want %+v", cfg, want)
@@ -68,11 +70,26 @@ func TestConfigFromEnvRejectsBadValues(t *testing.T) {
 	for key, value := range map[string]string{
 		"PORT": "http", "PUBLIC_PORT": "70000", "SANDBOX_CIDR": "172.30.0.1", "BROWSER_CDP": "browser",
 		"MONITOR_ALLOW_CIDRS": "172.30.0.0/24,172.30.0.1",
+		"UI_HOSTS":            "192.168.1.50:9999",
 	} {
 		_, err := ConfigFromEnv(func(k string) string { return map[string]string{key: value}[k] })
 		if err == nil || !strings.Contains(err.Error(), key) {
 			t.Errorf("%s=%q: err %v, want one naming %s", key, value, err, key)
 		}
+	}
+}
+
+// The UI builds host:port from each entry and PUBLIC_PORT, so an entry must be a bare name or address.
+func TestConfigFromEnvRejectsAUIHostThatIsntABareNameOrAddress(t *testing.T) {
+	for _, value := range []string{"192.168.1.50:9999", "http://monitor", "monitor/", "my monitor", "[::1]"} {
+		_, err := ConfigFromEnv(func(k string) string { return map[string]string{"UI_HOSTS": value}[k] })
+		if err == nil || !strings.Contains(err.Error(), "UI_HOSTS") {
+			t.Errorf("UI_HOSTS=%q: err %v, want one naming UI_HOSTS", value, err)
+		}
+	}
+	cfg, err := ConfigFromEnv(func(k string) string { return map[string]string{"UI_HOSTS": "fd00::5"}[k] })
+	if err != nil || !reflect.DeepEqual(cfg.UIHosts, []string{"fd00::5"}) {
+		t.Errorf("UI_HOSTS=fd00::5: UIHosts %q, err %v; want the IPv6 address", cfg.UIHosts, err)
 	}
 }
 

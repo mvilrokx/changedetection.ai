@@ -194,5 +194,6 @@ func TestSettingsPageSaysWhetherTheAPIKeyIsSetButNeverShowsIt(t *testing.T) {
 		element(settingsDoc(t, e), "api-key"),
 		"Missing",
 		"Add ANTHROPIC_API_KEY to .env and run make up",
+		"In an LXC, add it to /etc/website-monitor/website-monitor.env and run systemctl restart website-monitor",
 	)
 }

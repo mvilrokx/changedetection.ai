@@ -47,7 +47,7 @@ func (s *Server) banners(ctx context.Context) ([]components.Banner, error) {
 	if !s.health.AIEnabled() {
 		banners = append(banners, components.Banner{Text: "AI features are off: ANTHROPIC_API_KEY isn't set. " +
 			"Routine checks still run, but creating monitors, re-exploring and editing conditions need the key. " +
-			"Add it to .env and run make up."})
+			"Add it to .env and run make up. In an LXC, add it to /etc/website-monitor/website-monitor.env and run systemctl restart website-monitor."})
 	}
 	if s.health.Browser() == BrowserUnreachable {
 		banners = append(banners, components.Banner{Danger: true, Text: "The browser isn't reachable. " +

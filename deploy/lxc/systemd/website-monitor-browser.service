@@ -1,0 +1,32 @@
+[Unit]
+Description=Website monitor: Chromium, which the app drives
+Requires=website-monitor-firewall.service website-monitor-proxy.service
+After=website-monitor-firewall.service website-monitor-proxy.service
+
+[Service]
+User=website-monitor-browser
+Group=website-monitor-browser
+# A private /tmp, new at each start, holds the profile and caches, so each run starts clean, as the container does.
+Environment=HOME=/tmp/home XDG_CACHE_HOME=/tmp/cache XDG_CONFIG_HOME=/tmp/config
+ExecStart=/usr/local/lib/website-monitor/browser.sh
+# A crash, or a CDP Browser.close, ends Chromium; a fresh one starts.
+Restart=always
+RestartSec=2
+MemoryMax=2G
+
+# What deploy/compose.yaml gives the browser container:
+# - no capabilities, no privilege gain, a read-only system;
+# - sockets of the families its seccomp profile allows, and no 32-bit system calls.
+# No RestrictNamespaces: Chromium's own sandbox needs user, PID and network namespaces. It can't see the app's settings
+# or data either.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+InaccessiblePaths=/etc/website-monitor /var/lib/website-monitor
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

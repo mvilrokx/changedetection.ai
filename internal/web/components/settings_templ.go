@@ -142,7 +142,7 @@ func SettingsPage(p Page, v SettingsView) templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, " Missing</span><p>AI features are off. Add ANTHROPIC_API_KEY to .env and run make up.</p>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 10, " Missing</span><p>AI features are off. Add ANTHROPIC_API_KEY to .env and run make up. In an LXC, add it to /etc/website-monitor/website-monitor.env and run systemctl restart website-monitor.</p>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
