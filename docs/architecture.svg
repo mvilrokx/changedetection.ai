@@ -1,127 +1,296 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 620" width="960" height="620" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 800" width="1040" height="800" role="img" aria-labelledby="title desc">
   <!-- architecture-dark.svg is this drawing with dark colors: only the <style> block differs. make lint-docs checks that. -->
   <title id="title">How the website monitor's parts connect</title>
-  <desc id="desc">Your web browser uses the app. The app is the only part with secrets. It asks the Claude API to explore pages and judge changes, sends notifications, and drives Chromium over DevTools. Chromium sits in a sandbox network with no route out: its only way out is a proxy that allows ports 80 and 443 to public addresses. The app drops connections from the sandbox, and the proxy refuses private addresses.</desc>
+  <desc id="desc">Your web browser uses the app, which runs on your server and is the only part with secrets. The app asks the Claude API to explore pages and judge changes, sends alerts through notification services to your phone, and drives Chromium over DevTools. Chromium sits in a sandbox network with no route out: every request goes through a proxy that allows ports 80 and 443 to public addresses only. The app drops connections from the sandbox, and the proxy refuses your network, the app and cloud metadata services.</desc>
   <style>
-    .box { fill: #f6f8fa; stroke: #d1d9e0; stroke-width: 1.5; }
-    .hub { fill: #f6f8fa; stroke: #818b98; stroke-width: 1.5; }
-    .ai { fill: #eef0ff; stroke: #4338ca; stroke-width: 1.5; }
-    .chip { fill: #ffffff; stroke: #d1d9e0; stroke-width: 1.2; }
-    .chip-ai { fill: #ffffff; stroke: #4338ca; stroke-width: 1.2; }
-    .zone { fill: #fff8eb; stroke: #a8530a; stroke-width: 1.5; stroke-dasharray: 7 5; }
-    .title { font: 600 15px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328; }
-    .text { font: 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328; }
-    .muted { font: 12px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e; }
-    .chip-text { font: 500 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328; }
-    .label { font: 12px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #3d444d; }
-    .label-ai { font: 12px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #4338ca; }
-    .zone-label { font: 600 12px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #a8530a; }
-    .refused-label { font: 12px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #b42318; }
-    .flow { fill: none; stroke: #59636e; stroke-width: 1.6; }
-    .flow-ai { fill: none; stroke: #4338ca; stroke-width: 1.6; }
-    .refused { fill: none; stroke: #b42318; stroke-width: 1.6; stroke-dasharray: 4 4; }
-    .cross { fill: none; stroke: #b42318; stroke-width: 2.2; stroke-linecap: round; }
-    .head { fill: #59636e; }
-    .head-ai { fill: #4338ca; }
+    .panel-border { fill: none; stroke: #c3cbd5; stroke-width: 1.5; }
+    .grid-dot { fill: #d8dee4; }
+    .pill { fill: #1f2328; }
+    .pill-text { font: 600 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #ffffff; }
+    .card { fill: #ffffff; stroke: #d1d9e0; stroke-width: 1.2; }
+    .shadow { flood-color: #1f2328; flood-opacity: 0.12; }
+    .claude-top { stop-color: #4f46e5; }
+    .claude-bottom { stop-color: #7c3aed; }
+    .claude-card { stroke: #4338ca; stroke-width: 1.2; }
+    .claude-title { font: 600 16px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #ffffff; }
+    .claude-text { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #eef0ff; }
+    .badge-claude { fill: #ffffff; fill-opacity: 0.2; }
+    .icon-claude { fill: #ffffff; stroke: none; }
+    .title { font: 600 16px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .text { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .small { font: 12.5px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e; }
+    .chip { fill: #f6f8fa; stroke: #d1d9e0; stroke-width: 1; }
+    .chip-text { font: 500 13.5px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328; }
+    .chip-ai { fill: #eef2ff; stroke: #6366f1; stroke-width: 1; }
+    .chip-ai-text { font: 600 13.5px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #3730a3; }
+    .db { fill: #f6f8fa; stroke: #c3cbd5; stroke-width: 1.2; }
+    .badge-neutral { fill: #eef1f4; }
+    .badge-app { fill: #e0e7ff; }
+    .badge-alert { fill: #dcfce7; }
+    .badge-sandbox { fill: #fef3c7; }
+    .badge-page { fill: #ccfbf1; }
+    .icon { fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .icon-neutral { stroke: #1f2328; }
+    .icon-app { stroke: #4338ca; }
+    .icon-alert { stroke: #15803d; }
+    .icon-sandbox { stroke: #b45309; }
+    .icon-page { stroke: #0f766e; }
+    .zone-fill { fill: #fffbeb; }
+    .hatch-line { stroke: #f8d9a0; stroke-width: 1.2; }
+    .zone-border { fill: none; stroke: #d97706; stroke-width: 1.5; stroke-dasharray: 8 5; }
+    .zone-label { font: 600 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #b45309; }
+    .label { font: 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; paint-order: stroke; stroke: #ffffff; stroke-width: 5px; stroke-linejoin: round; }
+    .label-in-zone { stroke: #fffbeb; }
+    .label-neutral { fill: #3d444d; }
+    .label-ai { fill: #4338ca; font-weight: 600; }
+    .label-page { fill: #0f766e; font-weight: 600; }
+    .label-page-note { fill: #59636e; font-size: 12.5px; }
+    .label-alert { fill: #15803d; font-weight: 600; }
+    .label-refused { fill: #dc2626; }
+    .flow { fill: none; stroke-width: 2; }
+    .flow-neutral { stroke: #6e7781; }
+    .flow-ai { stroke: #6366f1; }
+    .flow-page { stroke: #0d9488; }
+    .flow-alert { stroke: #16a34a; }
+    .flow-refused { fill: none; stroke: #dc2626; stroke-width: 2; stroke-dasharray: 5 5; }
+    .cross { fill: none; stroke: #dc2626; stroke-width: 2.6; stroke-linecap: round; }
+    .head-neutral { fill: #6e7781; }
+    .head-ai { fill: #6366f1; }
+    .head-page { fill: #0d9488; }
+    .head-alert { fill: #16a34a; }
+    .packet-neutral { fill: #6e7781; }
+    .packet-ai { fill: #6366f1; }
+    .packet-page { fill: #0d9488; }
+    .packet-alert { fill: #16a34a; }
+    .packet-refused { fill: #dc2626; }
+    .legend { font: 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e; }
+    @media (prefers-reduced-motion: reduce) { .packet { display: none; } }
   </style>
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
-      <path class="head" d="M0,0 L10,5 L0,10 z"/>
+    <pattern id="grid" width="18" height="18" patternUnits="userSpaceOnUse">
+      <circle class="grid-dot" cx="9" cy="9" r="1"/>
+    </pattern>
+    <pattern id="hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <line class="hatch-line" x1="0" y1="0" x2="0" y2="10"/>
+    </pattern>
+    <linearGradient id="claude-gradient" x1="0" y1="0" x2="1" y2="1">
+      <stop class="claude-top" offset="0"/>
+      <stop class="claude-bottom" offset="1"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="140%">
+      <feDropShadow class="shadow" dx="0" dy="3" stdDeviation="4"/>
+    </filter>
+    <marker id="arrow-neutral" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="head-neutral" d="M0,1 L9,5 L0,9 z"/>
     </marker>
-    <marker id="arrow-ai" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
-      <path class="head-ai" d="M0,0 L10,5 L0,10 z"/>
+    <marker id="arrow-ai" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="head-ai" d="M0,1 L9,5 L0,9 z"/>
+    </marker>
+    <marker id="arrow-page" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="head-page" d="M0,1 L9,5 L0,9 z"/>
+    </marker>
+    <marker id="arrow-alert" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="head-alert" d="M0,1 L9,5 L0,9 z"/>
     </marker>
   </defs>
 
+  <g transform="translate(20 0)">
+    <!-- Your server: the app, and the sandbox with Chromium and the proxy -->
+    <rect x="244" y="176" width="556" height="564" rx="18" fill="url(#grid)"/>
+    <rect class="panel-border" x="244" y="176" width="556" height="564" rx="18"/>
+    <rect class="pill" x="264" y="164" width="104" height="25" rx="12.5"/>
+    <text class="pill-text" x="316" y="181" text-anchor="middle">Your server</text>
+
+    <!-- Claude API -->
+    <rect x="412" y="24" width="220" height="100" rx="14" fill="url(#claude-gradient)" filter="url(#shadow)"/>
+    <rect class="claude-card" x="412" y="24" width="220" height="100" rx="14" fill="none"/>
+    <circle class="badge-claude" cx="440" cy="52" r="16"/>
+    <path class="icon-claude" d="M440,43 C441,48.5 442.5,50 449,52 C442.5,54 441,55.5 440,61 C439,55.5 437.5,54 431,52 C437.5,50 439,48.5 440,43 z"/>
+    <text class="claude-title" x="466" y="57">Claude API</text>
+    <text class="claude-text" x="430" y="88">Opus 5.5 explores once</text>
+    <text class="claude-text" x="430" y="108">Haiku 5.5 judges changes</text>
+
+    <!-- App -->
+    <rect class="card" x="284" y="216" width="476" height="224" rx="14" filter="url(#shadow)"/>
+    <circle class="badge-app" cx="312" cy="248" r="16"/>
+    <g class="icon icon-app" transform="translate(312 248)">
+      <path d="M0,-7.5 l8,4 l-8,4 l-8,-4 z"/>
+      <path d="M-8,0.5 l8,4 l8,-4 M-8,4.5 l8,4 l8,-4"/>
+    </g>
+    <text class="title" x="338" y="253">App</text>
+    <text class="small" x="386" y="253">holds the API key and your data</text>
+    <rect class="chip" x="304" y="276" width="138" height="32" rx="8"/>
+    <text class="chip-text" x="373" y="297" text-anchor="middle">Web UI</text>
+    <rect class="chip" x="453" y="276" width="138" height="32" rx="8"/>
+    <text class="chip-text" x="522" y="297" text-anchor="middle">Scheduler</text>
+    <rect class="chip" x="602" y="276" width="138" height="32" rx="8"/>
+    <text class="chip-text" x="671" y="297" text-anchor="middle">Notifier</text>
+    <rect class="chip-ai" x="304" y="318" width="138" height="32" rx="8"/>
+    <text class="chip-ai-text" x="373" y="339" text-anchor="middle">Explorer</text>
+    <rect class="chip-ai" x="453" y="318" width="138" height="32" rx="8"/>
+    <text class="chip-ai-text" x="522" y="339" text-anchor="middle">Judge</text>
+    <rect class="chip" x="602" y="318" width="138" height="32" rx="8"/>
+    <text class="chip-text" x="671" y="339" text-anchor="middle">Budget gate</text>
+    <path class="db" d="M304,376 v36 a218,8 0 0 0 436,0 v-36"/>
+    <ellipse class="db" cx="522" cy="376" rx="218" ry="8"/>
+    <text class="chip-text" x="522" y="404" text-anchor="middle">monitor.db and screenshots</text>
+
+    <!-- Sandbox network -->
+    <rect class="zone-fill" x="284" y="500" width="356" height="190" rx="14"/>
+    <rect x="284" y="500" width="356" height="190" rx="14" fill="url(#hatch)"/>
+    <rect class="zone-border" x="284" y="500" width="356" height="190" rx="14"/>
+    <text class="zone-label" x="304" y="676">Sandbox network, no route out</text>
+
+    <!-- Chromium -->
+    <rect class="card" x="308" y="548" width="170" height="100" rx="14" filter="url(#shadow)"/>
+    <circle class="badge-sandbox" cx="336" cy="576" r="16"/>
+    <g class="icon icon-sandbox" transform="translate(336 576)">
+      <rect x="-8" y="-6.5" width="16" height="13" rx="2"/>
+      <path d="M-8,-2.5 h16"/>
+    </g>
+    <text class="title" x="362" y="581">Chromium</text>
+    <text class="text" x="324" y="612">loads the pages</text>
+    <text class="small" x="324" y="632">its own sandbox on</text>
+
+    <!-- Proxy, on the sandbox's edge -->
+    <rect class="card" x="555" y="548" width="170" height="100" rx="14" filter="url(#shadow)"/>
+    <circle class="badge-page" cx="583" cy="576" r="16"/>
+    <g class="icon icon-page" transform="translate(583 576)">
+      <path d="M0,-8 l6.5,2.8 v4.2 c0,4 -2.8,6.8 -6.5,8.8 c-3.7,-2 -6.5,-4.8 -6.5,-8.8 v-4.2 z"/>
+      <path d="M-2.8,0 l2,2 l3.8,-3.8"/>
+    </g>
+    <text class="title" x="609" y="581">Proxy</text>
+    <text class="text" x="571" y="612">ports 80 and 443,</text>
+    <text class="small" x="571" y="632">public addresses only</text>
+
+    <!-- Websites -->
+    <rect class="card" x="836" y="548" width="164" height="100" rx="14" filter="url(#shadow)"/>
+    <circle class="badge-page" cx="864" cy="576" r="16"/>
+    <g class="icon icon-page" transform="translate(864 576)">
+      <circle r="7.5"/>
+      <path d="M-7.5,0 h15 M0,-7.5 c3.2,3 3.2,12 0,15 c-3.2,-3 -3.2,-12 0,-15"/>
+    </g>
+    <text class="title" x="890" y="581">Websites</text>
+    <text class="text" x="852" y="612">pages you watch</text>
+
+    <!-- The app and Claude -->
+    <path id="f-app-claude" class="flow flow-ai" d="M492,216 V127" marker-end="url(#arrow-ai)"/>
+    <path id="f-claude-app" class="flow flow-ai" d="M552,124 V213" marker-end="url(#arrow-ai)"/>
+    <text class="label label-ai" x="480" y="150" text-anchor="end">page text and screenshots</text>
+    <text class="label label-ai" x="564" y="150">browser actions, verdicts</text>
+
+    <!-- Page traffic -->
+    <path id="f-app-chromium" class="flow flow-page" d="M440,440 V545" marker-end="url(#arrow-page)"/>
+    <text class="label label-page" x="452" y="470">drives it over DevTools</text>
+    <text class="label label-page-note" x="452" y="488">explorer actions, recipe runs</text>
+    <path id="f-chromium-proxy" class="flow flow-page" d="M478,598 H552" marker-end="url(#arrow-page)"/>
+    <text class="label label-page label-in-zone" x="516" y="588" text-anchor="middle">all traffic</text>
+    <path id="f-proxy-websites" class="flow flow-page" d="M725,598 H833" marker-end="url(#arrow-page)"/>
+    <text class="label label-page" x="780" y="588" text-anchor="middle">if allowed</text>
+
+    <!-- Refused -->
+    <path id="f-chromium-app" class="flow-refused" d="M330,548 V462"/>
+    <path class="cross" d="M323,446 l14,14 M337,446 l-14,14"/>
+    <text class="label label-refused" x="342" y="478">dropped</text>
+    <text class="label label-refused" x="342" y="494">by the app</text>
+    <path id="f-proxy-network" class="flow-refused" d="M690,648 V694"/>
+    <path class="cross" d="M683,697 l14,14 M697,697 l-14,14"/>
+    <text class="label label-refused" x="674" y="706" text-anchor="end">refused: your network, the app,</text>
+    <text class="label label-refused" x="674" y="723" text-anchor="end">cloud metadata services</text>
+
+    <!-- Legend -->
+    <g transform="translate(244 774)">
+      <path class="flow flow-neutral" d="M0,0 H26"/>
+      <text class="legend" x="34" y="4.5">your use of the UI</text>
+      <path class="flow flow-ai" d="M162,0 H188"/>
+      <text class="legend" x="196" y="4.5">AI calls</text>
+      <path class="flow flow-page" d="M268,0 H294"/>
+      <text class="legend" x="302" y="4.5">page traffic</text>
+      <path class="flow flow-alert" d="M400,0 H426"/>
+      <text class="legend" x="434" y="4.5">alerts</text>
+      <path class="flow-refused" d="M494,0 H520"/>
+      <text class="legend" x="528" y="4.5">refused</text>
+    </g>
+    <!-- Traffic, as dots moving along the arrows -->
+    <circle class="packet packet-ai" r="4">
+      <animateMotion dur="2s" repeatCount="indefinite"><mpath href="#f-app-claude"/></animateMotion>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="2s" repeatCount="indefinite"/>
+    </circle>
+    <circle class="packet packet-ai" r="4">
+      <animateMotion dur="2.6s" repeatCount="indefinite"><mpath href="#f-claude-app"/></animateMotion>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="2.6s" repeatCount="indefinite"/>
+    </circle>
+    <circle class="packet packet-page" r="4">
+      <animateMotion dur="2.4s" repeatCount="indefinite"><mpath href="#f-app-chromium"/></animateMotion>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="2.4s" repeatCount="indefinite"/>
+    </circle>
+    <circle class="packet packet-page" r="4">
+      <animateMotion dur="1.6s" repeatCount="indefinite"><mpath href="#f-chromium-proxy"/></animateMotion>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="1.6s" repeatCount="indefinite"/>
+    </circle>
+    <circle class="packet packet-page" r="4">
+      <animateMotion dur="1.9s" repeatCount="indefinite"><mpath href="#f-proxy-websites"/></animateMotion>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="1.9s" repeatCount="indefinite"/>
+    </circle>
+    <circle class="packet packet-refused" r="4">
+      <animateMotion dur="2.8s" repeatCount="indefinite"><mpath href="#f-chromium-app"/></animateMotion>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.75;1" dur="2.8s" repeatCount="indefinite"/>
+    </circle>
+    <circle class="packet packet-refused" r="4">
+      <animateMotion dur="2.1s" repeatCount="indefinite"><mpath href="#f-proxy-network"/></animateMotion>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.75;1" dur="2.1s" repeatCount="indefinite"/>
+    </circle>
+  </g>
+
   <!-- You -->
-  <rect class="box" x="24" y="40" width="160" height="96" rx="10"/>
-  <text class="title" x="44" y="70">You</text>
-  <text class="text" x="44" y="94">web browser</text>
-  <text class="text" x="44" y="114">phone, for alerts</text>
+  <rect class="card" x="24" y="216" width="180" height="100" rx="14" filter="url(#shadow)"/>
+  <circle class="badge-neutral" cx="52" cy="244" r="16"/>
+  <g class="icon icon-neutral" transform="translate(52 244)">
+    <rect x="-7.5" y="-6.5" width="15" height="10.5" rx="1.8"/>
+    <path d="M-3.5,7.5 h7 M0,4 v3.5"/>
+  </g>
+  <text class="title" x="78" y="249">You</text>
+  <text class="text" x="40" y="280">web browser</text>
+  <text class="text" x="40" y="300">phone, for alerts</text>
 
   <!-- Notifications -->
-  <rect class="box" x="24" y="196" width="160" height="96" rx="10"/>
-  <text class="title" x="44" y="226">Notifications</text>
-  <text class="text" x="44" y="250">ntfy, email, Slack</text>
-  <text class="muted" x="44" y="270">through shoutrrr</text>
-
-  <!-- App -->
-  <rect class="hub" x="280" y="24" width="280" height="300" rx="12"/>
-  <text class="title" x="300" y="54">App</text>
-  <text class="muted" x="300" y="74">the only part with secrets</text>
-  <rect class="chip" x="300" y="92" width="115" height="32" rx="7"/>
-  <text class="chip-text" x="357.5" y="113" text-anchor="middle">Web UI</text>
-  <rect class="chip" x="425" y="92" width="115" height="32" rx="7"/>
-  <text class="chip-text" x="482.5" y="113" text-anchor="middle">Scheduler</text>
-  <rect class="chip-ai" x="300" y="132" width="115" height="32" rx="7"/>
-  <text class="chip-text" x="357.5" y="153" text-anchor="middle">Explorer</text>
-  <rect class="chip-ai" x="425" y="132" width="115" height="32" rx="7"/>
-  <text class="chip-text" x="482.5" y="153" text-anchor="middle">Judge</text>
-  <rect class="chip" x="300" y="172" width="115" height="32" rx="7"/>
-  <text class="chip-text" x="357.5" y="193" text-anchor="middle">Notifier</text>
-  <rect class="chip" x="425" y="172" width="115" height="32" rx="7"/>
-  <text class="chip-text" x="482.5" y="193" text-anchor="middle">Budget gate</text>
-  <path class="chip" d="M300,228 v60 a120,8 0 0 0 240,0 v-60"/>
-  <ellipse class="chip" cx="420" cy="228" rx="120" ry="8"/>
-  <text class="text" x="420" y="268" text-anchor="middle">monitor.db and screenshots</text>
-
-  <!-- Claude API -->
-  <rect class="ai" x="736" y="40" width="200" height="96" rx="10"/>
-  <text class="title" x="756" y="70">Claude API</text>
-  <text class="text" x="756" y="94">Opus 5.5 explores once</text>
-  <text class="text" x="756" y="114">Haiku 5.5 judges changes</text>
+  <rect class="card" x="24" y="380" width="180" height="100" rx="14" filter="url(#shadow)"/>
+  <circle class="badge-alert" cx="52" cy="408" r="16"/>
+  <g class="icon icon-alert" transform="translate(52 408)">
+    <path d="M-5.5,3.5 v-3.5 a5.5,5.5 0 0 1 11,0 v3.5 l1.5,2 h-14 z"/>
+    <path d="M-1.8,7.8 a1.8,1.8 0 0 0 3.6,0"/>
+  </g>
+  <text class="title" x="78" y="413">Notifications</text>
+  <text class="text" x="40" y="444">ntfy, email, Slack</text>
+  <text class="small" x="40" y="464">through shoutrrr</text>
 
   <!-- You and the app -->
-  <line class="flow" x1="186" y1="80" x2="278" y2="80" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
-  <text class="label" x="232" y="70" text-anchor="middle">UI over HTTP</text>
-  <text class="label" x="232" y="98" text-anchor="middle">live updates</text>
+  <path id="f-you-app" class="flow flow-neutral" d="M204,252 H301" marker-end="url(#arrow-neutral)"/>
+  <path id="f-app-you" class="flow flow-neutral" d="M304,284 H207" marker-end="url(#arrow-neutral)"/>
+  <text class="label label-neutral" x="254" y="241" text-anchor="middle">UI over HTTP</text>
+  <text class="label label-neutral" x="254" y="303" text-anchor="middle">live updates</text>
 
-  <!-- The app and Claude -->
-  <line class="flow-ai" x1="560" y1="74" x2="734" y2="74" marker-end="url(#arrow-ai)"/>
-  <text class="label-ai" x="648" y="64" text-anchor="middle">page text and screenshots</text>
-  <line class="flow-ai" x1="736" y1="104" x2="562" y2="104" marker-end="url(#arrow-ai)"/>
-  <text class="label-ai" x="648" y="122" text-anchor="middle">browser actions, verdicts</text>
+  <!-- Alerts -->
+  <path id="f-app-notifications" class="flow flow-alert" d="M304,420 H207" marker-end="url(#arrow-alert)"/>
+  <path id="f-notifications-you" class="flow flow-alert" d="M114,380 V319" marker-end="url(#arrow-alert)"/>
+  <text class="label label-alert" x="254" y="410" text-anchor="middle">sends alerts</text>
+  <text class="label label-alert" x="124" y="353">to your phone</text>
 
-  <!-- Notifications -->
-  <line class="flow" x1="280" y1="244" x2="186" y2="244" marker-end="url(#arrow)"/>
-  <text class="label" x="232" y="234" text-anchor="middle">sends alerts</text>
-  <line class="flow" x1="104" y1="196" x2="104" y2="138" marker-end="url(#arrow)"/>
-  <text class="label" x="114" y="171">to your phone</text>
-
-  <!-- Sandbox network -->
-  <rect class="zone" x="250" y="392" width="380" height="168" rx="14"/>
-  <text class="zone-label" x="266" y="550">Sandbox network, no route out</text>
-
-  <rect class="box" x="276" y="440" width="170" height="92" rx="10"/>
-  <text class="title" x="296" y="468">Chromium</text>
-  <text class="text" x="296" y="490">loads the pages</text>
-  <text class="muted" x="296" y="510">its own sandbox on</text>
-
-  <!-- The app drives Chromium; Chromium can't reach the app -->
-  <line class="flow" x1="400" y1="324" x2="400" y2="438" marker-end="url(#arrow)"/>
-  <text class="label" x="412" y="354">drives it over DevTools</text>
-  <text class="muted" x="412" y="372">explorer actions, recipe runs</text>
-  <line class="refused" x1="320" y1="438" x2="320" y2="346"/>
-  <path class="cross" d="M314,332 l12,12 M326,332 l-12,12"/>
-  <text class="refused-label" x="308" y="372" text-anchor="end">dropped by the app</text>
-
-  <!-- Proxy, on the sandbox's edge -->
-  <line class="flow" x1="446" y1="486" x2="538" y2="486" marker-end="url(#arrow)"/>
-  <text class="label" x="493" y="476" text-anchor="middle">every request</text>
-  <rect class="box" x="540" y="448" width="180" height="76" rx="10"/>
-  <text class="title" x="556" y="474">Proxy</text>
-  <text class="text" x="556" y="494">ports 80 and 443,</text>
-  <text class="text" x="556" y="512">public addresses only</text>
-
-  <line class="refused" x1="680" y1="524" x2="680" y2="570"/>
-  <path class="cross" d="M674,572 l12,12 M686,572 l-12,12"/>
-  <text class="refused-label" x="696" y="583">refused: your network, the app,</text>
-  <text class="refused-label" x="696" y="601">cloud metadata services</text>
-
-  <!-- Websites -->
-  <line class="flow" x1="720" y1="486" x2="784" y2="486" marker-end="url(#arrow)"/>
-  <text class="label" x="752" y="476" text-anchor="middle">if allowed</text>
-  <rect class="box" x="786" y="448" width="150" height="76" rx="10"/>
-  <text class="title" x="802" y="474">Websites</text>
-  <text class="text" x="802" y="496">pages you watch</text>
+  <!-- Traffic between you and the app, as dots moving along the arrows -->
+  <circle class="packet packet-neutral" r="4">
+    <animateMotion dur="1.8s" repeatCount="indefinite"><mpath href="#f-you-app"/></animateMotion>
+    <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="1.8s" repeatCount="indefinite"/>
+  </circle>
+  <circle class="packet packet-neutral" r="4">
+    <animateMotion dur="2.3s" repeatCount="indefinite"><mpath href="#f-app-you"/></animateMotion>
+    <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="2.3s" repeatCount="indefinite"/>
+  </circle>
+  <circle class="packet packet-alert" r="4">
+    <animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#f-app-notifications"/></animateMotion>
+    <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="2.2s" repeatCount="indefinite"/>
+  </circle>
+  <circle class="packet packet-alert" r="4">
+    <animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#f-notifications-you"/></animateMotion>
+    <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="2.2s" repeatCount="indefinite"/>
+  </circle>
 </svg>

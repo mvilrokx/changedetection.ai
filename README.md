@@ -13,7 +13,7 @@ notification. It runs with Docker Compose on `localhost:9999`, or in a container
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.svg">
-  <img src="docs/architecture.svg" width="960"
+  <img src="docs/architecture.svg" width="1040"
     alt="Diagram of the parts. Your web browser uses the app, which holds the secrets. The app asks the Claude API
     to explore pages and judge changes, sends notifications, and drives Chromium. Chromium sits in a sandbox network
     and reaches websites only through a proxy. The app drops connections from the sandbox, and the proxy refuses
