@@ -1,9 +1,26 @@
 # Simplified Technical English (ASD-STE100) limits a descriptive sentence to 25 words. A longer one usually holds two
 # ideas; split it so that each sentence holds one. This replaces PlainLanguage.SentenceLength, which only suggests.
-extends: Std.Readability.SentenceLength
-message: "%d words in one sentence. Keep it to 25 or fewer: split it, one idea in each."
+#
+# A script rather than "extends: occurrence", because an occurrence alert covers only the sentence's first word. Vale
+# 3.29 hides the name at the start of a Go doc comment ("Show prints ...") and drops every alert inside it, so the first
+# sentence of nearly every doc comment went unchecked. This alert covers the whole sentence, which the hidden name can't.
+extends: script
+message: "Keep a sentence to 25 words or fewer: split it, one idea in each."
 level: error
-max: 25
+scope: sentence
+script: |
+  text := import("text")
+  fmt := import("fmt")
+  max := 25
+  matches := []
+  words := text.re_find(`\b\w+\b`, scope, -1)
+  if words != undefined && len(words) > max {
+    matches = append(matches, {
+      begin: 0,
+      end: len(scope),
+      message: fmt.sprintf("%d words in one sentence. Keep it to %d or fewer: split it, one idea in each.", len(words), max)
+    })
+  }
 
 tests:
   - name: fires
@@ -14,4 +31,25 @@ tests:
   - name: clean
     input: |
       The proxy refuses every connection to a private address. It logs the host and the port of each refusal.
+    want: ""
+  - name: fires on a Go doc comment that opens with the name it documents
+    format: go
+    input: |
+      // Show prints the value that the caller passes in, and it is written here as one very long sentence on purpose so
+      // that the plain English rule fires.
+      func Show() {}
+
+      // Package judge asks Claude Haiku small, structured questions about text taken from a monitored page: whether a
+      // changed extract still answers the question and what it now says, and whether a condition holds.
+      package judge
+
+    want: |
+      1:4:STE.DescriptionLength:28 words in one sentence. Keep it to 25 or fewer: split it, one idea in each.
+      5:4:STE.DescriptionLength:33 words in one sentence. Keep it to 25 or fewer: split it, one idea in each.
+  - name: clean Go doc comment
+    format: go
+    input: |
+      // Show prints the value that the caller passes in.
+      func Show() {}
+
     want: ""

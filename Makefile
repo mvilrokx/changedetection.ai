@@ -138,6 +138,7 @@ lint-docs:
 # Plain English in the docs and the Go comments, by the rules in .vale.ini. Errors fail the check; warnings only print.
 # --no-global keeps a personal Vale config out of it.
 lint-prose:
+	bin/vale test .vale/styles/STE
 	bin/vale --no-global $(PROSE_FILES)
 
 # Every combination of Compose files that the targets above and the README use. Compose reads compose.yaml's env_file,
