@@ -1,5 +1,7 @@
 package components
 
+import assets "changedetection/web"
+
 // Page is what every page's layout shows around its content.
 type Page struct {
 	Title   string
@@ -40,8 +42,9 @@ templ Layout(p Page) {
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<title>{ p.Title } · Website monitor</title>
 			<link rel="icon" href="data:,"/>
-			<link rel="stylesheet" href="/static/app.css"/>
-			<script type="module" src="/static/datastar.js"></script>
+			<link rel="preload" href={ assets.URL("fonts/inter-latin-wght-normal.woff2") } as="font" type="font/woff2" crossorigin/>
+			<link rel="stylesheet" href={ assets.URL("app.css") }/>
+			<script type="module" src={ assets.URL("datastar.js") }></script>
 		</head>
 		<body data-signals="{_toast: ''}" data-on:datastar-fetch={ toastExpr }>
 			<header class="top">

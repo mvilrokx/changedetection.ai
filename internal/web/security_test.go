@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	assets "changedetection/web"
 )
 
 var sandbox = netip.MustParsePrefix("172.30.0.0/24")
@@ -216,11 +218,53 @@ func TestStaticFilesAreServedFromTheEmbed(t *testing.T) {
 	}
 }
 
+func TestAVersionedStaticURLIsCachedForGood(t *testing.T) {
+	e := newEnv(t)
+	rec := e.do(t, http.MethodGet, assets.URL("app.css"), nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s: status %d, want 200", assets.URL("app.css"), rec.Code)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "public, max-age=31536000, immutable" {
+		t.Errorf("Cache-Control %q, want the file kept for a year", cc)
+	}
+}
+
+func TestAnUnversionedStaticURLIsCheckedEachTime(t *testing.T) {
+	e := newEnv(t)
+	for _, path := range []string{"/static/app.css", "/static/app.css?v=000000000000"} {
+		rec := e.do(t, http.MethodGet, path, nil)
+		if cc := rec.Header().Get("Cache-Control"); cc != "no-cache" {
+			t.Errorf("GET %s: Cache-Control %q, want no-cache", path, cc)
+		}
+		etag := rec.Header().Get("ETag")
+		if etag == "" {
+			t.Fatalf("GET %s: no ETag, so the browser can't check its copy cheaply", path)
+		}
+		req := newRequest(http.MethodGet, path, nil)
+		req.Host = testHost
+		req.Header.Set("If-None-Match", etag)
+		if rec := record(e.handler, req); rec.Code != http.StatusNotModified {
+			t.Errorf("GET %s with its own ETag: status %d, want 304", path, rec.Code)
+		}
+	}
+}
+
+// The font is preloaded with the stylesheet, not found only after it, so the text rarely paints in a fallback font.
+func TestPagesPreloadTheFont(t *testing.T) {
+	e := newEnv(t)
+	body := e.do(t, http.MethodGet, "/", nil).Body.String()
+	want := `<link rel="preload" href="` + assets.URL("fonts/inter-latin-wght-normal.woff2") +
+		`" as="font" type="font/woff2" crossorigin>`
+	if !strings.Contains(body, want) {
+		t.Errorf("the page doesn't contain %s", want)
+	}
+}
+
 func TestPagesLoadTheEmbeddedDatastarOnly(t *testing.T) {
 	e := newEnv(t)
 	body := e.do(t, http.MethodGet, "/", nil).Body.String()
-	if !strings.Contains(body, `<script type="module" src="/static/datastar.js">`) {
-		t.Error("the page doesn't load /static/datastar.js")
+	if want := `<script type="module" src="` + assets.URL("datastar.js") + `">`; !strings.Contains(body, want) {
+		t.Errorf("the page doesn't contain %s", want)
 	}
 	if strings.Contains(body, "cdn.") || strings.Contains(body, "https://") {
 		t.Error("the page refers to an outside URL; every asset must come from the app")
