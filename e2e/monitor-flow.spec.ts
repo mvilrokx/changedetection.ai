@@ -49,6 +49,13 @@ async function notifications(request: APIRequestContext): Promise<string[]> {
 }
 
 test('a monitor explores, starts, sees a change and notifies', async ({ page, request }) => {
+  // Chrome reports each thing the Content Security Policy blocks as a console error. Datastar's expressions must all
+  // run under the policy, so the test fails on any of them.
+  const blocked: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error' && msg.text().includes('Content Security Policy')) blocked.push(msg.text());
+  });
+
   // The monitor page swaps the feed out once the exploration ends, so record each step as it appears, and whether it
   // came over the live stream rather than in the page's first HTML.
   await page.addInitScript(() => {
@@ -144,4 +151,6 @@ test('a monitor explores, starts, sees a change and notifies', async ({ page, re
     await rowAction('Delete');
     await expect(row).toHaveCount(0);
   });
+
+  expect(blocked, 'the Content Security Policy blocked something').toEqual([]);
 });

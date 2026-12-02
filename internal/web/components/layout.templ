@@ -36,7 +36,8 @@ const toastExpr = `$_toast = evt.detail.type == 'error'` +
 
 templ Layout(p Page) {
 	<!DOCTYPE html>
-	<html lang="en">
+	// Datastar reads the nonce, removes the attribute, and tags the scripts it compiles with it.
+	<html lang="en" data-nonce={ templ.GetNonce(ctx) }>
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
