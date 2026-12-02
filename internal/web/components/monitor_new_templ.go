@@ -40,7 +40,7 @@ func NewMonitorPage(p Page) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<section class=\"card narrow\"><h1>New monitor</h1><p class=\"hint\">Ask a question about a web page. Claude explores the page once and writes a recipe that reads the answer. After you confirm, the app runs the recipe on a schedule and tells you when the answer changes.</p><form id=\"new-monitor\" class=\"form\" novalidate data-signals=\"{question: '', url: ''}\" data-on:submit=\"@post('/monitors')\"><label for=\"question\">Question</label> <input id=\"question\" type=\"text\" data-bind:question autocomplete=\"off\" placeholder=\"Is the Firewalla Gold Pro in stock?\"> <label for=\"url\">Page URL</label> <input id=\"url\" type=\"url\" data-bind:url autocomplete=\"off\" placeholder=\"https://firewalla.com/products/gold-pro\">")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"narrow\"><div class=\"page-head\"><div><h1>Ask a question</h1><p class=\"intro\">Ask about a web page. Claude explores the page once and works out how to read the answer. After you confirm it, the app checks the page on a schedule, without AI, and tells you when the answer changes.</p></div></div><form id=\"new-monitor\" class=\"card\" novalidate data-signals=\"{question: '', url: ''}\" data-on:submit=\"@post('/monitors')\"><div class=\"field\"><label for=\"question\">Question</label> <input class=\"input\" id=\"question\" type=\"text\" data-bind:question autocomplete=\"off\" placeholder=\"Is the Firewalla Gold Pro in stock?\"><p class=\"hint\">A yes-or-no question works best, such as whether something is in stock or on sale.</p></div><div class=\"field\"><label for=\"url\">Page URL</label> <input class=\"input\" id=\"url\" type=\"url\" data-bind:url autocomplete=\"off\" placeholder=\"https://firewalla.com/products/gold-pro\"><p class=\"hint\">The page that shows the answer. Pages behind a login can't be monitored.</p></div><div class=\"form-foot\"><div class=\"foot-note\"><span class=\"hint\">Exploring uses AI, so it counts toward this month's budget.</span>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -48,7 +48,15 @@ func NewMonitorPage(p Page) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "<div class=\"actions\"><button type=\"submit\" class=\"primary\">Explore</button></div></form></section>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</div><button type=\"submit\" class=\"btn btn-primary\">")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = icon("search").Render(ctx, templ_7745c5c3_Buffer)
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, " Explore the page</button></div></form></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
