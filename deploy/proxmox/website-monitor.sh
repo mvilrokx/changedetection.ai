@@ -157,7 +157,8 @@ wait_for_network
 ok "Created container ${ctid}"
 
 info "Installing curl in the container"
-pct exec "${ctid}" -- bash -c \
+# pct exec passes on this shell's locale, which the container may lack. With C.UTF-8, apt doesn't warn about it.
+pct exec "${ctid}" -- env LC_ALL=C.UTF-8 bash -c \
   'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates >/dev/null'
 
 info "Downloading and installing the newest release"

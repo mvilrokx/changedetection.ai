@@ -4,6 +4,9 @@
 # On a first install, ANTHROPIC_API_KEY in the environment goes into the settings file. Empty is allowed: the app then
 # runs with AI features off.
 set -euo pipefail
+# The caller's locale, such as en_US.UTF-8 from pct exec, may not exist in the container, and apt's tools warn about
+# it. Every Debian system has C.UTF-8.
+export LC_ALL=C.UTF-8
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 lib=/usr/local/lib/website-monitor
