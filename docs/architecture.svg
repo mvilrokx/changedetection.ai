@@ -58,13 +58,7 @@
     .head-ai { fill: #6366f1; }
     .head-page { fill: #0d9488; }
     .head-alert { fill: #16a34a; }
-    .packet-neutral { fill: #6e7781; }
-    .packet-ai { fill: #6366f1; }
-    .packet-page { fill: #0d9488; }
-    .packet-alert { fill: #16a34a; }
-    .packet-refused { fill: #dc2626; }
     .legend { font: 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #59636e; }
-    @media (prefers-reduced-motion: reduce) { .packet { display: none; } }
   </style>
   <defs>
     <pattern id="grid" width="18" height="18" patternUnits="userSpaceOnUse">
@@ -211,35 +205,6 @@
       <path class="flow-refused" d="M494,0 H520"/>
       <text class="legend" x="528" y="4.5">refused</text>
     </g>
-    <!-- Traffic, as dots moving along the arrows -->
-    <circle class="packet packet-ai" r="4">
-      <animateMotion dur="2s" repeatCount="indefinite"><mpath href="#f-app-claude"/></animateMotion>
-      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="2s" repeatCount="indefinite"/>
-    </circle>
-    <circle class="packet packet-ai" r="4">
-      <animateMotion dur="2.6s" repeatCount="indefinite"><mpath href="#f-claude-app"/></animateMotion>
-      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="2.6s" repeatCount="indefinite"/>
-    </circle>
-    <circle class="packet packet-page" r="4">
-      <animateMotion dur="2.4s" repeatCount="indefinite"><mpath href="#f-app-chromium"/></animateMotion>
-      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="2.4s" repeatCount="indefinite"/>
-    </circle>
-    <circle class="packet packet-page" r="4">
-      <animateMotion dur="1.6s" repeatCount="indefinite"><mpath href="#f-chromium-proxy"/></animateMotion>
-      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="1.6s" repeatCount="indefinite"/>
-    </circle>
-    <circle class="packet packet-page" r="4">
-      <animateMotion dur="1.9s" repeatCount="indefinite"><mpath href="#f-proxy-websites"/></animateMotion>
-      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="1.9s" repeatCount="indefinite"/>
-    </circle>
-    <circle class="packet packet-refused" r="4">
-      <animateMotion dur="2.8s" repeatCount="indefinite"><mpath href="#f-chromium-app"/></animateMotion>
-      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.75;1" dur="2.8s" repeatCount="indefinite"/>
-    </circle>
-    <circle class="packet packet-refused" r="4">
-      <animateMotion dur="2.1s" repeatCount="indefinite"><mpath href="#f-proxy-network"/></animateMotion>
-      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.75;1" dur="2.1s" repeatCount="indefinite"/>
-    </circle>
   </g>
 
   <!-- You -->
@@ -276,21 +241,4 @@
   <text class="label label-alert" x="254" y="410" text-anchor="middle">sends alerts</text>
   <text class="label label-alert" x="124" y="353">to your phone</text>
 
-  <!-- Traffic between you and the app, as dots moving along the arrows -->
-  <circle class="packet packet-neutral" r="4">
-    <animateMotion dur="1.8s" repeatCount="indefinite"><mpath href="#f-you-app"/></animateMotion>
-    <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="1.8s" repeatCount="indefinite"/>
-  </circle>
-  <circle class="packet packet-neutral" r="4">
-    <animateMotion dur="2.3s" repeatCount="indefinite"><mpath href="#f-app-you"/></animateMotion>
-    <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="2.3s" repeatCount="indefinite"/>
-  </circle>
-  <circle class="packet packet-alert" r="4">
-    <animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#f-app-notifications"/></animateMotion>
-    <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="2.2s" repeatCount="indefinite"/>
-  </circle>
-  <circle class="packet packet-alert" r="4">
-    <animateMotion dur="2.2s" repeatCount="indefinite"><mpath href="#f-notifications-you"/></animateMotion>
-    <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="2.2s" repeatCount="indefinite"/>
-  </circle>
 </svg>
