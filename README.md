@@ -6,7 +6,8 @@
 A self-hosted web app that uses artificial intelligence (AI) to watch web pages for you. You ask a plain-language
 question about a page, such as "Is this product in stock?". Claude explores the page once in a locked-down Chromium
 and writes a recipe. Scheduled checks then run the recipe without a model. When the answer changes, the app sends you a
-notification. It runs with Docker Compose on `localhost:9999`.
+notification. It runs with Docker Compose on `localhost:9999`, or in a container on Proxmox: see
+[On Proxmox](#on-proxmox).
 
 ## Requirements
 
@@ -74,6 +75,50 @@ docker run --rm -v monitor_data:/data -v "$PWD":/backup alpine tar xzf /backup/m
 make up
 ```
 
+## On Proxmox
+
+The monitor can also run in a Linux container (LXC) on Proxmox, without Docker. One command creates the container
+and installs everything, in the style of the [community-scripts.org](https://community-scripts.org/) scripts. Run it
+as root in the Proxmox shell:
+
+```sh
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/mvilrokx/changedetection.ai/main/deploy/proxmox/website-monitor.sh)"
+```
+
+It asks whether to keep the default settings or change them, and asks for your Claude API key. The defaults are 2 CPU
+cores, 3 GB of memory, an 8 GB disk and an automatic address on `vmbr0`. The script then does these steps:
+
+1. It creates an unprivileged Debian 13 container with nesting on, because Chromium's sandbox needs it.
+2. It downloads the newest release from GitHub and runs its `install.sh` in the container.
+3. It prints the address to open, such as `http://192.168.1.50:9999`.
+
+The UI has no login, so anyone on your local network can use it.
+
+- **Settings:** `/etc/website-monitor/website-monitor.env` in the container holds the API key and `UI_HOSTS`, the
+  addresses the UI answers to. After a change, run `systemctl restart website-monitor`.
+- **A new address:** if the container's address changes, the UI answers "This app answers only to …". Add the new
+  address to `UI_HOSTS`, or give the container a fixed address, for example with a reservation in your router.
+- **Updates:** open the container's console and run `update`. It installs the newest release and Chromium's security
+  fixes, and keeps your settings and data.
+- **Data:** the database and screenshots are in `/var/lib/website-monitor`. A Proxmox backup of the container
+  includes them.
+- **Logs:** `journalctl -u website-monitor`, and `-u website-monitor-browser` or `-u website-monitor-proxy` for the
+  other two services.
+
+The container builds the same walls around the browser as Docker does, from Linux parts:
+
+- A firewall rule lets Chromium's user connect to the proxy and nothing else. The proxy refuses private addresses.
+- The app, the proxy and Chromium run as separate users. The browser's user can't read the API key or the data.
+- systemd's sandbox settings take the place of the containers' hardening.
+- IPv6 is off. On many home networks, devices have public IPv6 addresses, which the proxy would allow.
+
+`/usr/local/lib/website-monitor/check-isolation.sh` tests each wall, and the installer runs it after each install and
+update. Compared with Docker, there is one layer fewer. An exploit that escapes Chromium's sandbox lands as the
+browser's user, in the same container as the app. To read the API key, it then needs a second exploit for root.
+
+To publish a release, push a tag such as `v0.1.0`. The release workflow then builds the archives that the installer
+and `update` download.
+
 ## On a machine with a public IP
 
 On a VPS, or any host whose own address is public, set `PROXY_DENY_CIDRS` in `.env` to that address, for example
@@ -120,7 +165,8 @@ is a proxy that allows ports 80 and 443 to public addresses only. As a result, p
 local area network (LAN) or the metadata services of cloud providers. The app drops every connection from the browser's
 network, so a compromised browser can't use the UI. The app is the only container with secrets: the API key, and the
 notification URLs in its database. The UI has no login. It listens on 127.0.0.1 only. It answers only requests
-addressed to `localhost` or `127.0.0.1` on its port, so other machines and other websites can't use it.
+addressed to `localhost` or `127.0.0.1` on its port, so other machines and other websites can't use it. In a container
+on Proxmox, separate Linux users and a rule in its firewall make these walls instead: see [On Proxmox](#on-proxmox).
 
 ## Design
 
