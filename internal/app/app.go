@@ -88,7 +88,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 		Out:           lineLogger{log: logger},
 		Now:           time.Now,
 	})
-	notifier := notify.New(st, bus, notify.ShoutrrrSender{}, budget, ledger, clock)
+	notifier := notify.New(st, bus, notify.ShoutrrrSender{}, budget, ledger, clock, appURL(cfg))
 	sched := scheduler.New(br, st.Q(), notifier, clock, logger)
 	runner := monitor.BrowserRunner{Browser: br, Logger: logger}
 	svc := monitor.New(st, bus, runner, judge.New(client, aiGate, ledger), explorer, sched,

@@ -51,7 +51,10 @@ func TestShoutrrrSenderSendsTitleAndMessage(t *testing.T) {
 	defer srv.Close()
 
 	url := "generic://" + strings.TrimPrefix(srv.URL, "http://") + "/hook?template=json&disabletls=yes"
-	if err := (ShoutrrrSender{}).Send(url, "Gold Pro in stock", "It is in stock now."); err != nil {
+	if err := (ShoutrrrSender{}).Send(
+		url,
+		Message{Title: "Gold Pro in stock", Body: "It is in stock now."},
+	); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 
@@ -66,9 +69,48 @@ func TestShoutrrrSenderReturnsTheFailure(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	err := (ShoutrrrSender{}).Send("generic+"+srv.URL+"/hook", "t", "m")
+	err := (ShoutrrrSender{}).Send("generic+"+srv.URL+"/hook", Message{Title: "t", Body: "m"})
 
 	if err == nil || !strings.Contains(err.Error(), "500") {
 		t.Errorf("Send to a server answering 500 = %v, want an error naming the status", err)
+	}
+}
+
+// ntfy opens the page when the alert is tapped, and offers a button that opens the monitor in the app.
+func TestShoutrrrSenderMakesAnNtfyAlertOpenThePage(t *testing.T) {
+	var click, actions, title string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		click, actions, title = r.Header.Get("Click"), r.Header.Get("Actions"), r.Header.Get("Title")
+		_, _ = w.Write([]byte(`{"id":"x","event":"message"}`))
+	}))
+	defer srv.Close()
+
+	url := "ntfy://" + strings.TrimPrefix(srv.URL, "http://") + "/alerts?scheme=http"
+	err := (ShoutrrrSender{}).Send(url, Message{
+		Title: "Gold Pro in stock", Body: "It is in stock now.",
+		Page: "https://firewalla.com/products/gold-pro", App: "http://192.168.1.50:9999/monitors/3",
+	})
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+
+	if title != "Gold Pro in stock" || click != "https://firewalla.com/products/gold-pro" ||
+		actions != "view, Open in the app, http://192.168.1.50:9999/monitors/3" {
+		t.Errorf("ntfy got Title %q, Click %q, Actions %q; want the title, the page and an app button",
+			title, click, actions)
+	}
+}
+
+// Other services get the title and the message as before: the page's address is no setting of theirs.
+func TestShoutrrrSenderLeavesTheLinksOutForOtherServices(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer srv.Close()
+
+	url := "generic://" + strings.TrimPrefix(srv.URL, "http://") + "/hook?template=json&disabletls=yes"
+	err := (ShoutrrrSender{}).Send(url, Message{
+		Title: "t", Body: "m", Page: "https://firewalla.com/", App: "http://192.168.1.50:9999/monitors/3",
+	})
+	if err != nil {
+		t.Errorf("Send to a generic webhook with links = %v, want nil", err)
 	}
 }

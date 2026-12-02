@@ -72,6 +72,16 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	return cfg, nil
 }
 
+// appURL is where alerts link to the app: the first of UI_HOSTS, which other devices such as a phone can reach, or
+// localhost without them.
+func appURL(cfg Config) string {
+	host := "localhost"
+	if len(cfg.UIHosts) > 0 {
+		host = cfg.UIHosts[0]
+	}
+	return "http://" + net.JoinHostPort(host, strconv.Itoa(cfg.PublicPort))
+}
+
 func uiHosts(list string) ([]string, error) {
 	var hosts []string
 	for h := range strings.SplitSeq(list, ",") {

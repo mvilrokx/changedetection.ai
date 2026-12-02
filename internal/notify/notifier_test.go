@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -19,11 +20,22 @@ import (
 
 var t0 = time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
 
+const (
+	// appURL is where the app's UI answers, which alerts link to.
+	appURL      = "http://192.168.1.50:9999"
+	goldProPage = "https://firewalla.com/products/gold-pro"
+)
+
+func itoa(id int64) string { return strconv.FormatInt(id, 10) }
+
 type fakeClock struct{ t time.Time }
 
 func (c *fakeClock) Now() time.Time { return c.t }
 
-type sendCall struct{ url, title, message string }
+type sendCall struct {
+	url string
+	msg Message
+}
 
 // fakeSender records every send and fails the URLs in failing.
 type fakeSender struct {
@@ -31,8 +43,8 @@ type fakeSender struct {
 	failing map[string]error
 }
 
-func (f *fakeSender) Send(url, title, message string) error {
-	f.calls = append(f.calls, sendCall{url, title, message})
+func (f *fakeSender) Send(url string, msg Message) error {
+	f.calls = append(f.calls, sendCall{url, msg})
 	return f.failing[url]
 }
 
@@ -73,7 +85,7 @@ func (h *harness) open() {
 	h.t.Cleanup(unsubscribe)
 	h.events = ch
 	h.ledger = spend.NewLedger(st, h.clock.Now, h.bus, slog.New(slog.NewTextHandler(h.t.Output(), nil)))
-	h.n = New(st, h.bus, h.sender, spend.NewGate(h.ledger, h.clock.Now), h.ledger, h.clock)
+	h.n = New(st, h.bus, h.sender, spend.NewGate(h.ledger, h.clock.Now), h.ledger, h.clock, appURL)
 }
 
 func (h *harness) restart() {
@@ -99,7 +111,7 @@ func (h *harness) createMonitor(override string) int64 {
 	ctx := context.Background()
 	q := h.store.Q()
 	m, err := q.CreateMonitor(ctx, db.CreateMonitorParams{
-		Question: "Is the Gold Pro in stock?", StartUrl: "https://firewalla.com/products/gold-pro",
+		Question: "Is the Gold Pro in stock?", StartUrl: goldProPage,
 		Site: "firewalla.com", CreatedAt: ts(t0.Add(-time.Hour)),
 	})
 	if err != nil {
@@ -205,10 +217,13 @@ func TestDeliverDueSendsToEveryDefaultURL(t *testing.T) {
 
 	h.deliverDue()
 
-	want := []sendCall{
-		{"ntfy://ntfy.sh/a", "Gold Pro: in stock", "The Gold Pro is in stock."},
-		{"generic+https://example.com/hook", "Gold Pro: in stock", "The Gold Pro is in stock."},
+	msg := Message{
+		Title: "Gold Pro: in stock",
+		Body:  "The Gold Pro is in stock.",
+		Page:  goldProPage,
+		App:   appURL + "/monitors/" + itoa(m),
 	}
+	want := []sendCall{{"ntfy://ntfy.sh/a", msg}, {"generic+https://example.com/hook", msg}}
 	if !slices.Equal(h.sender.calls, want) {
 		t.Errorf("sent %v, want %v", h.sender.calls, want)
 	}
@@ -247,6 +262,10 @@ func TestDeliverDueBudgetNotificationUsesTheDefaults(t *testing.T) {
 
 	if got, want := h.sentURLs(), []string{"ntfy://ntfy.sh/default"}; !slices.Equal(got, want) {
 		t.Errorf("sent to %v, want %v", got, want)
+	}
+	// It isn't about one monitor, so it links to no page.
+	if msg := h.sender.calls[0].msg; msg.Page != "" || msg.App != "" {
+		t.Errorf("budget alert links to page %q and app %q, want neither", msg.Page, msg.App)
 	}
 	assertDelivery(t, h.get(id), "sent", 1, "", "")
 	if got := h.notificationEvents(); !slices.Equal(got, []int64{0}) {
@@ -409,7 +428,7 @@ func TestSendTestDeliversOnceWithoutARow(t *testing.T) {
 	}
 
 	if len(h.sender.calls) != 1 || h.sender.calls[0].url != "ntfy://ntfy.sh/a" ||
-		!strings.Contains(h.sender.calls[0].message, "Test from your website monitor") {
+		!strings.Contains(h.sender.calls[0].msg.Body, "Test from your website monitor") {
 		t.Errorf("sent %v, want one test message to ntfy://ntfy.sh/a", h.sender.calls)
 	}
 	// A fresh store numbers its first row 1, so no row 1 means no row at all.

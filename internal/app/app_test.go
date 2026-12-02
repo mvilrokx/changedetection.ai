@@ -207,3 +207,19 @@ func TestRunFailsOnADatabaseItCantMigrate(t *testing.T) {
 		t.Errorf("Run on a file that isn't a database = %v, want an error about the migration", err)
 	}
 }
+
+func TestAlertsLinkToTheFirstUIHost(t *testing.T) {
+	for _, c := range []struct {
+		hosts []string
+		want  string
+	}{
+		{[]string{"192.168.1.50", "website-monitor"}, "http://192.168.1.50:8080"},
+		{[]string{"fd00::5"}, "http://[fd00::5]:8080"},
+		// Without UI_HOSTS, the UI answers only on this machine.
+		{nil, "http://localhost:8080"},
+	} {
+		if got := appURL(Config{PublicPort: 8080, UIHosts: c.hosts}); got != c.want {
+			t.Errorf("appURL with UI_HOSTS %v = %q, want %q", c.hosts, got, c.want)
+		}
+	}
+}

@@ -183,7 +183,7 @@ type fakeSender struct {
 	urls []string
 }
 
-func (f *fakeSender) Send(url, _, _ string) error {
+func (f *fakeSender) Send(url string, _ notify.Message) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.urls = append(f.urls, url)
@@ -228,7 +228,7 @@ func newEnv(t *testing.T) *testEnv {
 		t.Fatal(err)
 	}
 	sender := &fakeSender{}
-	notifier := notify.New(st, bus.Bus, sender, spend.NewGate(ledger, clock.Now), ledger, clock)
+	notifier := notify.New(st, bus.Bus, sender, spend.NewGate(ledger, clock.Now), ledger, clock, "")
 	s := New(Options{
 		PublicPort: 9999, Store: st.Q(), Spend: ledger, Actions: actions, Bus: bus, Health: health, Clock: clock,
 		ScreenshotDir: screenshots, Notifier: notifier, Logger: testLogger(t),

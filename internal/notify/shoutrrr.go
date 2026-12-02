@@ -11,22 +11,39 @@ import (
 	"github.com/containrrr/shoutrrr/pkg/types"
 )
 
+// Message is one notification as a service shows it.
+type Message struct {
+	Title, Body string
+	// Page is the monitored page, which tapping the notification opens. App is the monitor in the app, which a button
+	// opens. Both are empty when the notification isn't about one monitor, and only ntfy shows them.
+	Page, App string
+}
+
 // Sender delivers one message to one notification URL.
 type Sender interface {
-	Send(url, title, message string) error
+	Send(url string, msg Message) error
 }
 
 // ShoutrrrSender is the production Sender. Its errors aren't redacted: the Notifier redacts them.
 type ShoutrrrSender struct{}
 
-func (ShoutrrrSender) Send(url, title, message string) error {
+func (ShoutrrrSender) Send(url string, msg Message) error {
 	sender, err := router.New(nil, url)
 	if err != nil {
 		return err
 	}
 	params := types.Params{}
-	params.SetTitle(title)
-	return errors.Join(sender.Send(message, &params)...)
+	params.SetTitle(msg.Title)
+	// Each service takes only its own settings, so the links go to ntfy alone.
+	if strings.HasPrefix(url, "ntfy://") {
+		if msg.Page != "" {
+			params["click"] = msg.Page
+		}
+		if msg.App != "" {
+			params["actions"] = "view, Open in the app, " + msg.App
+		}
+	}
+	return errors.Join(sender.Send(msg.Body, &params)...)
 }
 
 // ValidateURL reports whether shoutrrr can build a sender for url, without sending anything. Its error is redacted,
