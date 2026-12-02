@@ -59,7 +59,7 @@ var errBrowserLost = errors.New("lost the connection to the browser")
 // change an extract. The main document must be on the session's site.
 func (s *Session) RunRecipe(ctx context.Context, r Recipe) RecipeOutcome {
 	// chromedp ends the tab's context when the connection to the browser is lost. The run ends with it, so that a
-	// wait between attempts ends too and the outcome names the loss.
+	// wait between tries ends too and the outcome names the loss.
 	work, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	defer context.AfterFunc(s.tabCtx, func() { cancel(errBrowserLost) })()
@@ -73,13 +73,14 @@ func (s *Session) RunRecipe(ctx context.Context, r Recipe) RecipeOutcome {
 		return interrupted(ctx, work, err)
 	}
 	// A navigation that failed before it committed leaves the fresh tab on about:blank.
-	if url := documentURL(frame); url != "about:blank" && !s.site.Allows(url) {
+	if url := documentURL(frame); url != blankPage && !s.site.Allows(url) {
 		return RecipeOutcome{Kind: RecipeFailure, Err: "redirected off the site to " + url}
 	}
 	switch {
-	case status == http.StatusForbidden || status == http.StatusTooManyRequests || status >= 500:
+	case status == http.StatusForbidden || status == http.StatusTooManyRequests ||
+		status >= http.StatusInternalServerError:
 		return RecipeOutcome{Kind: Transient, Err: statusText(status)}
-	case status >= 400:
+	case status >= http.StatusBadRequest:
 		return RecipeOutcome{Kind: RecipeFailure, Err: statusText(status)}
 	}
 	if errorText != "" {
@@ -106,10 +107,15 @@ func (s *Session) extract(ctx, work context.Context, js string) RecipeOutcome {
 		}
 		if time.Now().After(deadline) {
 			if err != nil {
-				return RecipeOutcome{Kind: RecipeFailure,
-					Err: fmt.Sprintf("extract_js kept failing for %s: %v", recipeExtractWindow, err)}
+				return RecipeOutcome{
+					Kind: RecipeFailure,
+					Err:  fmt.Sprintf("extract_js kept failing for %s: %v", recipeExtractWindow, err),
+				}
 			}
-			return RecipeOutcome{Kind: RecipeFailure, Err: fmt.Sprintf("extract_js returned nothing for %s", recipeExtractWindow)}
+			return RecipeOutcome{
+				Kind: RecipeFailure,
+				Err:  fmt.Sprintf("extract_js returned nothing for %s", recipeExtractWindow),
+			}
 		}
 		if err := sleep(work, recipeRetryEvery); err != nil {
 			return interrupted(ctx, work, err)
@@ -145,35 +151,10 @@ func (s *Session) loadDocument(ctx context.Context, url string) (int64, string, 
 	if err != nil {
 		return 0, "", causeOf(ctx, err)
 	}
-	// Events can arrive before Page.navigate returns the loader ID that picks out this navigation's, so they are
-	// kept by loader. A redirect stays in the same loader, and only its final response raises responseReceived.
-	var (
-		mu       sync.Mutex
-		statuses = map[cdp.LoaderID]int64{}
-		ready    = map[cdp.LoaderID]bool{}
-		changed  = make(chan struct{}, 1)
-	)
+	loads := newDocumentLoads(frame.ID)
 	listenCtx, stopListening := context.WithCancel(s.tabCtx)
 	defer stopListening()
-	err = chromedp.Listen(listenCtx, func(ev any) {
-		mu.Lock()
-		defer mu.Unlock()
-		switch ev := ev.(type) {
-		case *network.EventResponseReceived:
-			if ev.FrameID == frame.ID && ev.Type == network.ResourceTypeDocument {
-				statuses[ev.LoaderID] = ev.Response.Status
-			}
-		case *page.EventLifecycleEvent:
-			if ev.FrameID == frame.ID && ev.Name == "DOMContentLoaded" {
-				ready[ev.LoaderID] = true
-				select {
-				case changed <- struct{}{}:
-				default:
-				}
-			}
-		}
-	})
-	if err != nil {
+	if err = chromedp.Listen(listenCtx, loads.record); err != nil {
 		return 0, "", causeOf(ctx, err)
 	}
 
@@ -183,20 +164,68 @@ func (s *Session) loadDocument(ctx context.Context, url string) (int64, string, 
 	}
 	loaderID, errorText := nav.LoaderID, nav.ErrorText
 	for {
-		mu.Lock()
-		status, done := statuses[loaderID], ready[loaderID]
-		mu.Unlock()
+		status, done := loads.of(loaderID)
 		// A failed navigation never reaches DOMContentLoaded, but its response, as for an HTTP error with no body,
 		// arrived before Page.navigate returned.
 		if done || errorText != "" {
 			return status, errorText, nil
 		}
 		select {
-		case <-changed:
+		case <-loads.changed:
 		case <-ctx.Done():
 			return 0, "", context.Cause(ctx)
 		}
 	}
+}
+
+// documentLoads records, by loader, the final response status and the DOMContentLoaded of documents loading in one
+// frame. Events can arrive before Page.navigate returns the loader ID that picks out this navigation's, so they are
+// kept by loader. A redirect stays in the same loader, and only its final response raises responseReceived.
+type documentLoads struct {
+	frameID cdp.FrameID
+	// changed has a value waiting when a document has reached DOMContentLoaded since it was last received from.
+	changed chan struct{}
+
+	mu       sync.Mutex
+	statuses map[cdp.LoaderID]int64
+	ready    map[cdp.LoaderID]bool
+}
+
+func newDocumentLoads(frameID cdp.FrameID) *documentLoads {
+	return &documentLoads{
+		frameID:  frameID,
+		changed:  make(chan struct{}, 1),
+		statuses: map[cdp.LoaderID]int64{},
+		ready:    map[cdp.LoaderID]bool{},
+	}
+}
+
+// record is the chromedp listener that keeps the frame's document responses and DOMContentLoaded events.
+func (d *documentLoads) record(ev any) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	switch ev := ev.(type) {
+	case *network.EventResponseReceived:
+		if ev.FrameID == d.frameID && ev.Type == network.ResourceTypeDocument {
+			d.statuses[ev.LoaderID] = ev.Response.Status
+		}
+	case *page.EventLifecycleEvent:
+		if ev.FrameID == d.frameID && ev.Name == "DOMContentLoaded" {
+			d.ready[ev.LoaderID] = true
+			select {
+			case d.changed <- struct{}{}:
+			default:
+			}
+		}
+	}
+}
+
+// of returns the status of loaderID's final response, 0 if none has arrived, and whether its document has reached
+// DOMContentLoaded.
+func (d *documentLoads) of(loaderID cdp.LoaderID) (int64, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.statuses[loaderID], d.ready[loaderID]
 }
 
 // causeOf returns why ctx ended when err came from that, and err otherwise.

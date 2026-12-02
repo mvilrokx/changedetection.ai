@@ -105,3 +105,6 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
 )
+
+// npm packages can ship Go code (eslint's dependency flatted does), which ./... would otherwise build, test and lint.
+ignore ./e2e/node_modules

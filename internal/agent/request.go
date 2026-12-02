@@ -73,16 +73,20 @@ func browserToolset() anthropic.BetaBrowserToolset20260801Param {
 	}}
 }
 
-// reportTool is report_result. Strict tools don't support minimum, so the interval's range is checked in code, and
-// recipe is nullable because only an answered exploration has one.
+// reportTool is report_result. Strict tools don't support minimum, so the interval's range is checked in code. The
+// recipe property is nullable because only an answered exploration has one.
+//
+//nolint:goconst // A JSON schema reads best with its keywords, such as "type" and "description", written out.
 func reportTool() anthropic.BetaToolParam {
 	str := func(description string) map[string]any {
 		return map[string]any{"type": "string", "description": description}
 	}
 	return anthropic.BetaToolParam{
-		Name:        reportToolName,
-		Description: anthropic.String("Report how the exploration ended: the answer and the recipe, or why there is no answer. This finishes the exploration."),
-		Strict:      anthropic.Bool(true),
+		Name: reportToolName,
+		Description: anthropic.String(
+			"Report how the exploration ended: the answer and the recipe, or why there is no answer. This finishes the exploration.",
+		),
+		Strict: anthropic.Bool(true),
 		InputSchema: anthropic.BetaToolInputSchemaParam{
 			Properties: map[string]any{
 				"outcome": map[string]any{
@@ -103,8 +107,10 @@ func reportTool() anthropic.BetaToolParam {
 						map[string]any{
 							"type": "object",
 							"properties": map[string]any{
-								"url":        str("The page to load: an absolute http(s) URL on the site."),
-								"extract_js": str("A JavaScript expression that returns a short string once the page has loaded."),
+								"url": str("The page to load: an absolute http(s) URL on the site."),
+								"extract_js": str(
+									"A JavaScript expression that returns a short string once the page has loaded.",
+								),
 							},
 							"required":             []string{"url", "extract_js"},
 							"additionalProperties": false,
@@ -112,8 +118,11 @@ func reportTool() anthropic.BetaToolParam {
 						map[string]any{"type": "null"},
 					},
 				},
-				"interval_minutes": map[string]any{"type": "integer", "description": "How often to check, in minutes. At least 5."},
-				"interval_reason":  str("Why that interval suits this page."),
+				"interval_minutes": map[string]any{
+					"type":        "integer",
+					"description": "How often to check, in minutes. At least 5.",
+				},
+				"interval_reason": str("Why that interval suits this page."),
 			},
 			Required: []string{
 				"outcome", "answer", "condition", "condition_met", "recipe", "interval_minutes", "interval_reason",

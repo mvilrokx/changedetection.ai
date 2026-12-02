@@ -13,6 +13,8 @@ const (
 	notificationStale = "stale"
 
 	minStaleAfter = 24 * time.Hour
+	// staleAfterIntervals is how many intervals without a success make a monitor stale, when that is over a day.
+	staleAfterIntervals = 3
 )
 
 // CheckStale flags each active monitor whose routine checks haven't succeeded for max(24 h, 3 × interval), and sends
@@ -31,7 +33,7 @@ func (s *Service) CheckStale(ctx context.Context) error {
 		}
 		interval := time.Duration(m.IntervalMinutes.Int64) * time.Minute
 		quiet := now.Sub(since)
-		if quiet < max(minStaleAfter, 3*interval) {
+		if quiet < max(minStaleAfter, staleAfterIntervals*interval) {
 			continue
 		}
 		if err := s.store.Q().MarkStale(ctx, m.ID); err != nil {

@@ -44,14 +44,20 @@ func (h *harness) lastCheck(monitorID int64) db.Check {
 	}
 	c := cs[0]
 	if c.Kind != "routine" || c.StartedAt != ts(t0) || c.FinishedAt.String != ts(t0) || !c.Outcome.Valid {
-		h.t.Errorf("check kind=%q started_at=%q finished_at=%v outcome=%v, want a routine check started and finished at %s",
-			c.Kind, c.StartedAt, c.FinishedAt, c.Outcome, ts(t0))
+		h.t.Errorf(
+			"check kind=%q started_at=%q finished_at=%v outcome=%v, want a routine check started and finished at %s",
+			c.Kind,
+			c.StartedAt,
+			c.FinishedAt,
+			c.Outcome,
+			ts(t0),
+		)
 	}
 	return c
 }
 
-// wantScheduled checks what every routine check must leave behind: the next check time from the injected jitter, and
-// the started and finished events around whatever else was published.
+// wantScheduled checks what every routine check must leave behind. These are the next check time from the injected
+// jitter, and the started and finished events around whatever else was published.
 func (h *harness) wantScheduled(m db.Monitor) {
 	h.t.Helper()
 	if got := h.monitor(m.ID).NextCheckAt.String; got != wantNextCheckAt {
@@ -87,7 +93,13 @@ func TestRoutineCheckUnchanged(t *testing.T) {
 	wantSite := []policy.Site{{Domain: "firewalla.com"}}
 	wantRecipe := []browser.Recipe{{URL: recipeURL, ExtractJS: recipeJS}}
 	if !slices.Equal(h.runner.sites, wantSite) || !slices.Equal(h.runner.recipes, wantRecipe) {
-		t.Errorf("RunRecipe got sites %v and recipes %v, want %v and %v", h.runner.sites, h.runner.recipes, wantSite, wantRecipe)
+		t.Errorf(
+			"RunRecipe got sites %v and recipes %v, want %v and %v",
+			h.runner.sites,
+			h.runner.recipes,
+			wantSite,
+			wantRecipe,
+		)
 	}
 	h.wantScheduled(m)
 }
@@ -104,8 +116,13 @@ func TestRoutineCheckChangedButSecondRunDiffers(t *testing.T) {
 
 			c := h.routineCheck(m)
 
-			if c.Outcome.String != "transient_error" || !strings.Contains(c.Error.String, "page still loading or flapping") {
-				t.Errorf("outcome=%v error=%v, want transient_error, page still loading or flapping", c.Outcome, c.Error)
+			if c.Outcome.String != "transient_error" ||
+				!strings.Contains(c.Error.String, "page still loading or flapping") {
+				t.Errorf(
+					"outcome=%v error=%v, want transient_error, page still loading or flapping",
+					c.Outcome,
+					c.Error,
+				)
 			}
 			if len(h.judge.changeCalls) != 0 {
 				t.Errorf("JudgeChange called %d times, want 0", len(h.judge.changeCalls))
@@ -141,11 +158,17 @@ func TestRoutineCheckChangedAndConfirmedIsJudgedAndApplied(t *testing.T) {
 		t.Errorf("JudgeChange calls = %+v, want [%+v]", h.judge.changeCalls, want)
 	}
 	if c.Outcome.String != "changed" || c.Error.Valid || c.Answer.String != "It is in stock." || !c.ConditionMet.Bool {
-		t.Errorf("check outcome=%v error=%v answer=%v condition_met=%v, want changed, no error, the judge's answer, true",
-			c.Outcome, c.Error, c.Answer, c.ConditionMet)
+		t.Errorf(
+			"check outcome=%v error=%v answer=%v condition_met=%v, want changed, no error, the judge's answer, true",
+			c.Outcome,
+			c.Error,
+			c.Answer,
+			c.ConditionMet,
+		)
 	}
 	got := h.monitor(m.ID)
-	if got.LastExtract.String != "In stock" || got.LastAnswer.String != "It is in stock." || !got.LastConditionMet.Bool {
+	if got.LastExtract.String != "In stock" || got.LastAnswer.String != "It is in stock." ||
+		!got.LastConditionMet.Bool {
 		t.Errorf("monitor last_extract=%q last_answer=%q last_condition_met=%v, want the new extract and verdict",
 			got.LastExtract.String, got.LastAnswer.String, got.LastConditionMet.Bool)
 	}
@@ -169,10 +192,15 @@ func TestRoutineCheckExtractNotAnsweringIsRecipeFailure(t *testing.T) {
 	c := h.routineCheck(m)
 
 	if c.Outcome.String != "recipe_failure" || !strings.Contains(c.Error.String, "doesn't answer the question") {
-		t.Errorf("outcome=%v error=%v, want recipe_failure saying the extract doesn't answer the question", c.Outcome, c.Error)
+		t.Errorf(
+			"outcome=%v error=%v, want recipe_failure saying the extract doesn't answer the question",
+			c.Outcome,
+			c.Error,
+		)
 	}
 	got := h.monitor(m.ID)
-	if got.LastExtract.String != "Sold out" || got.LastAnswer.String != "It is sold out." || got.ConsecutiveFailures != 1 {
+	if got.LastExtract.String != "Sold out" || got.LastAnswer.String != "It is sold out." ||
+		got.ConsecutiveFailures != 1 {
 		t.Errorf("last_extract=%q last_answer=%q consecutive_failures=%d, want \"Sold out\", unchanged answer, 1",
 			got.LastExtract.String, got.LastAnswer.String, got.ConsecutiveFailures)
 	}
@@ -270,7 +298,8 @@ func TestRoutineCheckBudgetExhaustedNotifiesOncePerExtract(t *testing.T) {
 		t.Errorf("last_extract=%q last_unjudged_extract_hash=%v, want \"Sold out\" and the new extract's sha256",
 			got.LastExtract.String, got.LastUnjudgedExtractHash)
 	}
-	if got.ConsecutiveFailures != 0 || got.LastSuccessAt.String != ts(t0) || got.LastAnswer.String != "It is sold out." {
+	if got.ConsecutiveFailures != 0 || got.LastSuccessAt.String != ts(t0) ||
+		got.LastAnswer.String != "It is sold out." {
 		t.Errorf("consecutive_failures=%d last_success_at=%v last_answer=%q, want 0, %s, unchanged",
 			got.ConsecutiveFailures, got.LastSuccessAt, got.LastAnswer.String, ts(t0))
 	}
@@ -307,7 +336,11 @@ func TestRoutineCheckUnexpectedJudgeErrorIsReturnedAndCheckFinished(t *testing.T
 		t.Errorf("outcome=%v error=%v, want transient_error with the judge's error", c.Outcome, c.Error)
 	}
 	if got := h.monitor(m.ID); got.LastExtract.String != "Sold out" || got.ConsecutiveFailures != 1 {
-		t.Errorf("last_extract=%q consecutive_failures=%d, want both unchanged", got.LastExtract.String, got.ConsecutiveFailures)
+		t.Errorf(
+			"last_extract=%q consecutive_failures=%d, want both unchanged",
+			got.LastExtract.String,
+			got.ConsecutiveFailures,
+		)
 	}
 	h.wantScheduled(m)
 }

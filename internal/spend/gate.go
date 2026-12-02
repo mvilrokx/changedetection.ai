@@ -46,19 +46,19 @@ func (g *Gate) Allow(ctx context.Context, worstCaseUSD float64) error {
 // WorstCase is the most a request to model can cost, with estInputTokens of input and maxTokens of output.
 func WorstCase(model string, estInputTokens, maxTokens int64) float64 {
 	// Haiku has no server-side refusal fallback, so a Haiku request is billed at Haiku's rates. Every other request is
-	// sent with fallbacks "default", where the server picks the fallback model by the refusal's category, so the
-	// models it can be billed at are unknown and the table's highest rates stand in for them. That errs high on
+	// sent with fallbacks "default", where the server picks the fallback model by the refusal's category. So the
+	// models it can be billed at are unknown, and the table's highest rates stand in for them. That errs high on
 	// purpose.
 	p := highestPrice()
 	if model == haiku {
 		p = prices[haiku]
 	}
 	// Top-level cache_control can write every input token to the cache, and a cache write costs more than input.
-	return (float64(estInputTokens)*max(p.input, p.cacheWrite) + float64(maxTokens)*p.output) / 1e6
+	return (float64(estInputTokens)*max(p.input, p.cacheWrite) + float64(maxTokens)*p.output) / million
 }
 
 // Crossed returns the thresholds that now's month's spend has reached and that no earlier call returned in that
-// month (UTC), and records them as returned. Concurrent callers never both get the same threshold. Sending the
+// month (UTC). It records them as returned. Concurrent callers never both get the same threshold. Sending the
 // notification is the caller's job.
 func (g *Gate) Crossed(ctx context.Context, now time.Time) ([]int, error) {
 	spent, err := g.ledger.MonthSpend(ctx, now)

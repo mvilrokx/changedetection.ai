@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -26,21 +25,29 @@ func (s *Server) screenshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		slog.Error("web: read a screenshot's check", "check", checkID, "err", err)
-		http.Error(w, "The screenshot couldn't be loaded. The app's log has the details.", http.StatusInternalServerError)
+		s.log.ErrorContext(r.Context(), "web: read a screenshot's check", "check", checkID, "err", err)
+		http.Error(
+			w,
+			"The screenshot couldn't be loaded. The app's log has the details.",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 	f, err := s.openScreenshot(c.ScreenshotPath.String)
 	if err != nil {
-		slog.Warn("web: refused a screenshot", "monitor", id, "check", checkID, "err", err)
+		s.log.WarnContext(r.Context(), "web: refused a screenshot", "monitor", id, "check", checkID, "err", err)
 		http.NotFound(w, r)
 		return
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		slog.Error("web: read a screenshot", "check", checkID, "err", err)
-		http.Error(w, "The screenshot couldn't be loaded. The app's log has the details.", http.StatusInternalServerError)
+		s.log.ErrorContext(r.Context(), "web: read a screenshot", "check", checkID, "err", err)
+		http.Error(
+			w,
+			"The screenshot couldn't be loaded. The app's log has the details.",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 	w.Header().Set("Content-Type", "image/png")
@@ -48,7 +55,7 @@ func (s *Server) screenshot(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", info.ModTime(), f)
 }
 
-// openScreenshot opens path only when it lies inside the screenshot directory. os.Root also refuses a symlink that
+// openScreenshot opens path only when it lies inside the screenshot directory. [os.Root] also refuses a symlink that
 // leads out of it, so the store can't be used to read any other file.
 func (s *Server) openScreenshot(path string) (*os.File, error) {
 	dir, err := filepath.Abs(s.screenshotDir)

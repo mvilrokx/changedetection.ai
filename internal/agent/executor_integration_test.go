@@ -54,12 +54,16 @@ func TestExecutorRoutesMembersWithTheirInputs(t *testing.T) {
 	}
 
 	mustRun("navigate", `{"url": "http://testpages/form.html"}`)
-	m := regexp.MustCompile(`combobox "Colour" \[(ref_\d+)\]`).FindStringSubmatch(mustRun("find", `{"query": "colour"}`))
+	m := regexp.MustCompile(`combobox "Colour" \[(ref_\d+)\]`).
+		FindStringSubmatch(mustRun("find", `{"query": "colour"}`))
 	if m == nil {
 		t.Fatal("find(colour) lists no combobox with a ref")
 	}
 	ref := m[1]
-	if got := mustRun("form_input", `{"target": {"type": "ref", "ref": "`+ref+`"}, "value": "Blue"}`); got != "Set "+ref+"." {
+	if got := mustRun(
+		"form_input",
+		`{"target": {"type": "ref", "ref": "`+ref+`"}, "value": "Blue"}`,
+	); got != "Set "+ref+"." {
 		t.Errorf("form_input result = %q, want %q", got, "Set "+ref+".")
 	}
 	if got := evalJS(`document.getElementById("colour").value`); got != "b" {
@@ -147,18 +151,24 @@ func TestReportRejectsARecipeThatDoesNotRun(t *testing.T) {
 		js      string
 		message string
 	}{
-		{"transient", http.StatusServiceUnavailable, `document.body.innerText`,
+		{
+			"transient", http.StatusServiceUnavailable, `document.body.innerText`,
 			"The app couldn't load the recipe URL just now: the page answered HTTP 503 Service Unavailable; " +
-				"try again or choose another URL."},
-		{"recipe failure", http.StatusNotFound, `document.body.innerText`,
+				"try again or choose another URL.",
+		},
+		{
+			"recipe failure", http.StatusNotFound, `document.body.innerText`,
 			"The app ran the recipe and it failed: the page answered HTTP 404 Not Found. " +
-				"Test the recipe with javascript_exec on its URL, fix it and call report_result again."},
-		{"extract over 2,000 characters", http.StatusOK, `"x".repeat(2001)`,
-			"The recipe's extract has 2001 characters; it must have at most 2000. Return only what the question needs."},
+				"Test the recipe with javascript_exec on its URL, fix it and call report_result again.",
+		},
+		{
+			"extract over 2,000 characters", http.StatusOK, `"x".repeat(2001)`,
+			"The recipe's extract has 2001 characters; it must have at most 2000. Return only what the question needs.",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
 				w.WriteHeader(tt.status)
 				io.WriteString(w, "<p>Stock: 3</p>")

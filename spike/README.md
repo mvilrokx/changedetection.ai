@@ -11,7 +11,8 @@ container, get past firewalla.com's Cloudflare check and say whether the Switch 
 4. `docker compose build`
 5. Explore with a visible Chromium on the container's virtual display (add `-e HEADLESS=1` for headless). Give the
    monitor a name, a start URL on firewalla.com, and the question:
-   `docker compose run --rm checker explore.py switch-x https://firewalla.com/products/firewalla-switch-x "Can the Firewalla Switch X be bought right now?"`
+   `docker compose run --rm checker explore.py switch-x https://firewalla.com/products/firewalla-switch-x
+   "Can the Firewalla Switch X be bought right now?"`
    It prints Claude's browser actions, its answer, a `verdict=` line, tokens and cost, and saves a screenshot of the last
    page and the recipe for later checks in `out/<name>/`.
 6. Run a routine check from the recipe: no model in the browser, then Claude Haiku 5.5 reads the extract:

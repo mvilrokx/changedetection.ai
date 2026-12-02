@@ -45,7 +45,7 @@ type Service interface {
 
 // Browser is the part of *browser.Browser that the scheduler uses.
 type Browser interface {
-	WaitHealthy(ctx context.Context, max time.Duration) error
+	WaitHealthy(ctx context.Context, maxWait time.Duration) error
 	Recycle(ctx context.Context) error
 }
 
@@ -57,7 +57,7 @@ type Store interface {
 	DeleteOldUnchangedChecks(ctx context.Context, before string) (int64, error)
 }
 
-// BudgetAlerts notifies the person when the month's spend crosses 80% and 100% of the budget.
+// BudgetAlerts sends the person a notification when the month's spend crosses 80% and 100% of the budget.
 type BudgetAlerts interface {
 	CheckBudget(ctx context.Context) error
 }
@@ -110,10 +110,11 @@ type Scheduler struct {
 	store   Store
 	alerts  BudgetAlerts
 	clock   Clock
+	log     *slog.Logger
 
-	// mu guards the fields below. A dispatch pass holds it from reading the due monitors to starting their jobs, so
-	// that a job finishing meanwhile can't free its site for a monitor the pass read as due before the job rescheduled
-	// it.
+	// mu guards the fields below. A dispatch pass holds it from reading the due monitors to starting their jobs.
+	// Otherwise, a job that finished meanwhile could free its site for a monitor that the pass read as due, before the
+	// job rescheduled it.
 	mu    sync.Mutex
 	queue []queuedJob
 	// explorations holds the monitors with an exploration queued or running.
@@ -132,12 +133,13 @@ type Scheduler struct {
 }
 
 // New returns a scheduler. Run takes the service, which needs the scheduler as its queue first. The stale and budget
-// checks and the recycle first run one interval after New, so that monitors overdue after downtime get a check before
-// they can be flagged stale; retention runs on the first tick, so that an app restarted daily still runs it.
-func New(br Browser, st Store, alerts BudgetAlerts, clock Clock) *Scheduler {
+// checks and the recycle first run one interval after New. That gives monitors that are overdue after downtime a
+// check before they can be flagged stale. Retention runs on the first tick, so that an app restarted daily still
+// runs it.
+func New(br Browser, st Store, alerts BudgetAlerts, clock Clock, log *slog.Logger) *Scheduler {
 	now := clock.Now()
 	return &Scheduler{
-		browser: br, store: st, alerts: alerts, clock: clock,
+		browser: br, store: st, alerts: alerts, clock: clock, log: log,
 		explorations: map[int64]bool{},
 		sites:        map[string]siteState{},
 		lastStale:    now, lastBudget: now, lastRecycle: now,
@@ -150,7 +152,7 @@ func (s *Scheduler) Enqueue(job monitor.ExplorationJob) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.explorations[job.MonitorID] {
-		slog.Debug("scheduler: dropped an exploration job: the monitor already has one queued or running",
+		s.log.Debug("scheduler: dropped an exploration job: the monitor already has one queued or running",
 			"monitor", job.MonitorID, "kind", job.Kind, "reason", job.Reason)
 		return
 	}
@@ -165,7 +167,7 @@ var errCancelled = errors.New("scheduler: the exploration was cancelled")
 // CancelExploration stops the monitor's exploration: a queued job is removed, and a running one has its context
 // cancelled, so that it ends as cancelled. It reports whether it removed a queued job, which never started, so nothing
 // records its end.
-func (s *Scheduler) CancelExploration(monitorID int64) (queued bool) {
+func (s *Scheduler) CancelExploration(monitorID int64) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if i := slices.IndexFunc(s.queue, func(q queuedJob) bool { return q.job.MonitorID == monitorID }); i >= 0 {
@@ -205,7 +207,7 @@ func (s *Scheduler) tick(ctx context.Context, svc Service) {
 	now := s.clock.Now()
 	s.runPeriodic(ctx, svc, now)
 	if err := s.dispatch(ctx, svc, now); err != nil {
-		slog.Error("scheduler: dispatch", "err", err)
+		s.log.ErrorContext(ctx, "scheduler: dispatch", "err", err)
 	}
 }
 
@@ -215,22 +217,22 @@ func (s *Scheduler) runPeriodic(ctx context.Context, svc Service, now time.Time)
 	if now.Sub(s.lastStale) >= staleEvery {
 		s.lastStale = now
 		if err := svc.CheckStale(ctx); err != nil {
-			slog.Error("scheduler: check for stale monitors", "err", err)
+			s.log.ErrorContext(ctx, "scheduler: check for stale monitors", "err", err)
 		}
 	}
 	if now.Sub(s.lastBudget) >= budgetEvery {
 		s.lastBudget = now
 		if err := s.alerts.CheckBudget(ctx); err != nil {
-			slog.Error("scheduler: check the budget", "err", err)
+			s.log.ErrorContext(ctx, "scheduler: check the budget", "err", err)
 		}
 	}
 	if now.Sub(s.lastRetention) >= retentionEvery {
 		s.lastRetention = now
 		n, err := s.store.DeleteOldUnchangedChecks(ctx, ts(now.Add(-keepUnchanged)))
 		if err != nil {
-			slog.Error("scheduler: delete old unchanged checks", "err", err)
+			s.log.ErrorContext(ctx, "scheduler: delete old unchanged checks", "err", err)
 		} else {
-			slog.Info("scheduler: deleted old unchanged checks", "count", n)
+			s.log.InfoContext(ctx, "scheduler: deleted old unchanged checks", "count", n)
 		}
 	}
 	// A recycle would break a running job's session. Only this loop starts jobs, so none starts while it recycles. A
@@ -238,7 +240,7 @@ func (s *Scheduler) runPeriodic(ctx context.Context, svc Service, now time.Time)
 	if now.Sub(s.lastRecycle) >= recycleEvery && s.idle() {
 		s.lastRecycle = now
 		if err := s.browser.Recycle(ctx); err != nil {
-			slog.Error("scheduler: recycle the browser; trying again in an hour", "err", err)
+			s.log.ErrorContext(ctx, "scheduler: recycle the browser; trying again in an hour", "err", err)
 		}
 	}
 }
@@ -292,7 +294,7 @@ func (s *Scheduler) lookUpQueuedSites(ctx context.Context) error {
 		}
 		m, err := s.store.GetMonitor(ctx, q.job.MonitorID)
 		if errors.Is(err, sql.ErrNoRows) {
-			slog.Info("scheduler: dropped an exploration job: its monitor was deleted",
+			s.log.InfoContext(ctx, "scheduler: dropped an exploration job: its monitor was deleted",
 				"monitor", q.job.MonitorID, "kind", q.job.Kind)
 			delete(s.explorations, q.job.MonitorID)
 			s.queue = slices.Delete(s.queue, i, i+1)
@@ -397,11 +399,11 @@ func (s *Scheduler) run(ctx context.Context, j job) {
 	if err := s.browser.WaitHealthy(ctx, browserWait); err != nil {
 		// The job runs anyway and records the browser's failure as a transient error. A browser that stays down then
 		// surfaces through the stale flag.
-		slog.Error("scheduler: the browser is down; running the job anyway", "kind", j.kind, "monitor", j.monitorID,
-			"err", err)
+		s.log.ErrorContext(ctx, "scheduler: the browser is down; running the job anyway", "kind", j.kind,
+			"monitor", j.monitorID, "err", err)
 	}
 	if err := j.run(ctx); err != nil {
-		slog.Error("scheduler: job failed", "kind", j.kind, "monitor", j.monitorID, "err", err)
+		s.log.ErrorContext(ctx, "scheduler: job failed", "kind", j.kind, "monitor", j.monitorID, "err", err)
 	}
 }
 

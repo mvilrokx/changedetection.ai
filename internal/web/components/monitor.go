@@ -110,7 +110,7 @@ type MonitorSettings struct {
 
 func post(id int64, action string) string { return fmt.Sprintf("@post('/monitors/%d/%s')", id, action) }
 
-// formPost sends the closest form's fields, form-encoded, so that page-derived values such as the condition never
+// formPost sends the closest form's fields, form-encoded. That way, page-derived values such as the condition never
 // pass through a signal or an expression.
 func formPost(id int64, action string) string {
 	return fmt.Sprintf("@post('/monitors/%d/%s', {contentType: 'form'})", id, action)

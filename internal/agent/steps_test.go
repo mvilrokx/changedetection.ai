@@ -31,15 +31,20 @@ func TestStepText(t *testing.T) {
 		{call("find", `{"query": "add to cart"}`), `Looked for "add to cart"`},
 		{call("get_page_text", `{}`), "Read the page's text"},
 		{call("screenshot", `{}`), "Took a screenshot"},
-		{call("scroll", `{"target": {"type": "coordinate", "x": 1, "y": 2}, "scroll_direction": "down"}`), "Scrolled down"},
+		{
+			call("scroll", `{"target": {"type": "coordinate", "x": 1, "y": 2}, "scroll_direction": "down"}`),
+			"Scrolled down",
+		},
 		{call("left_click", `{"target": {"type": "ref", "ref": "ref_12"}}`), "Clicked ref_12"},
 		{call("left_click", `{"target": {"type": "coordinate", "x": 640, "y": 360}}`), "Clicked at 640, 360"},
 		{call("form_input", `{"target": {"type": "ref", "ref": "ref_3"}, "value": "Blue"}`), "Filled in ref_3"},
 		{call("wait", `{"duration": 2.5}`), "Waited 2.5 s"},
 		{call("javascript_exec", `{"text": "document.title"}`), "Ran a script"},
 		{call("hover", `{}`), "Used hover"},
-		{report(`{"outcome": "answered", "recipe": {"url": "https://shop.example/p.js", "extract_js": "1"}}`),
-			"Testing the recipe"},
+		{
+			report(`{"outcome": "answered", "recipe": {"url": "https://shop.example/p.js", "extract_js": "1"}}`),
+			"Testing the recipe",
+		},
 		{report(`{"outcome": "answered", "recipe": null}`), "Reported an answer without a recipe"},
 		{report(`{"outcome": "blocked", "recipe": null}`), "Reported a bot check that didn't clear"},
 		{report(`{"outcome": "needs_login", "recipe": null}`), "Reported that the answer needs a login"},
@@ -71,7 +76,8 @@ func TestStepLogRecordsStepsInOrder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateMonitor: %v", err)
 	}
-	c, err := s.Q().InsertCheck(ctx, db.InsertCheckParams{MonitorID: m.ID, Kind: "exploration", StartedAt: at.Format(time.RFC3339)})
+	c, err := s.Q().
+		InsertCheck(ctx, db.InsertCheckParams{MonitorID: m.ID, Kind: "exploration", StartedAt: at.Format(time.RFC3339)})
 	if err != nil {
 		t.Fatalf("InsertCheck: %v", err)
 	}
@@ -79,7 +85,7 @@ func TestStepLogRecordsStepsInOrder(t *testing.T) {
 	log := NewStepLog(s, func() time.Time { return at.Add(500 * time.Millisecond).In(time.FixedZone("CET", 3600)) })
 
 	for _, text := range []string{"Opened https://shop.example/", "Read the page"} {
-		if err := log.Step(ctx, c.ID, text); err != nil {
+		if err = log.Step(ctx, c.ID, text); err != nil {
 			t.Fatalf("Step(%q): %v", text, err)
 		}
 	}

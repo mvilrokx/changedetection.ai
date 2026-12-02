@@ -13,12 +13,12 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/net/idna"
-
 	"changedetection/internal/events"
 	"changedetection/internal/judge"
 	"changedetection/internal/policy"
 	"changedetection/internal/store/db"
+
+	"golang.org/x/net/idna"
 )
 
 // The errors the person's actions return, for the web handlers to tell apart. Each is wrapped with the details.
@@ -54,7 +54,7 @@ func (s *Service) Create(ctx context.Context, question, rawURL string) (int64, e
 	if err != nil {
 		return 0, fmt.Errorf("%w: %w", ErrInvalidURL, err)
 	}
-	if err := s.requirePublicHost(ctx, rawURL); err != nil {
+	if err = s.requirePublicHost(ctx, rawURL); err != nil {
 		return 0, err
 	}
 	m, err := s.store.Q().CreateMonitor(ctx, db.CreateMonitorParams{
@@ -102,8 +102,8 @@ func (s *Service) allowed(a netip.Addr) bool {
 }
 
 // Confirm starts monitoring a monitor whose exploration answered, with the condition and interval the person chose.
-// The exploration's answer is the baseline, unless the person changed the condition: then the judge decides whether
-// the new condition holds for the recipe's extract, and if the budget can't pay for that, nothing changes.
+// The exploration's answer is the baseline, unless the person changed the condition. In that case, the judge decides
+// whether the new condition holds for the recipe's extract. If the budget can't pay for that, nothing changes.
 func (s *Service) Confirm(ctx context.Context, id int64, condition string, intervalMinutes int) error {
 	condition = strings.TrimSpace(condition)
 	if condition == "" {
@@ -116,7 +116,7 @@ func (s *Service) Confirm(ctx context.Context, id int64, condition string, inter
 	if err != nil {
 		return err
 	}
-	if err := requireStatus(m, "confirm", statusAwaitingConfirmation); err != nil {
+	if err = requireStatus(m, "confirm", statusAwaitingConfirmation); err != nil {
 		return err
 	}
 	baseline := Observation{Answer: m.LastAnswer.String, ConditionMet: m.LastConditionMet.Bool}
@@ -189,7 +189,7 @@ func (s *Service) CancelExploration(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	if err := requireStatus(m, "cancel the exploration of", statusExploring); err != nil {
+	if err = requireStatus(m, "cancel the exploration of", statusExploring); err != nil {
 		return err
 	}
 	if !s.queue.CancelExploration(m.ID) {
@@ -223,14 +223,14 @@ func (s *Service) Pause(ctx context.Context, id int64) error {
 }
 
 // Resume makes a paused monitor active again, or broken if it was broken when paused and no re-explore has revived it
-// since: pausing must not be a way around broken. The stale timer starts again, and a repair that waited while the
+// since. Pausing must not be a way around broken. The stale timer starts again, and a repair that waited while the
 // monitor was paused is queued.
 func (s *Service) Resume(ctx context.Context, id int64) error {
 	m, err := s.get(ctx, id)
 	if err != nil {
 		return err
 	}
-	if err := requireStatus(m, "resume", statusPaused); err != nil {
+	if err = requireStatus(m, "resume", statusPaused); err != nil {
 		return err
 	}
 	q := s.store.Q()
@@ -292,23 +292,25 @@ func (s *Service) EditCondition(ctx context.Context, id int64, condition string)
 	if err != nil {
 		return err
 	}
-	if err := requireStatus(m, "edit the condition of", confirmedStatuses...); err != nil {
+	if err = requireStatus(m, "edit the condition of", confirmedStatuses...); err != nil {
 		return err
 	}
 	baseline, err := s.judgeCondition(ctx, m, condition)
 	if err != nil {
 		return err
 	}
-	if err := s.store.Q().SetCondition(ctx, db.SetConditionParams{Condition: nullString(condition), ID: m.ID}); err != nil {
+	if err := s.store.Q().
+		SetCondition(ctx, db.SetConditionParams{Condition: nullString(condition), ID: m.ID}); err != nil {
 		return fmt.Errorf("monitor %d: store the condition: %w", m.ID, err)
 	}
 	return s.ApplyObservation(ctx, m, baseline, SourceEditCondition)
 }
 
-// UpdateSettings stores the interval and how to notify. overrideURLs holds one notification URL per line; empty means
-// the default URLs. A new interval counts from now.
+// UpdateSettings stores the interval and where to send notifications. overrideURLs holds one notification URL per
+// line; empty means the default URLs. A new interval counts from now.
 func (s *Service) UpdateSettings(ctx context.Context, id int64, intervalMinutes int, notifyRule string, muted bool,
-	overrideURLs string) error {
+	overrideURLs string,
+) error {
 	if intervalMinutes < minIntervalMinutes {
 		return fmt.Errorf("%w: %d minutes", ErrIntervalTooShort, intervalMinutes)
 	}

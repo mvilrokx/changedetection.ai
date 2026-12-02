@@ -1,7 +1,8 @@
-// Package monitor is the monitor lifecycle: the person's actions on a monitor, routine checks, explorations,
-// cross-checks, the stale flag, applying observations and the notify rules, and recovery after a restart. The web
-// handlers and the scheduler call it; it reaches the browser, the judge, the explorer, the exploration queue and DNS
-// through small interfaces, so tests use fakes. It never starts goroutines: the scheduler's workers call it.
+// Package monitor is the monitor lifecycle. It covers the person's actions on a monitor, routine checks, explorations
+// and cross-checks. It also covers the stale flag, applying observations and the notification rules, and recovery after
+// a restart. The web handlers and the scheduler call it. It reaches the browser, the judge, the explorer, the
+// exploration queue and DNS through small interfaces, so tests use fakes. It never starts goroutines: the scheduler's
+// workers call it.
 package monitor
 
 import (
@@ -49,7 +50,7 @@ type Queue interface {
 	CancelExploration(monitorID int64) (queued bool)
 }
 
-// Resolver looks up a host's addresses. *net.Resolver is the real one.
+// Resolver looks up a host's addresses. *[net.Resolver] is the real one.
 type Resolver interface {
 	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
 }
@@ -61,9 +62,16 @@ type Clock interface {
 // Jitter returns a random offset within ±10% of interval, so that monitors created together don't stay in step.
 type Jitter func(interval time.Duration) time.Duration
 
+// RandomJitter spreads its jitter evenly from -maxJitter to +maxJitter, as shares of the interval.
+const (
+	maxJitter   = 0.1
+	jitterRange = 2 * maxJitter
+)
+
 // RandomJitter is the production Jitter.
 func RandomJitter(interval time.Duration) time.Duration {
-	return time.Duration((rand.Float64()*0.2 - 0.1) * float64(interval))
+	//nolint:gosec // Jitter only spreads check times apart; nothing depends on it being unpredictable.
+	return time.Duration((rand.Float64()*jitterRange - maxJitter) * float64(interval))
 }
 
 // Service holds the monitor lifecycle's domain logic.
@@ -82,7 +90,8 @@ type Service struct {
 }
 
 func New(st *store.Store, bus *events.Bus, runner Runner, j Judge, explorer Explorer, queue Queue, resolver Resolver,
-	clock Clock, jitter Jitter) *Service {
+	clock Clock, jitter Jitter,
+) *Service {
 	return &Service{
 		store: st, bus: bus, runner: runner, judge: j, explorer: explorer, queue: queue, resolver: resolver,
 		clock: clock, jitter: jitter,
@@ -109,7 +118,8 @@ const (
 )
 
 func (s *Service) setStatus(ctx context.Context, monitorID int64, status string) error {
-	if err := s.store.Q().UpdateMonitorStatus(ctx, db.UpdateMonitorStatusParams{Status: status, ID: monitorID}); err != nil {
+	if err := s.store.Q().
+		UpdateMonitorStatus(ctx, db.UpdateMonitorStatusParams{Status: status, ID: monitorID}); err != nil {
 		return fmt.Errorf("monitor %d: set the status to %s: %w", monitorID, status, err)
 	}
 	s.publish(events.KindStatusChanged, monitorID)
@@ -119,7 +129,8 @@ func (s *Service) setStatus(ctx context.Context, monitorID int64, status string)
 // settleStatus is setStatus for the end of a repair or re-explore. A monitor paused meanwhile stays paused, and
 // status becomes the one Resume restores.
 func (s *Service) settleStatus(ctx context.Context, monitorID int64, status string) error {
-	if err := s.store.Q().SettleMonitorStatus(ctx, db.SettleMonitorStatusParams{Status: status, ID: monitorID}); err != nil {
+	if err := s.store.Q().
+		SettleMonitorStatus(ctx, db.SettleMonitorStatusParams{Status: status, ID: monitorID}); err != nil {
 		return fmt.Errorf("monitor %d: settle the status at %s: %w", monitorID, status, err)
 	}
 	s.publish(events.KindStatusChanged, monitorID)
@@ -128,7 +139,8 @@ func (s *Service) settleStatus(ctx context.Context, monitorID int64, status stri
 
 // startCheck adds a running check of kind and announces it.
 func (s *Service) startCheck(ctx context.Context, monitorID int64, kind string) (int64, error) {
-	c, err := s.store.Q().InsertCheck(ctx, db.InsertCheckParams{MonitorID: monitorID, Kind: kind, StartedAt: ts(s.clock.Now())})
+	c, err := s.store.Q().
+		InsertCheck(ctx, db.InsertCheckParams{MonitorID: monitorID, Kind: kind, StartedAt: ts(s.clock.Now())})
 	if err != nil {
 		return 0, fmt.Errorf("monitor %d: start a %s check: %w", monitorID, kind, err)
 	}

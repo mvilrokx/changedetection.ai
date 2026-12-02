@@ -13,6 +13,10 @@ import (
 	"changedetection/internal/proxy"
 )
 
+// Bounds only the request headers, so a client can't hold a connection open by sending them slowly. Tunnels and
+// responses stay unbounded.
+const readHeaderTimeout = 10 * time.Second
+
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	if err := run(logger); err != nil {
@@ -36,7 +40,9 @@ func run(logger *slog.Logger) error {
 	}
 	// Not fatal: behind NAT, as on a laptop, the host has no public address to deny.
 	if len(deny) == 0 {
-		logger.Warn("PROXY_DENY_CIDRS is empty: if this host has a public IP, set it, or the browser can reach this host's services through the proxy")
+		logger.Warn(
+			"PROXY_DENY_CIDRS is empty: if this host has a public IP, set it, or the browser can reach this host's services through the proxy",
+		)
 	}
 
 	srv := &http.Server{
@@ -48,9 +54,7 @@ func run(logger *slog.Logger) error {
 			DenyCIDRs:  deny,
 			Logger:     logger,
 		}),
-		// Bounds only the request headers, so a client can't hold a connection open by sending them slowly. Tunnels
-		// and responses stay unbounded.
-		ReadHeaderTimeout: 10 * time.Second,
+		ReadHeaderTimeout: readHeaderTimeout,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
 	}
 	logger.Info("proxy listening", "addr", listen, "allow_cidrs", allow, "deny_cidrs", deny)

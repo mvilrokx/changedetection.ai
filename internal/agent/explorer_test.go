@@ -20,13 +20,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/anthropics/anthropic-sdk-go/v2"
-	"github.com/anthropics/anthropic-sdk-go/v2/option"
-
 	"changedetection/internal/browser"
 	"changedetection/internal/events"
 	"changedetection/internal/policy"
 	"changedetection/internal/spend"
+
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 )
 
 // fakeClaude serves scripted Messages API responses in order and records every request.
@@ -79,8 +79,8 @@ func (f *fakeClaude) received() int {
 	return len(f.requests)
 }
 
-// reply is a scripted response. Left unset, it stops for tool use after one Opus 5.5 attempt of 1,000 input and 100
-// output tokens.
+// reply is a scripted response. Left unset, it stops for tool use after one Opus 5.5 iteration of 1,000 input and
+// 100 output tokens.
 type reply struct {
 	stop        string
 	blocks      []map[string]any
@@ -106,7 +106,7 @@ func (r reply) json(t *testing.T, n int) string {
 	if r.attempts == nil {
 		r.attempts = []map[string]any{attempt("claude-opus-5-5", 1000, 100)}
 	}
-	// The top-level usage covers only the last attempt.
+	// The top-level usage covers only the last iteration.
 	last := r.attempts[len(r.attempts)-1]
 	usage := maps.Clone(last)
 	delete(usage, "type")
@@ -149,10 +149,16 @@ const testRecipeJS = `JSON.parse(document.body.innerText).available ? "in stock"
 // answered is a complete report_result input with outcome answered. Each call returns a new map to change.
 func answered() map[string]any {
 	return map[string]any{
-		"outcome": "answered", "answer": "No. The switch is sold out.", "condition": "The switch can be bought",
-		"condition_met":    false,
-		"recipe":           map[string]any{"url": "https://shop.example/products/switch.js", "extract_js": testRecipeJS},
-		"interval_minutes": 60, "interval_reason": "Stock changes a few times a day at most.",
+		"outcome":       "answered",
+		"answer":        "No. The switch is sold out.",
+		"condition":     "The switch can be bought",
+		"condition_met": false,
+		"recipe": map[string]any{
+			"url":        "https://shop.example/products/switch.js",
+			"extract_js": testRecipeJS,
+		},
+		"interval_minutes": 60,
+		"interval_reason":  "Stock changes a few times a day at most.",
 	}
 }
 
@@ -247,6 +253,7 @@ func (c *fakeClock) Now() time.Time          { return c.now }
 func (c *fakeClock) advance(d time.Duration) { c.now = c.now.Add(d) }
 
 func fakeClient(t *testing.T, fake *fakeClaude) anthropic.Client {
+	t.Helper()
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
 	return anthropic.NewClient(option.WithBaseURL(server.URL), option.WithAPIKey("test-key"))
@@ -433,6 +440,21 @@ func TestExploreAnswers(t *testing.T) {
 	}
 
 	wantSteps := []string{"Opened https://shop.example/", "Read the page", "Ran a script", "Testing the recipe"}
+	checkStepsPublished(t, h, wantSteps)
+
+	if len(h.claude.requests) != 4 {
+		t.Fatalf("the fake received %d requests, want 4", len(h.claude.requests))
+	}
+	checkRequest(t, h.claude.requests[0])
+	if text := firstText(t, lastToolResult(t, h.claude.requests[3].body)); text != "javascript_exec ok" {
+		t.Errorf("javascript_exec's result = %q, want the member's text", text)
+	}
+}
+
+// checkStepsPublished checks that the exploration of check 42 of monitor 7 recorded wantSteps, and published an event
+// for each.
+func checkStepsPublished(t *testing.T, h *harness, wantSteps []string) {
+	t.Helper()
 	if got := h.steps.texts(); !slices.Equal(got, wantSteps) {
 		t.Errorf("steps = %q, want %q", got, wantSteps)
 	}
@@ -449,14 +471,6 @@ func TestExploreAnswers(t *testing.T) {
 		if e.Kind != events.KindExplorationStep || e.MonitorID != 7 || !e.At.Equal(h.clock.now) {
 			t.Errorf("event = %+v, want an exploration step of monitor 7 at %s", e, h.clock.now)
 		}
-	}
-
-	if len(h.claude.requests) != 4 {
-		t.Fatalf("the fake received %d requests, want 4", len(h.claude.requests))
-	}
-	checkRequest(t, h.claude.requests[0])
-	if text := firstText(t, lastToolResult(t, h.claude.requests[3].body)); text != "javascript_exec ok" {
-		t.Errorf("javascript_exec's result = %q, want the member's text", text)
 	}
 }
 
@@ -539,10 +553,14 @@ func TestExploreFailsOnAnOutcomeOtherThanAnswered(t *testing.T) {
 		step    string
 	}{
 		{OutcomeBlocked, "a bot check didn't clear", "Reported a bot check that didn't clear"},
-		{OutcomeNeedsLogin, "the answer is only shown after signing in, and monitors can't sign in",
-			"Reported that the answer needs a login"},
-		{OutcomeNotFound, "the page doesn't contain what the question asks about",
-			"Reported that the page doesn't have the answer"},
+		{
+			OutcomeNeedsLogin, "the answer is only shown after signing in, and monitors can't sign in",
+			"Reported that the answer needs a login",
+		},
+		{
+			OutcomeNotFound, "the page doesn't contain what the question asks about",
+			"Reported that the page doesn't have the answer",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.outcome), func(t *testing.T) {
@@ -627,10 +645,16 @@ func TestExploreFailsOnARefusal(t *testing.T) {
 		details map[string]any
 		failure string
 	}{
-		{"with a category", map[string]any{"type": "refusal", "category": "cyber", "explanation": "Declined."},
-			"Claude declined to continue (cyber)"},
-		{"without one", map[string]any{"type": "refusal", "category": nil, "explanation": nil},
-			"Claude declined to continue"},
+		{
+			"with a category",
+			map[string]any{"type": "refusal", "category": "cyber", "explanation": "Declined."},
+			"Claude declined to continue (cyber)",
+		},
+		{
+			"without one",
+			map[string]any{"type": "refusal", "category": nil, "explanation": nil},
+			"Claude declined to continue",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -726,7 +750,14 @@ func TestExploreSkipsTheRestOfABatchAfterAFailure(t *testing.T) {
 	if want := []string{"navigate", "left_click"}; !slices.Equal(h.x.members, want) {
 		t.Errorf("members run = %v, want %v", h.x.members, want)
 	}
-	if got, want := h.steps.texts(), []string{"Opened https://shop.example/", "Clicked ref_9", "Testing the recipe"}; !slices.Equal(got, want) {
+	if got, want := h.steps.texts(), []string{
+		"Opened https://shop.example/",
+		"Clicked ref_9",
+		"Testing the recipe",
+	}; !slices.Equal(
+		got,
+		want,
+	) {
 		t.Errorf("steps = %q, want %q", got, want)
 	}
 }
@@ -815,8 +846,11 @@ func TestNextInputTokens(t *testing.T) {
 	added := []anthropic.BetaMessageParam{
 		anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(text)),
 		toolResultsMessage([]anthropic.BetaToolResultBlockParam{
-			memberSuccess("toolu_1", []anthropic.BetaToolResultBlockParamContentUnion{textContent(text), pngContent(png)},
-				browserState("Shop", "https://shop.example/")),
+			memberSuccess(
+				"toolu_1",
+				[]anthropic.BetaToolResultBlockParamContentUnion{textContent(text), pngContent(png)},
+				browserState("Shop", "https://shop.example/"),
+			),
 		}),
 	}
 

@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-// anyURL matches a URL in error text. net/http quotes the request URL in its errors, so a quote ends one, and
-// punctuation at the end belongs to the sentence, as in "<url>: connection refused".
+// anyURL matches a URL in error text. net/http quotes the request URL in its errors, so a quote ends one.
+// Punctuation at the end belongs to the sentence, as in "<url>: connection refused".
 var anyURL = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://[^\s"'<>]*[^\s"'<>.,:;!?)]`)
 
 // minSecretLen keeps short URL parts such as "hook" or "v1" from being scrubbed out of ordinary words. The tokens
@@ -17,9 +17,9 @@ var anyURL = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://[^\s"'<>]*[^\s"'<>.,:
 const minSecretLen = 6
 
 // Redact removes the secrets in notification URLs from text. Every URL in text keeps only its scheme and host,
-// whichever service it belongs to, because shoutrrr's errors show the services' own HTTPS URLs, which carry the same
-// tokens as the configured URLs in a different form. The credentials, path segments and query values of each
-// configured URL are also removed wherever they appear, because some services repeat a bad token on its own.
+// whichever service it belongs to, because shoutrrr's errors show the services' own HTTPS URLs. Those carry the same
+// tokens as the configured URLs, in a different form. Some services also repeat a bad token on its own. So Redact
+// removes the credentials, path segments and query values of each configured URL too, wherever they appear.
 func Redact(text string, urls []string) string {
 	var secrets []string
 	for _, u := range urls {
@@ -63,7 +63,7 @@ func redactURL(u string) string {
 func secretParts(raw string) []string {
 	u, err := url.Parse(raw)
 	if err != nil {
-		// shoutrrr can't build a sender from a URL that doesn't parse, so only the literal URL can show up in an
+		// shoutrrr can't build a sender from a URL that doesn't parse. So only the literal URL can show up in an
 		// error, and Redact replaces that.
 		return nil
 	}

@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"changedetection/internal/policy"
+
 	"github.com/chromedp/cdproto"
 	cdpbrowser "github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
@@ -16,8 +18,6 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
-
-	"changedetection/internal/policy"
 )
 
 const (
@@ -27,6 +27,8 @@ const (
 	disposeTimeout  = 10 * time.Second
 	// hygieneTimeout bounds closing a tab the page opened and dismissing a dialog.
 	hygieneTimeout = 10 * time.Second
+	// blankPage is where a new tab starts and where the site lock sends a tab that left the site.
+	blankPage = "about:blank"
 )
 
 // Session is one tab in a browser context of its own, so it starts with no cookies or storage.
@@ -89,7 +91,7 @@ func (s *Session) openTab(ctx context.Context) error {
 		return fmt.Errorf("browser: deny downloads: %w", err)
 	}
 	tab, err := cdp.Call(ctx, s.cdpBrowser(), target.CreateTarget, target.CreateTargetParams{
-		URL:              "about:blank",
+		URL:              blankPage,
 		BrowserContextID: s.contextID,
 		NewWindow:        new(true),
 	})
@@ -101,8 +103,8 @@ func (s *Session) openTab(ctx context.Context) error {
 	s.tabCtx, s.cancelTab = chromedp.NewContext(s.conn, chromedp.WithTargetID(s.targetID),
 		chromedp.WithListener(s.onTabEvent))
 
-	// The first call attaches to the tab, and the tab's event loop lasts as long as that call's context, so it runs on
-	// the tab's own context. ctx can still cut the attach short.
+	// The first call attaches to the tab, and the tab's event loop lasts as long as that call's context. So the call
+	// runs on the tab's own context. ctx can still cut the attach short.
 	stop := context.AfterFunc(ctx, s.cancelTab)
 	// The window size alone leaves a smaller viewport, because the window's frame takes part of it.
 	_, err = chromedp.Call(s.tabCtx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
@@ -150,7 +152,7 @@ func (s *Session) close() error {
 func (s *Session) onTabEvent(ev any) {
 	switch ev := ev.(type) {
 	case *target.EventTargetCreated:
-		// The tab hears of every target in the browser: other sessions' tabs, and the browser_ui targets that come
+		// The tab hears of every target in the browser. Other sessions' tabs, and the browser_ui targets that come
 		// with a new window, are not this session's to close.
 		info := ev.TargetInfo
 		if info.BrowserContextID == s.contextID && info.Type == "page" && info.TargetID != s.targetID {
@@ -180,8 +182,8 @@ func (s *Session) closeExtraTab(id target.ID) {
 func (s *Session) dismissDialog(kind page.DialogType) {
 	ctx, cancel := context.WithTimeout(s.tabCtx, hygieneTimeout)
 	defer cancel()
-	// beforeunload is accepted: dismissing it cancels the navigation, so a page could keep the tab, even off the site
-	// when the site lock sends it to about:blank.
+	// beforeunload is accepted. Dismissing it would cancel the navigation. A page could then keep the tab, even off the
+	// site when the site lock sends it to about:blank.
 	accept := kind == page.DialogTypeBeforeunload
 	_, err := cdp.Call(ctx, s.cdpTab(), page.HandleJavaScriptDialog, page.HandleJavaScriptDialogParams{Accept: accept})
 	if err != nil {
@@ -203,8 +205,8 @@ func (s *Session) noteErr(err error) {
 	s.notesErr = errors.Join(s.notesErr, err)
 }
 
-// TakeNotes returns, and forgets, what the session did on its own since the last call, as sentences for the model,
-// and any error from doing it.
+// TakeNotes returns, and forgets, what the session did on its own since the last call, as sentences for the model. It
+// also returns, and forgets, any error from doing it.
 func (s *Session) TakeNotes() ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -223,7 +225,7 @@ func (s *Session) Navigate(ctx context.Context, url string) error {
 
 // runNavigation runs a chromedp navigation action and waits for the page's load event, for up to 30 seconds.
 func (s *Session) runNavigation(ctx context.Context, action chromedp.Action[chromedp.Void]) error {
-	// chromedp's navigation actions find the tab through chromedp's own context, so they run under the tab's context,
+	// chromedp's navigation actions find the tab through chromedp's own context. So they run under the tab's context,
 	// which ends at the timeout or when ctx does.
 	navCtx, cancel := context.WithTimeout(s.tabCtx, navigateTimeout)
 	defer cancel()
@@ -252,12 +254,12 @@ func (s *Session) Eval(ctx context.Context, js string) (any, error) {
 		return nil, fmt.Errorf("browser: evaluate: %w", &chromedp.ExceptionError{ExceptionDetails: exc})
 	}
 	res := evaluated.Result
-	if res.Type == runtime.RemoteObjectTypeUndefined {
-		return nil, nil
-	}
+	// undefined has no JSON value, so it comes back as nil, as null does.
 	var v any
-	if err := json.Unmarshal(res.Value, &v); err != nil {
-		return nil, fmt.Errorf("browser: evaluate: decode %s result: %w", res.Type, err)
+	if res.Type != runtime.RemoteObjectTypeUndefined {
+		if err := json.Unmarshal(res.Value, &v); err != nil {
+			return nil, fmt.Errorf("browser: evaluate: decode %s result: %w", res.Type, err)
+		}
 	}
 	return v, nil
 }

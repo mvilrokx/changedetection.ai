@@ -3,16 +3,15 @@ package web
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/a-h/templ"
-	"github.com/starfederation/datastar-go/datastar"
-
 	"changedetection/internal/events"
 	"changedetection/internal/web/components"
+
+	"github.com/a-h/templ"
+	"github.com/starfederation/datastar-go/datastar"
 )
 
 // timesEvery is how often a stream re-renders relative times such as "checked 40s ago".
@@ -24,18 +23,19 @@ var dashboardKinds = map[events.Kind]bool{
 	events.KindCheckStarted:        true,
 	events.KindCheckFinished:       true,
 	events.KindStatusChanged:       true,
+	events.KindExplorationStep:     false,
 	events.KindNotificationChanged: true,
 	events.KindSpendChanged:        true,
 }
 
-// dashboardStream keeps one open dashboard current. It sends the full state first, then for each event re-renders
-// only the affected row and the summary, and every 15 s the relative times. It ends when the client leaves or the
-// server shuts down.
+// dashboardStream keeps one open dashboard current. It sends the full state first. Then, for each event, it
+// re-renders only the affected row and the summary, and every 15 s the relative times. It ends when the client
+// leaves or the server shuts down.
 func (s *Server) dashboardStream(w http.ResponseWriter, r *http.Request) {
 	// The stream stays open for as long as the page does, past the server's write timeout. (net/http lifts the read
 	// deadline itself once the request is read.)
 	if err := http.NewResponseController(w).SetWriteDeadline(time.Time{}); err != nil {
-		slog.Error("web: open the dashboard stream", "err", err)
+		s.log.ErrorContext(r.Context(), "web: open the dashboard stream", "err", err)
 		http.Error(w, "The stream couldn't be opened. The app's log has the details.", http.StatusInternalServerError)
 		return
 	}
@@ -65,7 +65,7 @@ func (s *Server) dashboardStream(w http.ResponseWriter, r *http.Request) {
 	}
 	// A client that left mid-send isn't a failure.
 	if ctx.Err() == nil {
-		slog.Error("web: the dashboard stream failed", "err", err)
+		s.log.ErrorContext(ctx, "web: the dashboard stream failed", "err", err)
 	}
 }
 
@@ -85,7 +85,12 @@ func (s *Server) sendDashboard(ctx context.Context, sse *datastar.ServerSentEven
 
 // sendChange re-renders the summary and monitorID's row. A monitor that is new to this stream, or gone, changes the
 // list itself, so the whole list is sent and known updated.
-func (s *Server) sendChange(ctx context.Context, sse *datastar.ServerSentEventGenerator, monitorID int64, known map[int64]bool) error {
+func (s *Server) sendChange(
+	ctx context.Context,
+	sse *datastar.ServerSentEventGenerator,
+	monitorID int64,
+	known map[int64]bool,
+) error {
 	set, err := s.loadMonitors(ctx)
 	if err != nil {
 		return err
@@ -98,13 +103,24 @@ func (s *Server) sendChange(ctx context.Context, sse *datastar.ServerSentEventGe
 		return patch(ctx, sse, components.SummaryBar(summary))
 	}
 	m, exists := set.find(monitorID)
-	if exists && known[monitorID] {
-		row, err := s.row(ctx, m, set.notifyFailed[m.ID])
-		if err != nil {
-			return err
-		}
-		return patch(ctx, sse, components.MonitorRow(row), components.SummaryBar(summary))
+	if !exists || !known[monitorID] {
+		return s.sendRows(ctx, sse, set, summary, known)
 	}
+	row, err := s.row(ctx, m, set.notifyFailed[m.ID])
+	if err != nil {
+		return err
+	}
+	return patch(ctx, sse, components.MonitorRow(row), components.SummaryBar(summary))
+}
+
+// sendRows re-renders the whole list and the summary, and sets known to the IDs of the rows it sent.
+func (s *Server) sendRows(
+	ctx context.Context,
+	sse *datastar.ServerSentEventGenerator,
+	set monitorSet,
+	summary components.Summary,
+	known map[int64]bool,
+) error {
 	rows, err := s.rows(ctx, set)
 	if err != nil {
 		return err

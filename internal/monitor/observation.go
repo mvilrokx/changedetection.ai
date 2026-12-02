@@ -17,7 +17,8 @@ const (
 	SourceRepair               Source = "repair"
 	SourceReexplore            Source = "reexplore"
 	SourceCrosscheckEscalation Source = "crosscheck_escalation"
-	// The baselines: what the person accepted or just set up, so nothing in them is news.
+	// SourceStartMonitoring and SourceEditCondition are the baselines: what the person accepted or just set up, so
+	// nothing in them is news.
 	SourceStartMonitoring Source = "start_monitoring"
 	SourceEditCondition   Source = "edit_condition"
 )
@@ -47,8 +48,8 @@ type Observation struct {
 	CheckID int64
 }
 
-// ApplyObservation records o on its check, notifies if the monitor's rule fires against m's previous state, and makes
-// o the monitor's last answer. m must be the monitor as it was before o.
+// ApplyObservation records o on its check, and sends a notification if the monitor's rule fires against m's earlier
+// state. It also makes o the monitor's last answer. m must be the monitor as it was before o.
 func (s *Service) ApplyObservation(ctx context.Context, m db.Monitor, o Observation, src Source) error {
 	q := s.store.Q()
 	if o.CheckID != 0 {
@@ -94,8 +95,8 @@ func (s *Service) answerChanged(ctx context.Context, m db.Monitor, o Observation
 	return differ, nil
 }
 
-// shouldNotify is the notify rule. becomes_true fires when the condition goes from false to true, any_change when the
-// answer means something new.
+// shouldNotify is the notification rule. becomes_true fires when the condition goes from false to true, any_change
+// when the answer means something new.
 func shouldNotify(rule string, prevMet, newMet, answerChanged bool, src Source) bool {
 	if src.baseline() {
 		return false

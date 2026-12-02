@@ -6,7 +6,7 @@ import "sync"
 type BrowserState int
 
 const (
-	// BrowserConnecting is the state before the first connection attempt has ended. It shows no banner, so a
+	// BrowserConnecting is the state before the first try to connect has ended. It shows no banner, so a
 	// start-up that connects at once doesn't flash one.
 	BrowserConnecting BrowserState = iota
 	BrowserConnected
@@ -21,7 +21,7 @@ type Health struct {
 	browser BrowserState
 }
 
-// NewHealth returns the state of an app whose AI features are on when aiEnabled, which is fixed at start-up because
+// NewHealth returns the state of an app whose AI features are on when aiEnabled. aiEnabled is fixed at start-up because
 // the API key is read once.
 func NewHealth(aiEnabled bool) *Health { return &Health{aiEnabled: aiEnabled} }
 

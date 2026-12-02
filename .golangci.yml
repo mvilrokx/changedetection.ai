@@ -1,0 +1,249 @@
+# golangci-lint v2 configuration (make lint). Adapted from Marat Reimers' golden config for v2.15.0, MIT licensed:
+# https://github.com/maratori/golangci-lint-config
+# Validate changes with: bin/golangci-lint config verify
+
+version: "2"
+
+run:
+  # The integration and live tests are code too, so lint them with everything else.
+  build-tags:
+    - integration
+    - live
+  timeout: 15m
+
+issues:
+  # Report every issue, not the first few per linter or per message.
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+formatters:
+  # gofumpt is a stricter gofmt, so gofmt itself stays off.
+  enable:
+    - gofumpt
+    - goimports
+    - golines
+  settings:
+    gofumpt:
+      # The module name has no dot, so without this gofumpt files our own packages with the standard library and
+      # fights goimports' local-prefixes grouping.
+      module-path: changedetection
+    goimports:
+      local-prefixes:
+        - changedetection
+    golines:
+      max-len: 120
+  exclusions:
+    # sqlc and templ write the standard "Code generated ... DO NOT EDIT." header, which strict mode matches.
+    generated: strict
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    # Bugs.
+    - asasalint # checks for pass []any as any in variadic func(...any)
+    - bodyclose # checks whether HTTP response body is closed successfully
+    - copyloopvar # detects places where loop variables are copied
+    - durationcheck # checks for two durations multiplied together
+    - fatcontext # detects nested contexts in loops
+    - makezero # finds slice declarations with non-zero initial length
+    - musttag # enforces field tags in (un)marshaled structs
+    - nilerr # finds the code that returns nil even if it checks that the error is not nil
+    - nilnesserr # reports that it checks for err != nil, but it returns a different nil value error
+    - nilnil # checks that there is no simultaneous return of nil error and an invalid value
+    - noctx # finds sending http request without context.Context
+    - reassign # checks that package variables are not reassigned
+    - recvcheck # checks for receiver type consistency
+    - rowserrcheck # checks whether Err of rows is checked successfully
+    - sqlclosecheck # checks that sql.Rows and sql.Stmt are closed
+    # Security.
+    - asciicheck # checks that your code does not contain non-ASCII identifiers
+    - bidichk # checks for dangerous unicode character sequences
+    - gocheckcompilerdirectives # validates go compiler directive comments (//go:)
+    - gosec # inspects source code for security problems
+    # Errors.
+    - errname # checks that sentinel errors are prefixed with Err and error types are suffixed with Error
+    - errorlint # finds code that will cause problems with the error wrapping scheme introduced in Go 1.13
+    # Style.
+    - depguard # checks if package imports are in a list of acceptable packages
+    - exptostd # detects functions from golang.org/x/exp/ that can be replaced by std functions
+    - forbidigo # forbids identifiers
+    - gocritic # provides diagnostics that check for bugs, performance and style issues
+    - godoclint # checks Golang's documentation practice
+    - godot # checks if comments end in a period
+    - goprintffuncname # checks that printf-like functions are named with f at the end
+    - iface # checks the incorrect use of interfaces, helping developers avoid interface pollution
+    - intrange # finds places where for loops could make use of an integer range
+    - mirror # reports wrong mirror patterns of bytes/strings usage
+    - modernize # suggests simplifications to Go code, using modern language and library features
+    - nakedret # finds naked returns in functions greater than a specified function length
+    - nolintlint # reports ill-formed or insufficient nolint directives
+    - nonamedreturns # reports all named returns
+    - predeclared # finds code that shadows one of Go's predeclared identifiers
+    - revive # fast, configurable, extensible, flexible, and beautiful linter for Go
+    - sloglint # ensures consistent code style when using log/slog
+    - unconvert # removes unnecessary type conversions
+    - usestdlibvars # detects the possibility to use variables/constants from the Go standard library
+    - whitespace # detects leading and trailing whitespace
+    # Complexity.
+    - cyclop # checks function and package cyclomatic complexity
+    - dupl # tool for code clone detection
+    - funlen # tool for detection of long functions
+    - gocognit # computes and checks the cognitive complexity of functions
+    - goconst # finds repeated strings that could be replaced by a constant
+    - gocyclo # computes and checks the cyclomatic complexity of functions
+    - mnd # detects magic numbers
+    - nestif # reports deeply nested if statements
+    # Performance.
+    - perfsprint # checks that fmt.Sprintf can be replaced with a faster alternative
+    # Tests.
+    - testableexamples # checks if examples are testable (have an expected output)
+    - thelper # detects test helpers without t.Helper() and checks the consistency of test helpers
+    - tparallel # detects inappropriate usage of t.Parallel() method in your Go test codes
+    - usetesting # reports uses of functions with replacement inside the testing package
+    # Exhaustiveness.
+    - exhaustive # checks exhaustiveness of enum switch statements
+    - gochecksumtype # checks exhaustiveness on Go "sum types"
+
+  settings:
+    cyclop:
+      max-complexity: 30
+      package-average: 10.0
+
+    depguard:
+      rules:
+        "non-test files":
+          files:
+            - "!$test"
+          deny:
+            - pkg: math/rand$
+              desc: Use math/rand/v2 instead, see https://go.dev/blog/randv2
+        "non-main files":
+          files:
+            - "!**/main.go"
+          deny:
+            - pkg: log$
+              desc: Use log/slog instead, see https://go.dev/blog/slog
+
+    errcheck:
+      check-type-assertions: true
+
+    exhaustive:
+      check:
+        - switch
+        - mapliteral
+
+    funlen:
+      lines: 100
+      statements: 50
+
+    gochecksumtype:
+      # A default case doesn't make a switch over a sum type exhaustive: list every member.
+      default-signifies-exhaustive: false
+
+    gocognit:
+      min-complexity: 20
+
+    gocritic:
+      settings:
+        captLocal:
+          paramsOnly: false
+        underef:
+          skipRecvDeref: false
+
+    gocyclo:
+      min-complexity: 30
+
+    godoclint:
+      enable:
+        - no-unused-link
+        - require-stdlib-doclink
+
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment # too strict: reordering fields for padding hurts readability
+      settings:
+        shadow:
+          # Strict mode also reports shadowing where the outer variable isn't used after the inner one, which is noise.
+          strict: false
+
+    mnd:
+      ignored-functions:
+        - flag.Arg
+        - flag.Duration.*
+        - flag.Float.*
+        - flag.Int.*
+        - flag.Uint.*
+        - os.Chmod
+        - os.Mkdir.*
+        - os.OpenFile
+        - os.WriteFile
+
+    nakedret:
+      # No naked returns, in functions of any length.
+      max-func-lines: 0
+
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+
+    perfsprint:
+      # Keep "a" + b as fmt.Sprintf where that reads better.
+      strconcat: false
+      # https://github.com/catenacyber/perfsprint/issues/62
+      error-format: false
+
+    reassign:
+      # Report reassigning any package variable, not only Err* and EOF.
+      patterns:
+        - ".*"
+
+    sloglint:
+      # Use a logger passed in, not slog's global default.
+      no-global: all
+      # Use the *Context logging functions wherever a context is in scope.
+      context: scope
+
+    staticcheck:
+      checks:
+        - all
+        - -ST1000 # incorrect or missing package comment
+        - -ST1016 # use consistent method receiver names
+        - -QF1008 # omit embedded fields from selector expression
+
+    usetesting:
+      os-temp-dir: true
+
+  exclusions:
+    # sqlc and templ write the standard "Code generated ... DO NOT EDIT." header, which strict mode matches.
+    generated: strict
+    warn-unused: true
+    presets:
+      - std-error-handling
+      - common-false-positives
+    # The golden config's rules for TODO and nolint comments are left out: they matched nothing here, and warn-unused
+    # would print a warning for each on every run.
+    rules:
+      # Package and exported-symbol comments are optional, as with staticcheck's ST1000 above.
+      - text: "should have a package comment"
+        linters: [revive]
+      - text: 'exported \S+ \S+ should have comment( \(or a comment on this block\))? or be unexported'
+        linters: [revive]
+      # The browser tool's and the explorer's errors reach the model as tool results, written as full sentences that the
+      # spec quotes. Go's error-string style (lowercase, no final full stop) is for errors that get wrapped instead.
+      - path: 'internal/(browser|agent)/[^/]+\.go'
+        text: "error strings should not"
+        linters: [revive, staticcheck]
+      # Tests trade these rules for readability: table-driven tests are long and repeat their literals, ignoring an
+      # error from a deferred Close or a test server is harmless, and test servers use plain HTTP, weak random numbers
+      # and loose file permissions on purpose.
+      - path: '_test\.go'
+        linters:
+          - bodyclose
+          - dupl
+          - errcheck
+          - funlen
+          - goconst
+          - gosec
+          - mnd
+          - noctx

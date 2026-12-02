@@ -13,19 +13,28 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 	"time"
 
 	"changedetection/internal/policy"
 )
 
-const dialTimeout = 10 * time.Second
+const (
+	dialTimeout = 10 * time.Second
 
-// Resolver is satisfied by *net.Resolver.
+	// An IPv4-mapped address (::ffff:a.b.c.d) carries the IPv4 address in its last 32 bits.
+	mappedPrefixBits = 96
+
+	httpPort  = 80
+	httpsPort = 443
+)
+
+// Resolver is satisfied by *[net.Resolver].
 type Resolver interface {
 	LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
 }
 
-// Dialer is satisfied by *net.Dialer.
+// Dialer is satisfied by *[net.Dialer].
 type Dialer interface {
 	DialContext(ctx context.Context, network, address string) (net.Conn, error)
 }
@@ -39,7 +48,7 @@ type Options struct {
 	// reach local test pages.
 	AllowCIDRs []netip.Prefix
 	// DenyCIDRs refuses these ranges even when they are public or in AllowCIDRs. On a host with a public IP, that
-	// address counts as public, and without this the browser could reach the host's own services through the proxy.
+	// address counts as public. Without DenyCIDRs, the browser could reach the host's own services through the proxy.
 	DenyCIDRs []netip.Prefix
 	Logger    *slog.Logger
 }
@@ -57,10 +66,10 @@ func ParseCIDRs(list string) ([]netip.Prefix, error) {
 			return nil, err
 		}
 		if prefix.Addr().Is4In6() {
-			if prefix.Bits() < 96 {
+			if prefix.Bits() < mappedPrefixBits {
 				return nil, fmt.Errorf("IPv4-mapped prefix %s is shorter than /96, so it is not an IPv4 range", prefix)
 			}
-			prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
+			prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-mappedPrefixBits)
 		}
 		out = append(out, prefix)
 	}
@@ -117,22 +126,22 @@ func (p *proxy) serveConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	client, buffered, err := http.NewResponseController(w).Hijack()
 	if err != nil {
-		upstream.Close()
+		p.closeConn(t, upstream)
 		p.deny(w, t, http.StatusInternalServerError, "hijack failed: "+err.Error())
 		return
 	}
 	// The server may have left deadlines on the connection, and a tunnel has no overall timeout.
 	if err := client.SetDeadline(time.Time{}); err != nil {
-		client.Close()
-		upstream.Close()
-		p.opts.Logger.Error("clearing client deadline failed", "host", t.host, "error", err)
+		p.closeConn(t, client)
+		p.closeConn(t, upstream)
+		p.opts.Logger.ErrorContext(r.Context(), "clearing client deadline failed", "host", t.host, "error", err)
 		return
 	}
 	p.allow(t)
 	if _, err := io.WriteString(client, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
-		client.Close()
-		upstream.Close()
-		p.opts.Logger.Warn("writing CONNECT response failed", "host", t.host, "error", err)
+		p.closeConn(t, client)
+		p.closeConn(t, upstream)
+		p.opts.Logger.WarnContext(r.Context(), "writing CONNECT response failed", "host", t.host, "error", err)
 		return
 	}
 	p.tunnel(t, client, buffered.Reader, upstream)
@@ -141,20 +150,23 @@ func (p *proxy) serveConnect(w http.ResponseWriter, r *http.Request) {
 // tunnel copies both ways until either side stops, then closes both so the other copy ends too. The client is read
 // through the server's buffer, which may already hold bytes the client sent right after its CONNECT.
 func (p *proxy) tunnel(t target, client net.Conn, fromClient *bufio.Reader, upstream net.Conn) {
-	done := make(chan error, 2)
-	go func() {
+	// Room for both errors, so the second copy can finish although only the first error is read.
+	const copies = 2
+	done := make(chan error, copies)
+	var wg sync.WaitGroup
+	wg.Go(func() {
 		_, err := io.Copy(upstream, fromClient)
 		done <- err
-	}()
-	go func() {
+	})
+	wg.Go(func() {
 		_, err := io.Copy(client, upstream)
 		done <- err
-	}()
+	})
 	err := <-done
-	client.Close()
-	upstream.Close()
+	p.closeConn(t, client)
+	p.closeConn(t, upstream)
 	// The second copy now fails only because of the Close calls above, so its error says nothing new.
-	<-done
+	wg.Wait()
 	if err != nil {
 		p.opts.Logger.Warn("tunnel failed", "host", t.host, "port", t.port, "ip", t.ip.String(), "error", err)
 		return
@@ -210,7 +222,8 @@ func (p *proxy) forward(w http.ResponseWriter, r *http.Request) {
 	maps.Copy(w.Header(), resp.Header)
 	w.WriteHeader(resp.StatusCode)
 	if _, err := io.Copy(w, resp.Body); err != nil {
-		p.opts.Logger.Warn("relaying response body failed", "host", t.host, "ip", t.ip.String(), "error", err)
+		p.opts.Logger.WarnContext(r.Context(), "relaying response body failed",
+			"host", t.host, "ip", t.ip.String(), "error", err)
 	}
 }
 
@@ -284,9 +297,9 @@ func (p *proxy) dial(ctx context.Context, ip netip.Addr, port uint16) (net.Conn,
 func allowedPort(port string) (uint16, bool) {
 	switch port {
 	case "80":
-		return 80, true
+		return httpPort, true
 	case "443":
-		return 443, true
+		return httpsPort, true
 	}
 	return 0, false
 }
@@ -307,6 +320,13 @@ func removeHopHeaders(h http.Header) {
 		if strings.HasPrefix(strings.ToLower(name), "proxy-") {
 			delete(h, name)
 		}
+	}
+}
+
+// closeConn logs a failed Close rather than returning it: the request is over by then, and nothing could act on it.
+func (p *proxy) closeConn(t target, conn net.Conn) {
+	if err := conn.Close(); err != nil {
+		p.opts.Logger.Warn("closing connection failed", "host", t.host, "port", t.port, "error", err)
 	}
 }
 

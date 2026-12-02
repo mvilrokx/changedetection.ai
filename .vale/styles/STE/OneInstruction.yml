@@ -1,0 +1,22 @@
+# STE gives one instruction to a sentence, or to a step. "Run X, then open Y" asks the reader to hold the second
+# action while doing the first; give each action its own sentence or step. Only a command after "then" counts, so
+# a description of a sequence ("it retries twice, then gives up") is left alone.
+extends: sequence
+message: "'then' and a command join two actions. Give each one its own sentence or step."
+level: warning
+tokens:
+  - pattern: ',|and'
+  - pattern: then
+  - tag: '^VB$'
+
+tests:
+  - name: fires
+    input: |
+      Run make down, then start the stack. Copy the file and then restart the app.
+    want: |
+      1:14:STE.OneInstruction:'then' and a command join two actions. Give each one its own sentence or step.
+      1:52:STE.OneInstruction:'then' and a command join two actions. Give each one its own sentence or step.
+  - name: clean
+    input: |
+      Run make down. Then start the stack. The app retries twice, then records an error. A recipe is rejected, then fixed.
+    want: ""

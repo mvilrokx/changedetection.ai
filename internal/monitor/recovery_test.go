@@ -30,13 +30,6 @@ func TestRecoverAfterRestart(t *testing.T) {
 		t.Fatalf("RecoverAfterRestart: %v", err)
 	}
 
-	wantFinished := func(c db.Check, outcome string) {
-		t.Helper()
-		if c.FinishedAt.String != ts(restart) || c.Outcome.String != outcome || c.Error.String != "app restarted" {
-			t.Errorf("%s check finished_at=%v outcome=%v error=%v, want finished at %s as %s: app restarted",
-				c.Kind, c.FinishedAt, c.Outcome, c.Error, ts(restart), outcome)
-		}
-	}
 	for _, m := range []db.Monitor{exploring, queued} {
 		if got := h.monitor(m.ID).Status; got != "exploration_failed" {
 			t.Errorf("exploring monitor %d: status = %q, want exploration_failed", m.ID, got)
@@ -45,7 +38,7 @@ func TestRecoverAfterRestart(t *testing.T) {
 		if len(cs) != 1 || cs[0].Kind != "exploration" {
 			t.Fatalf("exploring monitor %d: checks = %+v, want one exploration check", m.ID, cs)
 		}
-		wantFinished(cs[0], "failed")
+		wantFinishedAtRestart(t, cs[0], restart, "failed")
 	}
 	if cs := h.checks(exploring.ID); cs[0].ID != exploration.ID {
 		t.Errorf("the running exploration's check is %d, want the one that was running, %d", cs[0].ID, exploration.ID)
@@ -59,7 +52,7 @@ func TestRecoverAfterRestart(t *testing.T) {
 	if cs := h.checks(repairing.ID); len(cs) != 1 || cs[0].ID != repair.ID {
 		t.Errorf("repairing monitor: checks = %+v, want only the repair's", cs)
 	} else {
-		wantFinished(cs[0], "failed")
+		wantFinishedAtRestart(t, cs[0], restart, "failed")
 	}
 
 	if got := h.monitor(active.ID).Status; got != "active" {
@@ -68,11 +61,26 @@ func TestRecoverAfterRestart(t *testing.T) {
 	for _, c := range h.checks(active.ID) {
 		switch c.ID {
 		case routine.ID:
-			wantFinished(c, "transient_error")
+			wantFinishedAtRestart(t, c, restart, "transient_error")
 		case done.ID:
-			if c.FinishedAt.String != ts(t0) || c.Outcome.String != "unchanged" || c.Error.Valid {
-				t.Errorf("finished check = %+v, want it untouched", c)
-			}
+			wantUntouched(t, c)
 		}
+	}
+}
+
+// wantFinishedAtRestart fails unless recovery finished c at restart with outcome, because the app restarted.
+func wantFinishedAtRestart(t *testing.T, c db.Check, restart time.Time, outcome string) {
+	t.Helper()
+	if c.FinishedAt.String != ts(restart) || c.Outcome.String != outcome || c.Error.String != "app restarted" {
+		t.Errorf("%s check finished_at=%v outcome=%v error=%v, want finished at %s as %s: app restarted",
+			c.Kind, c.FinishedAt, c.Outcome, c.Error, ts(restart), outcome)
+	}
+}
+
+// wantUntouched fails unless c is still the unchanged check that finished at t0, before the restart.
+func wantUntouched(t *testing.T, c db.Check) {
+	t.Helper()
+	if c.FinishedAt.String != ts(t0) || c.Outcome.String != "unchanged" || c.Error.Valid {
+		t.Errorf("finished check = %+v, want it untouched", c)
 	}
 }

@@ -28,7 +28,7 @@ type Config struct {
 	MonitorAllowCIDRs []netip.Prefix
 }
 
-// ConfigFromEnv reads the Config from environment variables through getenv, such as os.Getenv.
+// ConfigFromEnv reads the Config from environment variables through getenv, such as [os.Getenv].
 func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	cfg := Config{DataDir: "/data", BrowserCDP: "browser:9223", APIKey: getenv("ANTHROPIC_API_KEY")}
 	var err error
@@ -44,7 +44,7 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if v := getenv("BROWSER_CDP"); v != "" {
 		cfg.BrowserCDP = v
 	}
-	if _, _, err := net.SplitHostPort(cfg.BrowserCDP); err != nil {
+	if _, _, err = net.SplitHostPort(cfg.BrowserCDP); err != nil {
 		return Config{}, fmt.Errorf("BROWSER_CDP %q: want host:port: %w", cfg.BrowserCDP, err)
 	}
 	cidr := getenv("SANDBOX_CIDR")

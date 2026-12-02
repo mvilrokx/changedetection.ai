@@ -63,8 +63,13 @@ func TestCrossCheckThatAgreesIsRecorded(t *testing.T) {
 	}
 	if c.Outcome.String != "succeeded" || c.Error.String != "cross-check OK" || c.Answer.String != "It is sold out." ||
 		c.ConditionMet != (sql.NullBool{Bool: false, Valid: true}) {
-		t.Errorf("check outcome=%v error=%v answer=%v condition_met=%v, want succeeded, cross-check OK, the judge's verdict",
-			c.Outcome, c.Error, c.Answer, c.ConditionMet)
+		t.Errorf(
+			"check outcome=%v error=%v answer=%v condition_met=%v, want succeeded, cross-check OK, the judge's verdict",
+			c.Outcome,
+			c.Error,
+			c.Answer,
+			c.ConditionMet,
+		)
 	}
 	if len(h.queue.jobs) != 0 || len(h.explorer.reqs) != 0 {
 		t.Errorf("jobs queued = %v, explorations = %d, want none", h.queue.jobs, len(h.explorer.reqs))
@@ -87,11 +92,15 @@ func TestCrossCheckThatDisagreesQueuesAnEscalation(t *testing.T) {
 	if len(h.queue.jobs) != 1 {
 		t.Fatalf("jobs queued = %v, want one escalation", h.queue.jobs)
 	}
-	if j := h.queue.jobs[0]; j.MonitorID != m.ID || j.Kind != JobCrosscheckEscalation || j.Priority != 3 || j.Reason == "" {
+	if j := h.queue.jobs[0]; j.MonitorID != m.ID || j.Kind != JobCrosscheckEscalation || j.Priority != 3 ||
+		j.Reason == "" {
 		t.Errorf("job = %+v, want a priority-3 cross-check escalation of monitor %d with a reason", j, m.ID)
 	}
 	if len(h.explorer.reqs) != 0 {
-		t.Errorf("the cross-check explored %d times itself, want the escalation left to the queue", len(h.explorer.reqs))
+		t.Errorf(
+			"the cross-check explored %d times itself, want the escalation left to the queue",
+			len(h.explorer.reqs),
+		)
 	}
 	h.wantOnlyCrosscheckRecorded(m)
 }
@@ -107,7 +116,11 @@ func TestCrossCheckThatCannotReadThePageIsRecordedAsFailed(t *testing.T) {
 		t.Errorf("check outcome=%v error=%v, want failed with the browser's error", c.Outcome, c.Error)
 	}
 	if len(h.judge.conditionCalls) != 0 || len(h.queue.jobs) != 0 {
-		t.Errorf("ConditionMet called %d times, jobs queued %v, want neither", len(h.judge.conditionCalls), h.queue.jobs)
+		t.Errorf(
+			"ConditionMet called %d times, jobs queued %v, want neither",
+			len(h.judge.conditionCalls),
+			h.queue.jobs,
+		)
 	}
 	h.wantOnlyCrosscheckRecorded(m)
 }

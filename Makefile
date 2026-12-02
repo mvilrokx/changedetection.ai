@@ -81,3 +81,119 @@ up:
 
 down:
 	docker compose --env-file .env -f deploy/compose.yaml down
+
+# Quality checks. make tools installs the pinned linters and scanners into bin/ (see scripts/install-tools.sh), syncs
+# Vale's pinned packages (see .vale.ini), builds the Go tools pinned in tools/go.mod, and installs the e2e project's npm
+# packages, which include the TypeScript and Markdown linters. make check then runs every check that needs no network;
+# make check-all adds make vuln, which downloads vulnerability databases.
+.PHONY: tools hooks fmt lint lint-changed lint-docker lint-shell lint-ts lint-docs lint-prose lint-compose gen-check secrets \
+	vuln test-race check check-all
+
+# go tool with the tools module, so govulncheck's and shfmt's dependencies stay out of the app's go.mod.
+GO_TOOLS = go tool -modfile=tools/go.mod
+# Tracked and new files that .gitignore doesn't ignore.
+SHELL_SCRIPTS = $(shell git ls-files -co --exclude-standard '*.sh')
+DOCKERFILES = $(shell git ls-files -co --exclude-standard '*Dockerfile')
+# .vale.ini's IgnoredPaths leaves out the generated and vendored ones.
+PROSE_FILES = $(shell git ls-files -co --exclude-standard '*.md' '*.go')
+SHFMT_FLAGS = -s -i 2 -ci -bn
+
+tools:
+	scripts/install-tools.sh
+	bin/vale sync
+	$(GO_TOOLS) govulncheck -version >/dev/null
+	$(GO_TOOLS) shfmt --version >/dev/null
+	cd e2e && npm ci --no-audit --no-fund
+
+# Installs the git hooks in lefthook.yml: pre-commit checks on the staged files, and the commit message check.
+hooks:
+	bin/lefthook install
+
+fmt:
+	bin/golangci-lint fmt
+	go tool templ fmt .
+	$(GO_TOOLS) shfmt -w $(SHFMT_FLAGS) $(SHELL_SCRIPTS)
+
+lint:
+	bin/golangci-lint run ./...
+
+# Only the files changed since the last commit, for a quick check while working.
+lint-changed:
+	bin/golangci-lint run --new-from-rev=HEAD --whole-files ./...
+
+lint-docker:
+	bin/hadolint $(DOCKERFILES)
+
+lint-shell:
+	bin/shellcheck -o all -S style -x $(SHELL_SCRIPTS)
+	$(GO_TOOLS) shfmt -d $(SHFMT_FLAGS) $(SHELL_SCRIPTS)
+
+lint-ts:
+	cd e2e && node_modules/.bin/tsc --noEmit && node_modules/.bin/eslint .
+
+lint-docs:
+	e2e/node_modules/.bin/markdownlint-cli2
+	bin/typos
+
+# Plain English in the docs and the Go comments, by the rules in .vale.ini. Errors fail the check; warnings only print.
+# --no-global keeps a personal Vale config out of it.
+lint-prose:
+	bin/vale test .vale/styles/STE
+	bin/vale --no-global $(PROSE_FILES)
+
+# Every combination of Compose files that the targets above and the README use. Compose reads compose.yaml's env_file,
+# the root .env that holds the API key, even just to validate. Run from a temporary project directory, it finds empty
+# stand-ins there instead, so this never reads the real .env and works without one.
+COMPOSE_CONFIG = docker compose --project-directory "$$tmp/deploy" -f deploy/compose.yaml
+lint-compose:
+	@tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && \
+	mkdir -p "$$tmp/deploy" "$$tmp/e2e" && touch "$$tmp/.env" "$$tmp/e2e/e2e.env" && \
+	$(COMPOSE_CONFIG) config -q && \
+	$(COMPOSE_CONFIG) -f deploy/compose.test.yaml config -q && \
+	$(COMPOSE_CONFIG) -f deploy/compose.test.yaml -f deploy/compose.e2e.yaml config -q && \
+	$(COMPOSE_CONFIG) -f deploy/compose.gvisor.yaml config -q
+
+# Generated code must match its sources, and both modules must be tidy and match their go.sum. Run tools/go.mod's
+# checks from inside tools/: with -modfile from here, Go would count the app's packages as part of that module.
+gen-check:
+	go tool sqlc diff
+	go tool sqlc vet
+	go tool templ generate
+	git diff --exit-code -- '*_templ.go'
+	go mod tidy -diff
+	go mod verify
+	go -C tools mod tidy -diff
+	go -C tools mod verify
+
+# Secrets in the files git would commit (tracked, or new and not ignored, so never .env) and in every commit.
+secrets:
+	git ls-files -z -co --exclude-standard | xargs -0 bin/betterleaks dir -c .betterleaks.toml --redact --no-banner
+	bin/betterleaks git -c .betterleaks.toml --redact --no-banner .
+
+# Known vulnerabilities in the Go code and its modules, the e2e npm packages, and the images make up builds. grype
+# fails on a High or Critical vulnerability that has a fix, which a rebuild or an upgrade can pick up. Its database
+# takes about 3.5 GB in the user's cache directory (schema v6, December 2026), an update briefly holds a second copy,
+# and each image is saved to a temporary file of up to about 1.2 GB while it's scanned.
+VULN_IMAGES = monitor-app monitor-proxy monitor-browser
+vuln:
+	$(GO_TOOLS) govulncheck ./...
+	bin/osv-scanner scan source --lockfile=e2e/package-lock.json
+	@free_kb=$$(df -Pk "$$HOME" | awk 'NR == 2 {print $$4}'); \
+	if [ "$$free_kb" -lt 5000000 ]; then \
+		echo "grype needs about 5 GB free under $$HOME, for its database and an image; $$((free_kb / 1024)) MB is free."; \
+		exit 1; \
+	fi
+	bin/grype db update
+	@tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && \
+	for image in $(VULN_IMAGES); do \
+		echo "== $$image"; \
+		sudo docker save "$$image" > "$$tmp/image.tar" && \
+		bin/grype --only-fixed --fail-on high "docker-archive:$$tmp/image.tar" || exit 1; \
+	done
+
+test-race:
+	CGO_ENABLED=1 go test -race -shuffle=on ./...
+
+check: lint lint-docker lint-shell lint-ts lint-docs lint-prose lint-compose gen-check secrets test-race
+
+check-all: check vuln

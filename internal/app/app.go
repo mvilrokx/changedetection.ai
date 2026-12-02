@@ -14,10 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/anthropics/anthropic-sdk-go/v2"
-	"github.com/anthropics/anthropic-sdk-go/v2/option"
-	"golang.org/x/sync/errgroup"
-
 	"changedetection/internal/agent"
 	"changedetection/internal/browser"
 	"changedetection/internal/events"
@@ -28,21 +24,26 @@ import (
 	"changedetection/internal/spend"
 	"changedetection/internal/store"
 	"changedetection/internal/web"
+
+	"github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
+	"golang.org/x/sync/errgroup"
 )
 
 // How often to deliver due notifications, and how the browser is watched. Tests shorten the browser's.
 var (
 	deliverEvery = 15 * time.Second
-	// browserWait is how long one connection attempt may take.
+	// browserWait is how long one try to connect may take.
 	browserWait = 10 * time.Second
-	// browserRetry is the pause after a failed attempt, and browserRecheck the pause after a good one.
+	// browserRetry is the pause after a failed try to connect, and browserRecheck the pause after a good one.
 	browserRetry   = 5 * time.Second
 	browserRecheck = 30 * time.Second
 )
 
-// Run runs the app until ctx is done, then shuts it down and returns nil. It returns an error when the database can't
-// be opened or migrated, when the UI's port can't be listened on, or when a service fails.
-func Run(ctx context.Context, cfg Config) error {
+// Run runs the app until ctx is done, then shuts it down and returns nil. It returns an error if the database can't
+// be opened or migrated, or if the UI's port can't be listened on. It also returns one if a service fails. Every
+// service logs to logger.
+func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	screenshots := filepath.Join(cfg.DataDir, "screenshots")
 	if err := os.MkdirAll(screenshots, 0o750); err != nil {
 		return fmt.Errorf("app: create the data directory: %w", err)
@@ -53,25 +54,25 @@ func Run(ctx context.Context, cfg Config) error {
 		return fmt.Errorf("app: open and migrate the database %s; fix or restore it, then start again: %w", dbPath, err)
 	}
 	defer func() {
-		if err := st.Close(); err != nil {
-			slog.Error("app: close the database", "err", err)
+		if closeErr := st.Close(); closeErr != nil {
+			logger.ErrorContext(ctx, "app: close the database", "err", closeErr)
 		}
 	}()
 
 	health := web.NewHealth(cfg.APIKey != "")
 	bus := events.New()
 	clock := scheduler.SystemClock{}
-	ledger := spend.NewLedger(st, time.Now, bus)
+	ledger := spend.NewLedger(st, time.Now, bus, logger)
 	budget := spend.NewGate(ledger, time.Now)
 
-	// The judge and the explorer ask the gate before every call, so without a key they fail at once, with a reason,
+	// The judge and the explorer ask the gate before every call. So without a key they fail at once, with a reason,
 	// instead of each sending a request that the API refuses.
 	var aiGate interface {
 		Allow(ctx context.Context, worstCaseUSD float64) error
 	} = budget
 	if cfg.APIKey == "" {
 		aiGate = noKeyGate{}
-		slog.Error("app: ANTHROPIC_API_KEY isn't set, so AI features are off; routine checks still run")
+		logger.ErrorContext(ctx, "app: ANTHROPIC_API_KEY isn't set, so AI features are off; routine checks still run")
 	}
 	client := anthropic.NewClient(option.WithAPIKey(cfg.APIKey))
 
@@ -84,43 +85,47 @@ func Run(ctx context.Context, cfg Config) error {
 		Steps:         agent.NewStepLog(st, time.Now),
 		Events:        bus,
 		ScreenshotDir: screenshots,
-		Out:           lineLogger{},
+		Out:           lineLogger{log: logger},
 		Now:           time.Now,
 	})
 	notifier := notify.New(st, bus, notify.ShoutrrrSender{}, budget, ledger, clock)
-	sched := scheduler.New(br, st.Q(), notifier, clock)
-	svc := monitor.New(st, bus, monitor.BrowserRunner{Browser: br}, judge.New(client, aiGate, ledger), explorer, sched,
+	sched := scheduler.New(br, st.Q(), notifier, clock, logger)
+	runner := monitor.BrowserRunner{Browser: br, Logger: logger}
+	svc := monitor.New(st, bus, runner, judge.New(client, aiGate, ledger), explorer, sched,
 		net.DefaultResolver, clock, monitor.RandomJitter)
 	if len(cfg.MonitorAllowCIDRs) > 0 {
-		slog.Warn("app: MONITOR_ALLOW_CIDRS is set, so monitors may watch private hosts; it is for tests only",
+		logger.WarnContext(ctx,
+			"app: MONITOR_ALLOW_CIDRS is set, so monitors may watch private hosts; it is for tests only",
 			"cidrs", cfg.MonitorAllowCIDRs)
 		svc.AllowCIDRs(cfg.MonitorAllowCIDRs)
 	}
 	ui := web.New(web.Options{
 		PublicPort: cfg.PublicPort, Store: st.Q(), Spend: ledger, Actions: svc, Bus: bus, Health: health, Clock: clock,
-		ScreenshotDir: screenshots, Notifier: notifier,
+		ScreenshotDir: screenshots, Notifier: notifier, Logger: logger,
 	})
 
-	l, err := net.Listen("tcp", ":"+strconv.Itoa(cfg.Port))
+	var lc net.ListenConfig
+	l, err := lc.Listen(ctx, "tcp", ":"+strconv.Itoa(cfg.Port))
 	if err != nil {
 		return fmt.Errorf("app: listen for the UI: %w", err)
 	}
-	slog.Info("app: started", "port", cfg.Port, "public_port", cfg.PublicPort, "data_dir", cfg.DataDir,
+	logger.InfoContext(ctx, "app: started", "port", cfg.Port, "public_port", cfg.PublicPort, "data_dir", cfg.DataDir,
 		"browser", cfg.BrowserCDP, "ai", health.AIEnabled())
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
-		return web.Serve(ctx, web.FilterListener(l, cfg.SandboxCIDR), ui.Handler(), web.DefaultTimeouts)
+		return web.Serve(ctx, web.FilterListener(l, cfg.SandboxCIDR, logger), ui.Handler(), web.DefaultTimeouts)
 	})
 	g.Go(func() error { return sched.Run(ctx, svc) })
-	g.Go(func() error { return deliver(ctx, notifier) })
-	g.Go(func() error { watchBrowser(ctx, br, health, cfg.BrowserCDP); return nil })
+	g.Go(func() error { return deliver(ctx, notifier, logger) })
+	g.Go(func() error { watchBrowser(ctx, br, health, cfg.BrowserCDP, logger); return nil })
 	err = g.Wait()
-	slog.Info("app: stopped")
+	logger.InfoContext(ctx, "app: stopped")
 	return err
 }
 
-// noKeyGate refuses every model call when the app has no API key. It isn't a used-up budget, which would notify.
+// noKeyGate refuses every model call when the app has no API key. It isn't a used-up budget, which would send a
+// notification.
 type noKeyGate struct{}
 
 var errNoAPIKey = errors.New("app: AI features are off because ANTHROPIC_API_KEY isn't set")
@@ -128,7 +133,7 @@ var errNoAPIKey = errors.New("app: AI features are off because ANTHROPIC_API_KEY
 func (noKeyGate) Allow(context.Context, float64) error { return errNoAPIKey }
 
 // deliver sends due notifications every 15 s. A failed pass is logged and the next one tries again.
-func deliver(ctx context.Context, n *notify.Notifier) error {
+func deliver(ctx context.Context, n *notify.Notifier, logger *slog.Logger) error {
 	ticker := time.NewTicker(deliverEvery)
 	defer ticker.Stop()
 	for {
@@ -137,7 +142,7 @@ func deliver(ctx context.Context, n *notify.Notifier) error {
 			return nil
 		case <-ticker.C:
 			if err := n.DeliverDue(ctx); err != nil && ctx.Err() == nil {
-				slog.Error("app: deliver notifications", "err", err)
+				logger.ErrorContext(ctx, "app: deliver notifications", "err", err)
 			}
 		}
 	}
@@ -145,7 +150,7 @@ func deliver(ctx context.Context, n *notify.Notifier) error {
 
 // watchBrowser keeps health's browser state current. The first connection happens here too, so the app starts while
 // the browser container is down and shows a banner until it is up.
-func watchBrowser(ctx context.Context, br *browser.Browser, health *web.Health, addr string) {
+func watchBrowser(ctx context.Context, br *browser.Browser, health *web.Health, addr string, logger *slog.Logger) {
 	for {
 		err := br.WaitHealthy(ctx, browserWait)
 		if ctx.Err() != nil {
@@ -157,12 +162,12 @@ func watchBrowser(ctx context.Context, br *browser.Browser, health *web.Health, 
 			pause = browserRetry
 			health.SetBrowser(web.BrowserUnreachable)
 			if was != web.BrowserUnreachable {
-				slog.Error("app: the browser isn't reachable; retrying", "addr", addr, "err", err)
+				logger.ErrorContext(ctx, "app: the browser isn't reachable; retrying", "addr", addr, "err", err)
 			}
 		} else {
 			health.SetBrowser(web.BrowserConnected)
 			if was != web.BrowserConnected {
-				slog.Info("app: connected to the browser", "addr", addr)
+				logger.InfoContext(ctx, "app: connected to the browser", "addr", addr)
 			}
 		}
 		select {
@@ -174,11 +179,13 @@ func watchBrowser(ctx context.Context, br *browser.Browser, health *web.Health, 
 }
 
 // lineLogger logs each line the explorer prints about its turns and tool calls.
-type lineLogger struct{}
+type lineLogger struct {
+	log *slog.Logger
+}
 
-func (lineLogger) Write(p []byte) (int, error) {
-	for _, line := range strings.Split(strings.TrimRight(string(p), "\n"), "\n") {
-		slog.Info("agent", "line", line)
+func (l lineLogger) Write(p []byte) (int, error) {
+	for line := range strings.SplitSeq(strings.TrimRight(string(p), "\n"), "\n") {
+		l.log.Info("agent", "line", line)
 	}
 	return len(p), nil
 }

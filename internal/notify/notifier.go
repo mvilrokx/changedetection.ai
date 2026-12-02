@@ -22,6 +22,9 @@ const (
 	errNoTargets = "no notification URL is configured"
 	testTitle    = "Website monitor test"
 	testMessage  = "Test from your website monitor. Notifications will arrive here."
+
+	// budgetUsedUpPercent is the budget threshold at which the gate refuses AI calls.
+	budgetUsedUpPercent = 100
 )
 
 type Clock interface {
@@ -42,7 +45,14 @@ type Notifier struct {
 	deliverMu sync.Mutex
 }
 
-func New(st *store.Store, bus *events.Bus, sender Sender, gate *spend.Gate, ledger *spend.Ledger, clock Clock) *Notifier {
+func New(
+	st *store.Store,
+	bus *events.Bus,
+	sender Sender,
+	gate *spend.Gate,
+	ledger *spend.Ledger,
+	clock Clock,
+) *Notifier {
 	return &Notifier{store: st, bus: bus, sender: sender, gate: gate, ledger: ledger, clock: clock}
 }
 
@@ -154,7 +164,7 @@ func (n *Notifier) CheckBudget(ctx context.Context) error {
 	}
 	for _, threshold := range crossed {
 		message := fmt.Sprintf("$%.2f of $%.2f of this month's AI budget is spent.", spent, settings.MonthlyBudgetUsd)
-		if threshold >= 100 {
+		if threshold >= budgetUsedUpPercent {
 			message += " AI features are paused until next month or a higher budget. Routine checks carry on."
 		}
 		if _, err := n.store.Q().InsertNotification(ctx, db.InsertNotificationParams{
@@ -175,7 +185,7 @@ func (n *Notifier) CheckBudget(ctx context.Context) error {
 // SplitURLs returns the URLs in a one-URL-per-line setting, skipping blank lines.
 func SplitURLs(text string) []string {
 	var urls []string
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		if line = strings.TrimSpace(line); line != "" {
 			urls = append(urls, line)
 		}

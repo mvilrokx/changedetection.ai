@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -106,30 +108,42 @@ func (f *fakeActions) called() []string {
 }
 
 func (f *fakeActions) CheckNow(_ context.Context, id int64) error { return f.record("CheckNow %d", id) }
-func (f *fakeActions) Pause(_ context.Context, id int64) error    { return f.record("Pause %d", id) }
-func (f *fakeActions) Resume(_ context.Context, id int64) error   { return f.record("Resume %d", id) }
-func (f *fakeActions) Delete(_ context.Context, id int64) error   { return f.record("Delete %d", id) }
+
+func (f *fakeActions) Pause(_ context.Context, id int64) error { return f.record("Pause %d", id) }
+
+func (f *fakeActions) Resume(_ context.Context, id int64) error { return f.record("Resume %d", id) }
+
+func (f *fakeActions) Delete(_ context.Context, id int64) error { return f.record("Delete %d", id) }
+
 func (f *fakeActions) ReExplore(_ context.Context, id int64) error {
 	return f.record("ReExplore %d", id)
 }
+
 func (f *fakeActions) EditCondition(_ context.Context, id int64, condition string) error {
 	return f.record("EditCondition %d %q", id, condition)
 }
+
 func (f *fakeActions) Create(_ context.Context, question, rawURL string) (int64, error) {
 	return f.newID, f.record("Create %q %q", question, rawURL)
 }
+
 func (f *fakeActions) Confirm(_ context.Context, id int64, condition string, intervalMinutes int) error {
 	return f.record("Confirm %d %q %d", id, condition, intervalMinutes)
 }
+
 func (f *fakeActions) Discard(_ context.Context, id int64) error { return f.record("Discard %d", id) }
+
 func (f *fakeActions) RetryExploration(_ context.Context, id int64) error {
 	return f.record("RetryExploration %d", id)
 }
+
 func (f *fakeActions) CancelExploration(_ context.Context, id int64) error {
 	return f.record("CancelExploration %d", id)
 }
+
 func (f *fakeActions) UpdateSettings(_ context.Context, id int64, intervalMinutes int, notifyRule string, muted bool,
-	overrideURLs string) error {
+	overrideURLs string,
+) error {
 	return f.record("UpdateSettings %d %d %q %t %q", id, intervalMinutes, notifyRule, muted, overrideURLs)
 }
 
@@ -207,7 +221,7 @@ func newEnv(t *testing.T) *testEnv {
 	bus := &recordingBus{Bus: events.New()}
 	health := NewHealth(true)
 	health.SetBrowser(BrowserConnected)
-	ledger := spend.NewLedger(st, clock.Now, bus)
+	ledger := spend.NewLedger(st, clock.Now, bus, testLogger(t))
 	actions := &fakeActions{}
 	screenshots := filepath.Join(t.TempDir(), "screenshots")
 	if err := os.Mkdir(screenshots, 0o750); err != nil {
@@ -217,7 +231,7 @@ func newEnv(t *testing.T) *testEnv {
 	notifier := notify.New(st, bus.Bus, sender, spend.NewGate(ledger, clock.Now), ledger, clock)
 	s := New(Options{
 		PublicPort: 9999, Store: st.Q(), Spend: ledger, Actions: actions, Bus: bus, Health: health, Clock: clock,
-		ScreenshotDir: screenshots, Notifier: notifier,
+		ScreenshotDir: screenshots, Notifier: notifier, Logger: testLogger(t),
 	})
 	return &testEnv{
 		server: s, handler: s.Handler(), store: st, actions: actions, clock: clock, bus: bus, health: health,
@@ -273,8 +287,6 @@ type seedMonitor struct {
 	nextCheckIn         time.Duration
 	failedNotifications bool
 }
-
-func ptr[T any](v T) *T { return &v }
 
 func ts(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
@@ -351,7 +363,10 @@ func seedAt(t *testing.T, st *store.Store, now time.Time, m seedMonitor) int64 {
 	}
 	if m.checkedAgo != 0 {
 		at := now.Add(-m.checkedAgo)
-		c, err := q.InsertCheck(ctx, db.InsertCheckParams{MonitorID: mon.ID, Kind: "routine", StartedAt: ts(at.Add(-5 * time.Second))})
+		c, err := q.InsertCheck(
+			ctx,
+			db.InsertCheckParams{MonitorID: mon.ID, Kind: "routine", StartedAt: ts(at.Add(-5 * time.Second))},
+		)
 		must(err)
 		must(q.FinishCheckOutcome(ctx, db.FinishCheckOutcomeParams{
 			FinishedAt: ns(ts(at)), Outcome: ns("unchanged"), ID: c.ID,
@@ -377,10 +392,17 @@ func record(h http.Handler, req *http.Request) *httptest.ResponseRecorder {
 	return rec
 }
 
-func itoa(id int64) string { return fmt.Sprint(id) }
+func itoa(id int64) string { return strconv.FormatInt(id, 10) }
 
 func contextWithCancel(t *testing.T) (context.Context, context.CancelFunc) {
+	t.Helper()
 	return context.WithCancel(t.Context())
+}
+
+// testLogger writes to the test's output, which go test shows only for a failed test or with -v.
+func testLogger(t *testing.T) *slog.Logger {
+	t.Helper()
+	return slog.New(slog.NewTextHandler(t.Output(), nil))
 }
 
 // pageText GETs path and returns its HTML with entities decoded, for checking what the person reads.

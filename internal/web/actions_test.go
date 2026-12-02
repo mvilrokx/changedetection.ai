@@ -126,7 +126,8 @@ func TestWithoutAnAPIKeyAIActionsAnswer409AndEveryPageShowsTheBanner(t *testing.
 		if rec.Code != http.StatusConflict {
 			t.Errorf("POST %s without an API key: status %d, want 409", tt.path, rec.Code)
 		}
-		if !strings.Contains(rec.Body.String(), "ANTHROPIC_API_KEY") || !strings.Contains(rec.Body.String(), aiFixText) {
+		if !strings.Contains(rec.Body.String(), "ANTHROPIC_API_KEY") ||
+			!strings.Contains(rec.Body.String(), aiFixText) {
 			t.Errorf("POST %s without an API key: message %q, want it to name ANTHROPIC_API_KEY and say %q", tt.path,
 				rec.Body.String(), aiFixText)
 		}

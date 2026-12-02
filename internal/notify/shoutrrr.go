@@ -1,5 +1,5 @@
-// Package notify delivers the notifications that the rest of the app writes to the store, retries failed deliveries
-// and keeps the secrets in notification URLs out of every error it stores or returns.
+// Package notify delivers the notifications that the rest of the app writes to the store, and retries failed
+// deliveries. It keeps the secrets in notification URLs out of every error it stores or returns.
 package notify
 
 import (

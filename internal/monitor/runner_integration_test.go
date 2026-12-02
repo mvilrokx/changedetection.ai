@@ -4,6 +4,7 @@ package monitor
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -25,7 +26,7 @@ func TestBrowserRunnerPageTextReadsTheVisibleText(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Connect(%q): %v", cdpAddr, err)
 	}
-	r := BrowserRunner{Browser: b}
+	r := BrowserRunner{Browser: b, Logger: slog.New(slog.NewTextHandler(t.Output(), nil))}
 
 	text, err := r.PageText(t.Context(), testSite, "http://testpages/product.html")
 	if err != nil {

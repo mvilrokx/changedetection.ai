@@ -76,7 +76,7 @@ func serveOn(t *testing.T, l net.Listener, h http.Handler) {
 func TestListenerDropsTheSandboxSubnetBeforeHTTP(t *testing.T) {
 	e := newEnv(t)
 	l := newPipeListener()
-	serveOn(t, FilterListener(l, sandbox), e.handler)
+	serveOn(t, FilterListener(l, sandbox, testLogger(t)), e.handler)
 
 	fromSandbox := l.dial(t, "172.30.0.5")
 	fromSandbox.SetDeadline(time.Now().Add(5 * time.Second))
@@ -101,7 +101,7 @@ func TestListenerDropsTheSandboxSubnetBeforeHTTP(t *testing.T) {
 
 func TestListenerDropsAnIPv4MappedSandboxAddress(t *testing.T) {
 	l := newPipeListener()
-	fl := FilterListener(l, sandbox)
+	fl := FilterListener(l, sandbox, testLogger(t))
 	accepted := make(chan net.Conn, 1)
 	go func() {
 		c, err := fl.Accept()
@@ -200,7 +200,12 @@ func TestStaticFilesAreServedFromTheEmbed(t *testing.T) {
 			t.Errorf("GET %s: Content-Type %q, want %s", path, ct, want.contentType)
 		}
 		if !strings.HasPrefix(rec.Body.String(), want.start) || rec.Body.Len() < 100 {
-			t.Errorf("GET %s: body starts %.40q (%d bytes), want the embedded file", path, rec.Body.String(), rec.Body.Len())
+			t.Errorf(
+				"GET %s: body starts %.40q (%d bytes), want the embedded file",
+				path,
+				rec.Body.String(),
+				rec.Body.Len(),
+			)
 		}
 	}
 	if rec := e.do(t, http.MethodGet, "/static/DATASTAR_VERSION", nil); rec.Code != http.StatusNotFound {

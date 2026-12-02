@@ -1,0 +1,12 @@
+# betterleaks configuration (make secrets): the default rules, except in test fixtures whose keys are fake.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Test fixtures with fake keys"
+paths = [
+  # The e2e stack's stand-in for .env.
+  '''^e2e/e2e\.env$''',
+  # Made-up Telegram and Gotify tokens that the redaction tests hide.
+  '''^internal/notify/redact_test\.go$''',
+]

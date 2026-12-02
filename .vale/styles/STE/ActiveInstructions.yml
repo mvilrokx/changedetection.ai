@@ -1,0 +1,21 @@
+# An instruction or a requirement in the passive voice, "the file must be copied", hides who has to act. STE asks for
+# the active voice in instructions: "copy the file", or "the app copies the file". PlainLanguage.PassiveVoice keeps
+# its list of participles that read as states, such as "installed" and "required".
+extends: PlainLanguage.PassiveVoice
+message: "'%s' is a passive instruction. Say who acts: 'copy the file', or 'the app copies the file'."
+level: warning
+raw:
+  - \b(?:must|should|shall|needs? to|has to|have to|is to|are to)\s+be\s+(?:\w+ly\s+)?
+
+tests:
+  - name: fires
+    input: |
+      The file must be copied first. Secrets should be redacted, and the cache needs to be cleared.
+    want: |
+      1:10:STE.ActiveInstructions:'must be copied' is a passive instruction. Say who acts: 'copy the file', or 'the app copies the file'.
+      1:40:STE.ActiveInstructions:'should be redacted' is a passive instruction. Say who acts: 'copy the file', or 'the app copies the file'.
+      1:74:STE.ActiveInstructions:'needs to be cleared' is a passive instruction. Say who acts: 'copy the file', or 'the app copies the file'.
+  - name: clean
+    input: |
+      Copy the file first. The app redacts secrets. The tool must be installed, and the page was loaded.
+    want: ""

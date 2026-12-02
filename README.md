@@ -1,9 +1,12 @@
+<!-- The title is the project's name, so it comes before the first paragraph spells out AI. -->
+<!-- vale PlainLanguage.Acronyms = NO -->
 # AI website monitor
+<!-- vale PlainLanguage.Acronyms = YES -->
 
-A self-hosted web app that watches web pages for you. You ask a plain-language question about a page, such as "Is
-this product in stock?". Claude explores the page once in a locked-down Chromium and writes a recipe. Scheduled checks
-then run the recipe without a model, and you are notified when the answer changes. It runs with Docker Compose on
-`localhost:9999`.
+A self-hosted web app that uses artificial intelligence (AI) to watch web pages for you. You ask a plain-language
+question about a page, such as "Is this product in stock?". Claude explores the page once in a locked-down Chromium
+and writes a recipe. Scheduled checks then run the recipe without a model. When the answer changes, the app sends you a
+notification. It runs with Docker Compose on `localhost:9999`.
 
 ## Requirements
 
@@ -63,31 +66,39 @@ docker run --rm -v monitor_data:/data -v "$PWD":/backup alpine tar czf /backup/m
 make up
 ```
 
-To restore, run `make down`, then
-`docker run --rm -v monitor_data:/data -v "$PWD":/backup alpine tar xzf /backup/monitor-data.tgz -C /data`, then
-`make up`.
+To restore, run these commands:
+
+```sh
+make down
+docker run --rm -v monitor_data:/data -v "$PWD":/backup alpine tar xzf /backup/monitor-data.tgz -C /data
+make up
+```
 
 ## On a machine with a public IP
 
 On a VPS, or any host whose own address is public, set `PROXY_DENY_CIDRS` in `.env` to that address, for example
-`PROXY_DENY_CIDRS=203.0.113.7/32`. The browser's proxy lets pages reach any public address, so without this setting a
-page could reach the host's own web services through it. A laptop behind a home router doesn't need it.
+`PROXY_DENY_CIDRS=203.0.113.7/32`. The browser's proxy lets pages reach any public address. Without this setting, a
+page could reach the host's own web services through the proxy. A laptop behind a home router doesn't need it.
 
-To use the UI on a server, tunnel to it over SSH instead of publishing the port: `ssh -L 9999:localhost:9999 server`,
-then open <http://localhost:9999> on your own machine.
+To use the UI on a server, tunnel to it over SSH instead of publishing the port: `ssh -L 9999:localhost:9999 server`.
+Then open <http://localhost:9999> on your own machine.
 
 ## Optional: gVisor on Linux
 
-gVisor runs the browser on its own kernel, so an exploit that escapes Chromium's sandbox must also escape gVisor
-before it reaches the host's kernel. Install `runsc` (<https://gvisor.dev/docs/user_guide/install/>), run
-`sudo runsc install`, reload Docker with `sudo systemctl reload docker`, then start with the override:
+gVisor runs the browser on its own kernel. An exploit that escapes Chromium's sandbox must then also escape gVisor
+before it reaches the host's kernel. To use it:
 
-```sh
-docker compose --env-file .env -f deploy/compose.yaml -f deploy/compose.gvisor.yaml up -d --build
-```
+1. Install `runsc` (<https://gvisor.dev/docs/user_guide/install/>).
+2. Run `sudo runsc install`.
+3. Reload Docker with `sudo systemctl reload docker`.
+4. Start with the override:
 
-It costs CPU. On a 2-CPU VPS without KVM, checks took 2.5 to 3.5 times as long: a heavy product page took 27 s instead
-of 11 s, close to the 30 s page-load limit. The measurements are in `docs/skeleton-results.md`.
+   ```sh
+   docker compose --env-file .env -f deploy/compose.yaml -f deploy/compose.gvisor.yaml up -d --build
+   ```
+
+gVisor costs CPU time. On a 2-CPU VPS without KVM, checks took 2.5 to 3.5 times as long. A heavy product page took
+27 s instead of 11 s, which is close to the 30 s page-load limit. The measurements are in `docs/skeleton-results.md`.
 
 ## Troubleshooting
 
@@ -103,17 +114,17 @@ of 11 s, close to the 30 s page-load limit. The measurements are in `docs/skelet
 
 ## Security
 
-Web pages run in the `browser` container, which is boxed in: Chromium's own sandbox is on, the container is non-root
-and read-only with a restrictive seccomp profile, and its network has no route out. Its only way out is a proxy that
-allows ports 80 and 443 to public addresses only, so pages can't reach your machine, your LAN or cloud metadata
-services. The app drops every connection from the browser's network, so a compromised browser can't use the UI. The
-app is the only container with secrets: the API key, and the notification URLs in its database. The UI has no login.
-It listens on 127.0.0.1 only and answers only requests addressed to `localhost` or `127.0.0.1` on its port, so other
-machines and other websites can't use it.
+Web pages run in the `browser` container, and several layers hold them there. Chromium's own sandbox is on. The
+container is non-root and read-only, with a restrictive seccomp profile. Its network has no route out. Its only way out
+is a proxy that allows ports 80 and 443 to public addresses only. As a result, pages can't reach your machine, your
+local area network (LAN) or the metadata services of cloud providers. The app drops every connection from the browser's
+network, so a compromised browser can't use the UI. The app is the only container with secrets: the API key, and the
+notification URLs in its database. The UI has no login. It listens on 127.0.0.1 only. It answers only requests
+addressed to `localhost` or `127.0.0.1` on its port, so other machines and other websites can't use it.
 
 ## Design
 
 - Design: `docs/superpowers/specs/2026-12-01-ai-website-monitor-design.md`
 - Implementation plan: `docs/superpowers/plans/2026-12-01-ai-website-monitor.md`
 
-`spike/` holds the 2026-11-30 Python spike. It is kept for reference only and is not built or shipped.
+`spike/` holds the 2026-11-30 Python spike. The project keeps it for reference only, and doesn't build or ship it.

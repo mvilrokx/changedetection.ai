@@ -12,6 +12,8 @@ import (
 	"time"
 	"unicode"
 
+	"changedetection/internal/policy"
+
 	"github.com/chromedp/cdproto/accessibility"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/dom"
@@ -20,8 +22,6 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
-
-	"changedetection/internal/policy"
 )
 
 // The members of the browser toolset that the agent enables. Their errors are shown to the model.
@@ -41,6 +41,10 @@ const (
 	// scrollSettle covers the frames Chromium takes to move the page after it has acknowledged a wheel event, which
 	// were up to 150 ms in tests.
 	scrollSettle = 500 * time.Millisecond
+	// historyPollEvery is how often navigate's back and forward check whether the history entry has loaded.
+	historyPollEvery = 100 * time.Millisecond
+	// pointCoords is the number of values per point in a CDP quad, which lists its corners as x, y pairs.
+	pointCoords = 2
 )
 
 // The defaults the tool documents for inputs the model leaves out.
@@ -51,8 +55,8 @@ const (
 
 var hasScheme = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*:`)
 
-// ErrLeftSite means a script's result was thrown away because the tab was not on the site, or did not stay on the same
-// document of the site while the script ran.
+// ErrLeftSite means a script's result was thrown away for one of two reasons. The tab was not on the site, or it did
+// not stay on the same document of the site while the script ran.
 var ErrLeftSite = errors.New("the tab left the site")
 
 // interactiveRoles are the roles read_page keeps with filter "interactive".
@@ -86,8 +90,8 @@ func (s *Session) GoTo(ctx context.Context, to string) error {
 	return nil
 }
 
-// history moves through the tab's history by delta entries. chromedp's NavigateBack waits for a load event, which a
-// page restored from the back/forward cache never fires, so this waits until the entry is current and loaded.
+// history moves through the tab's history by delta entries. chromedp's NavigateBack waits for a load event, but a
+// page restored from the back/forward cache never fires one. So history waits until the entry is current and loaded.
 func (s *Session) history(ctx context.Context, delta int64) error {
 	tab := s.cdpTab()
 	navHistory, err := cdp.Call(ctx, tab, page.GetNavigationHistory, cdp.Empty{})
@@ -121,7 +125,7 @@ func (s *Session) history(ctx context.Context, delta int64) error {
 			}
 			return fmt.Errorf("the page did not load within %s", navigateTimeout)
 		}
-		if err := sleep(ctx, 100*time.Millisecond); err != nil {
+		if err := sleep(ctx, historyPollEvery); err != nil {
 			return err
 		}
 	}
@@ -228,7 +232,10 @@ type axEntry struct {
 
 // list walks the subtree at root in document order and returns the nodes that include accepts. A node left out
 // doesn't count towards its children's depth, so they aren't indented under nothing.
-func (t axTree) list(root *accessibility.Node, include func(n *accessibility.Node, role, name, parentName string) bool) []axEntry {
+func (t axTree) list(
+	root *accessibility.Node,
+	include func(n *accessibility.Node, role, name, parentName string) bool,
+) []axEntry {
 	var entries []axEntry
 	var walk func(n *accessibility.Node, depth int, parentName string)
 	walk = func(n *accessibility.Node, depth int, parentName string) {
@@ -258,7 +265,7 @@ func shown(n *accessibility.Node, role, name, parentName string, withIgnored boo
 // listTree is read_page's output for the subtree at root. refFor hands out the refs.
 func listTree(t axTree, root *accessibility.Node, opts ReadPageOptions, refFor func(cdp.BackendNodeID) string) string {
 	// The tool documents the default as the visible nodes and "all" as adding the off-viewport ones. Telling those
-	// apart needs a layout query per node, so the default lists every rendered node, and "all" adds the nodes
+	// apart needs a layout query per node. So the default lists every rendered node, and "all" adds the nodes that
 	// Chromium marks ignored, such as layout-only containers. Hidden content, aria-hidden included, isn't in
 	// Chromium's tree at all.
 	withIgnored := opts.Filter == "all"
@@ -286,8 +293,8 @@ func listTree(t axTree, root *accessibility.Node, opts ReadPageOptions, refFor f
 }
 
 // findInTree is find's output: up to 20 of the nodes read_page shows, best match first. Claude writes natural-language
-// queries such as "add to cart button", so each word of the query counts on its own, and the whole query appearing
-// as a phrase ranks a node highest.
+// queries such as "add to cart button", so each word of the query counts on its own. A node where the whole query
+// appears as a phrase ranks highest.
 func findInTree(t axTree, query string, refFor func(cdp.BackendNodeID) string) string {
 	phrase := strings.ToLower(strings.TrimSpace(query))
 	words := findWords(query)
@@ -342,8 +349,8 @@ func findWords(query string) []string {
 	return words
 }
 
-// findScore is how well a node's lowercased "role name" text matches: one point per query word it contains, and more
-// than all the words together when it contains the whole query.
+// findScore is how well a node's lowercased "role name" text matches. It scores one point per query word the text
+// contains. When the text contains the whole query, it scores more than all the words together.
 func findScore(text, phrase string, words []string) int {
 	score := 0
 	for _, w := range words {
@@ -453,11 +460,11 @@ func (s *Session) ClickRef(ctx context.Context, ref string) error {
 	box := model.Model
 	// The border box, because an element's content box can be empty while its padding is clickable.
 	var x, y float64
-	for i := 0; i < len(box.Border); i += 2 {
+	for i := 0; i < len(box.Border); i += pointCoords {
 		x += box.Border[i]
 		y += box.Border[i+1]
 	}
-	corners := float64(len(box.Border) / 2)
+	corners := float64(len(box.Border) / pointCoords)
 	return s.ClickAt(ctx, x/corners, y/corners)
 }
 
@@ -489,8 +496,8 @@ func (s *Session) Scroll(ctx context.Context, x, y float64, direction string, am
 	return sleep(ctx, scrollSettle)
 }
 
-// dispatchWheel is Input.dispatchMouseEvent with parameters of its own, because cdproto's leave out a zero deltaX or
-// deltaY, and Chromium rejects a mouseWheel event that lacks either.
+// dispatchWheel is Input.dispatchMouseEvent with parameters of its own. It needs them because cdproto's leave out a
+// zero deltaX or deltaY, and Chromium rejects a mouseWheel event that lacks either.
 var dispatchWheel = cdp.Command[wheelParams, cdp.Empty]{Method: input.CommandDispatchMouseEvent}
 
 type wheelParams struct {
@@ -501,8 +508,8 @@ type wheelParams struct {
 	DeltaY float64                      `json:"deltaY"`
 }
 
-// scrollDelta is the wheel movement of amount notches in direction.
-func scrollDelta(direction string, amount int64) (dx, dy float64, err error) {
+// scrollDelta is the wheel movement of amount notches in direction, as deltaX and deltaY.
+func scrollDelta(direction string, amount int64) (float64, float64, error) {
 	if amount < 1 || amount > maxScrollAmount {
 		return 0, 0, fmt.Errorf("scroll_amount must be between 1 and %d, not %d.", maxScrollAmount, amount)
 	}
@@ -563,8 +570,9 @@ const setFieldJS = `function (value) {
 	return "";
 }`
 
-// FormInput is the form_input member: it sets the field of a ref from read_page or find. value is a string or number
-// for a text field or a select's option (its value or visible text), and a boolean for a checkbox or radio.
+// FormInput is the form_input member: it sets the field of a ref from read_page or find. For a text field or a
+// select, value is a string or number. For a select, it names the option by its value or visible text. For a
+// checkbox or radio, it is a boolean.
 func (s *Session) FormInput(ctx context.Context, ref string, value any) (err error) {
 	switch value.(type) {
 	case string, float64, bool:
@@ -650,7 +658,7 @@ func (s *Session) EvalOnSite(ctx context.Context, js string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := sameDocumentOnSite(s.site, before, before); err != nil {
+	if err = sameDocumentOnSite(s.site, before, before); err != nil {
 		return nil, err
 	}
 	v, evalErr := s.Eval(ctx, js)
@@ -658,7 +666,7 @@ func (s *Session) EvalOnSite(ctx context.Context, js string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := sameDocumentOnSite(s.site, before, after); err != nil {
+	if err = sameDocumentOnSite(s.site, before, after); err != nil {
 		return nil, err
 	}
 	return v, evalErr
@@ -681,17 +689,17 @@ func (s *Session) CheckSite(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if url == "about:blank" || s.site.Allows(url) {
+	if url == blankPage || s.site.Allows(url) {
 		return nil
 	}
-	if err := s.Navigate(ctx, "about:blank"); err != nil {
+	if err := s.Navigate(ctx, blankPage); err != nil {
 		return fmt.Errorf("browser: close a page that left %s: %w", s.site.Domain, err)
 	}
 	return fmt.Errorf("The page left %s; it was closed. Stay on %s.", s.site.Domain, s.site.Domain)
 }
 
 // Tab returns the tab's title and URL.
-func (s *Session) Tab(ctx context.Context) (title, url string, err error) {
+func (s *Session) Tab(ctx context.Context) (string, string, error) {
 	res, err := cdp.Call(ctx, s.cdpBrowser(), target.GetTargetInfo, target.GetTargetInfoParams{TargetID: s.targetID})
 	if err != nil {
 		return "", "", fmt.Errorf("browser: read the tab: %w", err)
@@ -699,7 +707,7 @@ func (s *Session) Tab(ctx context.Context) (title, url string, err error) {
 	return res.TargetInfo.Title, res.TargetInfo.URL, nil
 }
 
-// frameURL is the URL of the main frame's document. For a document that failed to load, it is the URL that failed,
+// frameURL is the URL of the main frame's document. For a document that didn't load, it is the URL that failed,
 // not Chromium's error page.
 func (s *Session) frameURL(ctx context.Context) (string, error) {
 	frame, err := s.mainFrame(ctx)
@@ -709,7 +717,7 @@ func (s *Session) frameURL(ctx context.Context) (string, error) {
 	return documentURL(frame), nil
 }
 
-// documentURL is a frame's document URL. For a document that failed to load, it is the URL that failed, not
+// documentURL is a frame's document URL. For a document that didn't load, it is the URL that failed, not
 // Chromium's error page.
 func documentURL(frame *cdp.Frame) string {
 	if frame.UnreachableURL != "" {

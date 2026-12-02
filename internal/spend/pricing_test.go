@@ -63,8 +63,10 @@ func TestAttemptsFallsBackToTopLevelUsageWithoutIterations(t *testing.T) {
 		"input_tokens": 1000, "output_tokens": 500, "cache_creation_input_tokens": 2000, "cache_read_input_tokens": 3000}}`)
 
 	got := Attempts(m)
-	want := Attempt{Model: "claude-opus-5-5", InputTokens: 1000, CacheWriteTokens: 2000, CacheReadTokens: 3000,
-		OutputTokens: 500, CostUSD: (1000*4 + 2000*5 + 3000*0.20 + 500*20) / 1e6}
+	want := Attempt{
+		Model: "claude-opus-5-5", InputTokens: 1000, CacheWriteTokens: 2000, CacheReadTokens: 3000,
+		OutputTokens: 500, CostUSD: (1000*4 + 2000*5 + 3000*0.20 + 500*20) / 1e6,
+	}
 	if len(got) != 1 || got[0].Model != want.Model || got[0].InputTokens != want.InputTokens ||
 		got[0].CacheWriteTokens != want.CacheWriteTokens || got[0].CacheReadTokens != want.CacheReadTokens ||
 		got[0].OutputTokens != want.OutputTokens || !near(got[0].CostUSD, want.CostUSD) {
@@ -72,7 +74,7 @@ func TestAttemptsFallsBackToTopLevelUsageWithoutIterations(t *testing.T) {
 	}
 }
 
-// The live API leaves model empty on an ordinary attempt, so it is the response's own model.
+// The live API leaves model empty on an ordinary iteration, so it is the response's own model.
 func TestAttemptsPricesAnIterationWithoutModelAtTheResponseModel(t *testing.T) {
 	m := message(t, `{"model": "claude-opus-5-5", "usage": {
 		"input_tokens": 1, "output_tokens": 1, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0,

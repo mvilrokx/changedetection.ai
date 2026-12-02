@@ -4,9 +4,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/chromedp/cdproto/cdp"
-
 	"changedetection/internal/policy"
+
+	"github.com/chromedp/cdproto/cdp"
 )
 
 func TestSameDocumentOnSite(t *testing.T) {
@@ -18,11 +18,31 @@ func TestSameDocumentOnSite(t *testing.T) {
 		wantErr       bool
 	}{
 		{"same on-site document", onSite, onSite, false},
-		{"same document, fragment changed", onSite, &cdp.Frame{LoaderID: "A", URL: "https://firewalla.com/products/x", URLFragment: "#b"}, false},
-		{"started off the site", &cdp.Frame{LoaderID: "A", URL: "https://evil.com/"}, &cdp.Frame{LoaderID: "A", URL: "https://evil.com/"}, true},
+		{
+			"same document, fragment changed",
+			onSite,
+			&cdp.Frame{LoaderID: "A", URL: "https://firewalla.com/products/x", URLFragment: "#b"},
+			false,
+		},
+		{
+			"started off the site",
+			&cdp.Frame{LoaderID: "A", URL: "https://evil.com/"},
+			&cdp.Frame{LoaderID: "A", URL: "https://evil.com/"},
+			true,
+		},
 		{"navigated off the site meanwhile", onSite, &cdp.Frame{LoaderID: "B", URL: "https://evil.com/"}, true},
-		{"reloaded another on-site document meanwhile", onSite, &cdp.Frame{LoaderID: "B", URL: "https://firewalla.com/products/x"}, true},
-		{"failed load of an off-site URL", onSite, &cdp.Frame{LoaderID: "A", URL: "chrome-error://chromewebdata/", UnreachableURL: "https://evil.com/"}, true},
+		{
+			"reloaded another on-site document meanwhile",
+			onSite,
+			&cdp.Frame{LoaderID: "B", URL: "https://firewalla.com/products/x"},
+			true,
+		},
+		{
+			"failed load of an off-site URL",
+			onSite,
+			&cdp.Frame{LoaderID: "A", URL: "chrome-error://chromewebdata/", UnreachableURL: "https://evil.com/"},
+			true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

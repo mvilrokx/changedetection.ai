@@ -1,19 +1,21 @@
-// Package store owns the SQLite database: it opens it, applies the goose migrations and hands out the sqlc queries
-// generated into package db from queries/*.sql.
+// Package store owns the SQLite database. It opens the database, applies the goose migrations and hands out the sqlc
+// queries generated into package db from queries/*.sql.
 package store
 
 import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/url"
 
-	"github.com/pressly/goose/v3"
-	_ "modernc.org/sqlite"
-
 	"changedetection/internal/store/db"
+
+	"github.com/pressly/goose/v3"
+	// Registers the pure-Go "sqlite" driver that Open asks database/sql for.
+	_ "modernc.org/sqlite"
 )
 
 //go:embed migrations/*.sql
@@ -32,13 +34,12 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, fmt.Errorf("store: open %s: %w", path, err)
 	}
 	// SQLite allows one writer at a time. A single connection queues every statement inside the app instead of
-	// failing with SQLITE_BUSY, and the app's load is a few small queries a minute, so reads lose nothing that
-	// matters by sharing it.
+	// failing with SQLITE_BUSY. The app's load is a few small queries a minute, so reads lose nothing that matters by
+	// sharing it.
 	sqlDB.SetMaxOpenConns(1)
 
 	if err := migrate(ctx, sqlDB); err != nil {
-		sqlDB.Close()
-		return nil, fmt.Errorf("store: migrate %s: %w", path, err)
+		return nil, errors.Join(fmt.Errorf("store: migrate %s: %w", path, err), sqlDB.Close())
 	}
 	return &Store{db: sqlDB, q: db.New(sqlDB)}, nil
 }

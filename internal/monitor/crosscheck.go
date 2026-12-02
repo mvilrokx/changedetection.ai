@@ -29,8 +29,8 @@ func (s *Service) RunCrossCheck(ctx context.Context, monitorID int64) error {
 		err = fmt.Errorf("cross-check %d: %w", checkID, err)
 		outcome, reason = outcomeFailed, err.Error()
 	}
-	// A cancelled ctx must not leave the check open. last_crosscheck_at moves even when the check failed, so that a
-	// page that can't be read or a used-up budget is tried again next week, not on every scheduler tick.
+	// A cancelled ctx must not leave the check open. last_crosscheck_at moves even when the check failed. This way, a
+	// page that can't be read, or a used-up budget, is tried again next week, not on every scheduler tick.
 	ctx = context.WithoutCancel(ctx)
 	if serr := s.store.Q().SetLastCrosscheckAt(ctx, db.SetLastCrosscheckAtParams{
 		LastCrosscheckAt: nullString(ts(s.clock.Now())), ID: m.ID,
@@ -40,10 +40,12 @@ func (s *Service) RunCrossCheck(ctx context.Context, monitorID int64) error {
 	return errors.Join(err, s.finishCheck(ctx, m.ID, checkID, outcome, reason))
 }
 
-func (s *Service) crossCheck(ctx context.Context, m db.Monitor, checkID int64) (outcome, reason string, err error) {
+// crossCheck returns the check's outcome and the reason. A page that can't be read or a used-up budget is a failed
+// outcome, not an error.
+func (s *Service) crossCheck(ctx context.Context, m db.Monitor, checkID int64) (string, string, error) {
 	text, err := s.runner.PageText(ctx, policy.Site{Domain: m.Site}, m.StartUrl)
 	if err != nil {
-		return outcomeFailed, "couldn't read the page: " + err.Error(), nil
+		return outcomeFailed, fmt.Sprintf("couldn't read the page: %v", err), nil
 	}
 	met, answer, err := s.judge.ConditionMet(ctx, judge.ConditionInput{
 		Question: m.Question, Condition: m.Condition.String, PageText: text, MonitorID: m.ID, CheckID: checkID,
@@ -66,7 +68,11 @@ func (s *Service) crossCheck(ctx context.Context, m db.Monitor, checkID int64) (
 		MonitorID: m.ID,
 		Kind:      JobCrosscheckEscalation,
 		Priority:  PriorityCrosscheckEscalation,
-		Reason:    fmt.Sprintf("the weekly cross-check found condition_met %t, the last check %t", met, m.LastConditionMet.Bool),
+		Reason: fmt.Sprintf(
+			"the weekly cross-check found condition_met %t, the last check %t",
+			met,
+			m.LastConditionMet.Bool,
+		),
 	})
 	return outcomeSucceeded, "disagreed, escalated", nil
 }

@@ -1,0 +1,15 @@
+// markdownlint-cli2 configuration (make lint-docs).
+{
+  "config": {
+    "default": true,
+    // The Go code's limit. A table row can't be wrapped, so tables are exempt.
+    "MD013": { "line_length": 120, "tables": false },
+    // The docs' existing style: # headings, - bullets, 1. 2. 3. numbering and --- rules.
+    "MD003": { "style": "atx" },
+    "MD004": { "style": "dash" },
+    "MD029": { "style": "ordered" },
+    "MD035": { "style": "---" }
+  },
+  "globs": ["**/*.md"],
+  "gitignore": true
+}

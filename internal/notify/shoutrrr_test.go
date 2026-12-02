@@ -39,7 +39,7 @@ func TestValidateURLRedactsItsError(t *testing.T) {
 // The webhook is a local test server, so nothing leaves the machine.
 func TestShoutrrrSenderSendsTitleAndMessage(t *testing.T) {
 	var got map[string]string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			t.Errorf("read body: %v", err)
@@ -61,7 +61,7 @@ func TestShoutrrrSenderSendsTitleAndMessage(t *testing.T) {
 }
 
 func TestShoutrrrSenderReturnsTheFailure(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer srv.Close()

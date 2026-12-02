@@ -79,8 +79,9 @@ func (c *streamClient) next(t *testing.T) sseEvent {
 	panic("unreachable")
 }
 
-// startServer serves e's handler on a real TCP listener with timeouts t, until the test ends or stop is called.
-func (e *testEnv) startServer(tb testing.TB, t Timeouts) (baseURL string, stop func() error) {
+// startServer serves e's handler on a real TCP listener with timeouts t, until the test ends or the returned stop func
+// is called. It returns the server's base URL and stop.
+func (e *testEnv) startServer(tb testing.TB, t Timeouts) (string, func() error) {
 	tb.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -90,7 +91,7 @@ func (e *testEnv) startServer(tb testing.TB, t Timeouts) (baseURL string, stop f
 	served := make(chan error, 1)
 	go func() { served <- Serve(ctx, l, e.handler, t) }()
 	var stopped bool
-	stop = func() error {
+	stop := func() error {
 		if stopped {
 			return nil
 		}
@@ -175,7 +176,7 @@ func seedMany(t *testing.T, e *testEnv, n int) {
 	t.Helper()
 	for i := 1; i <= n; i++ {
 		seed(t, e.store, seedMonitor{
-			question: "Question " + strconv.Itoa(i), status: "active", answer: "Answer", met: ptr(false),
+			question: "Question " + strconv.Itoa(i), status: "active", answer: "Answer", met: new(false),
 			interval: 30, checkedAgo: 40 * time.Second, nextCheckIn: time.Hour,
 		})
 	}
@@ -217,8 +218,11 @@ func TestStreamSendsOnlyTheChangedRowAndTheSummary(t *testing.T) {
 
 	ev := stream.next(t)
 	if !slices.Equal(ev.rows(), []int64{7}) || !ev.has("summary") {
-		t.Fatalf("after check_finished for monitor 7, the event has rows %v and summary %v; want exactly row 7 and the summary",
-			ev.rows(), ev.has("summary"))
+		t.Fatalf(
+			"after check_finished for monitor 7, the event has rows %v and summary %v; want exactly row 7 and the summary",
+			ev.rows(),
+			ev.has("summary"),
+		)
 	}
 	if ev.has("monitor-rows") {
 		t.Error("the event re-sends the whole row list for a change to one row")
@@ -227,11 +231,18 @@ func TestStreamSendsOnlyTheChangedRowAndTheSummary(t *testing.T) {
 		t.Errorf("row 7 doesn't show its new answer:\n%s", ev.html())
 	}
 
-	for _, kind := range []events.Kind{events.KindCheckStarted, events.KindStatusChanged, events.KindNotificationChanged,
-		events.KindSpendChanged} {
+	for _, kind := range []events.Kind{
+		events.KindCheckStarted, events.KindStatusChanged, events.KindNotificationChanged,
+		events.KindSpendChanged,
+	} {
 		e.bus.Publish(events.Event{Kind: kind, MonitorID: 3, At: t0})
 		if ev := stream.next(t); !slices.Equal(ev.rows(), []int64{3}) || !ev.has("summary") {
-			t.Errorf("%s for monitor 3: rows %v, summary %v; want row 3 and the summary", kind, ev.rows(), ev.has("summary"))
+			t.Errorf(
+				"%s for monitor 3: rows %v, summary %v; want row 3 and the summary",
+				kind,
+				ev.rows(),
+				ev.has("summary"),
+			)
 		}
 	}
 }
@@ -244,7 +255,11 @@ func TestStreamSendsOnlyTheSummaryForAnEventAboutNoMonitor(t *testing.T) {
 
 	e.bus.Publish(events.Event{Kind: events.KindSpendChanged, At: t0})
 	if ev := stream.next(t); len(ev.rows()) != 0 || !ev.has("summary") {
-		t.Errorf("spend_changed with no monitor: rows %v, summary %v; want only the summary", ev.rows(), ev.has("summary"))
+		t.Errorf(
+			"spend_changed with no monitor: rows %v, summary %v; want only the summary",
+			ev.rows(),
+			ev.has("summary"),
+		)
 	}
 }
 
@@ -260,7 +275,11 @@ func TestStreamResendsTheRowListWhenAMonitorComesOrGoes(t *testing.T) {
 	e.bus.Publish(events.Event{Kind: events.KindStatusChanged, MonitorID: 2, At: t0})
 	ev := stream.next(t)
 	if !ev.has("monitor-rows") || !slices.Equal(ev.rows(), []int64{1, 3}) {
-		t.Errorf("after monitor 2 was deleted: row list %v, rows %v; want the list with rows 1 and 3", ev.has("monitor-rows"), ev.rows())
+		t.Errorf(
+			"after monitor 2 was deleted: row list %v, rows %v; want the list with rows 1 and 3",
+			ev.has("monitor-rows"),
+			ev.rows(),
+		)
 	}
 
 	id := seed(t, e.store, seedMonitor{question: "New one", status: "exploring"})
@@ -274,7 +293,11 @@ func TestStreamResendsTheRowListWhenAMonitorComesOrGoes(t *testing.T) {
 	// The new row is known now, so its next change is a row patch.
 	e.bus.Publish(events.Event{Kind: events.KindCheckStarted, MonitorID: id, At: t0})
 	if ev := stream.next(t); ev.has("monitor-rows") || !slices.Equal(ev.rows(), []int64{id}) {
-		t.Errorf("a change to the new monitor: row list %v, rows %v; want only its row", ev.has("monitor-rows"), ev.rows())
+		t.Errorf(
+			"a change to the new monitor: row list %v, rows %v; want only its row",
+			ev.has("monitor-rows"),
+			ev.rows(),
+		)
 	}
 }
 
@@ -329,8 +352,10 @@ func TestStreamEndsWhenTheClientDisconnects(t *testing.T) {
 func TestStreamOutlivesTheServerTimeouts(t *testing.T) {
 	e := newEnv(t)
 	seedMany(t, e, 1)
-	short := Timeouts{ReadHeader: 100 * time.Millisecond, Read: 100 * time.Millisecond,
-		Write: 100 * time.Millisecond, Idle: 100 * time.Millisecond}
+	short := Timeouts{
+		ReadHeader: 100 * time.Millisecond, Read: 100 * time.Millisecond,
+		Write: 100 * time.Millisecond, Idle: 100 * time.Millisecond,
+	}
 	baseURL, _ := e.startServer(t, short)
 	stream := openStreamAt(t, baseURL)
 	stream.next(t)

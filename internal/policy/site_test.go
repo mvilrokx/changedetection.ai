@@ -53,8 +53,8 @@ func TestSiteOfErrors(t *testing.T) {
 		{"no scheme", "firewalla.com"},
 		{"empty", ""},
 		{"empty host", "https:///path"},
-		{"host maps to nothing", "https://­/"},
-		{"unparseable", "https://firewalla.com/%zz"},
+		{"host maps to nothing", "https://\u00ad/"},
+		{"unparsable", "https://firewalla.com/%zz"},
 		{"invalid IDNA label", "https://a_b.com/"},
 		{"two trailing dots", "https://firewalla.com../"},
 		{"public suffix", "https://co.uk/"},
@@ -109,7 +109,7 @@ func TestAllows(t *testing.T) {
 		{"empty host", "https:///firewalla.com", false},
 		{"two trailing dots", "https://firewalla.com../", false},
 		{"host:port without scheme reads as a scheme", "firewalla.com:443/", false},
-		{"unparseable", "https://firewalla.com/%zz", false},
+		{"unparsable", "https://firewalla.com/%zz", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

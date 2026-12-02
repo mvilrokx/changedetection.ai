@@ -40,7 +40,7 @@ func serve(t *testing.T, handler http.Handler) string {
 
 // htmlPage serves html at every path.
 func htmlPage(html string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+	return func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		io.WriteString(w, html)
 	}
@@ -53,6 +53,7 @@ func stall(r *http.Request) {
 
 // shorten sets a time limit for one test.
 func shorten(t *testing.T, limit *time.Duration, d time.Duration) {
+	t.Helper()
 	old := *limit
 	*limit = d
 	t.Cleanup(func() { *limit = old })
@@ -61,10 +62,15 @@ func shorten(t *testing.T, limit *time.Duration, d time.Duration) {
 // runRecipe serves handler, runs a recipe for path on it in a fresh session and reports how long the run took.
 func runRecipe(t *testing.T, handler http.Handler, path, js string) (RecipeOutcome, time.Duration) {
 	t.Helper()
-	return runRecipeCtx(t, t.Context(), handler, path, js)
+	return runRecipeCtx(t.Context(), t, handler, path, js)
 }
 
-func runRecipeCtx(t *testing.T, ctx context.Context, handler http.Handler, path, js string) (RecipeOutcome, time.Duration) {
+func runRecipeCtx(
+	ctx context.Context,
+	t *testing.T,
+	handler http.Handler,
+	path, js string,
+) (RecipeOutcome, time.Duration) {
 	t.Helper()
 	base := serve(t, handler)
 	s, err := connect(t).NewSession(t.Context(), inttestSite)
@@ -131,7 +137,7 @@ func TestRecipeRetriesUntilAScriptRendersTheContent(t *testing.T) {
 func TestRecipeDoesNotWaitForImages(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", htmlPage(`<img src="/slow.png"><p id="ready">ready</p>`))
-	mux.HandleFunc("/slow.png", func(w http.ResponseWriter, r *http.Request) { stall(r) })
+	mux.HandleFunc("/slow.png", func(_ http.ResponseWriter, r *http.Request) { stall(r) })
 	got, took := runRecipe(t, mux, "/", `document.getElementById("ready").textContent`)
 	wantOK(t, got, "ready")
 	// The load event never fires, so a runner that waited for it would take the full load limit.
@@ -180,7 +186,7 @@ func TestRecipeStatuses(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
 				w.WriteHeader(tt.status)
 				io.WriteString(w, tt.body)
@@ -235,7 +241,7 @@ func TestRecipeWhosePageStallsBeforeDOMContentLoadedIsTransient(t *testing.T) {
 func TestRecipeCancelledByTheCallerIsTransient(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { stall(r) })
-	got, _ := runRecipeCtx(t, ctx, handler, "/", `document.title`)
+	handler := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { stall(r) })
+	got, _ := runRecipeCtx(ctx, t, handler, "/", `document.title`)
 	wantKind(t, got, Transient, "cancelled")
 }

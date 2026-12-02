@@ -54,10 +54,10 @@ func TestOpenMigratesEmptyFileAndReopenIsNoOp(t *testing.T) {
 		t.Fatalf("first Open: %v", err)
 	}
 	var versions int
-	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM goose_db_version").Scan(&versions); err != nil {
+	if err = s.db.QueryRowContext(ctx, "SELECT count(*) FROM goose_db_version").Scan(&versions); err != nil {
 		t.Fatalf("count goose versions: %v", err)
 	}
-	if err := s.Close(); err != nil {
+	if err = s.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 
@@ -100,7 +100,7 @@ func TestMonitorRoundTripsEveryField(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateMonitor: %v", err)
 	}
-	if err := q.UpdateMonitorSettings(ctx, db.UpdateMonitorSettingsParams{
+	if err = q.UpdateMonitorSettings(ctx, db.UpdateMonitorSettingsParams{
 		ID:                 m.ID,
 		Condition:          sql.NullString{String: "it is in stock", Valid: true},
 		IntervalMinutes:    sql.NullInt64{Int64: 30, Valid: true},
@@ -119,13 +119,13 @@ func TestMonitorRoundTripsEveryField(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateRecipe: %v", err)
 	}
-	if err := q.SetMonitorRecipe(ctx, db.SetMonitorRecipeParams{
+	if err = q.SetMonitorRecipe(ctx, db.SetMonitorRecipeParams{
 		ID:              m.ID,
 		CurrentRecipeID: sql.NullInt64{Int64: r.ID, Valid: true},
 	}); err != nil {
 		t.Fatalf("SetMonitorRecipe: %v", err)
 	}
-	if err := q.UpdateMonitorStatus(ctx, db.UpdateMonitorStatusParams{ID: m.ID, Status: "active"}); err != nil {
+	if err = q.UpdateMonitorStatus(ctx, db.UpdateMonitorStatusParams{ID: m.ID, Status: "active"}); err != nil {
 		t.Fatalf("UpdateMonitorStatus: %v", err)
 	}
 	after := db.UpdateMonitorAfterCheckParams{
@@ -140,15 +140,16 @@ func TestMonitorRoundTripsEveryField(t *testing.T) {
 		LastCrosscheckAt:        sql.NullString{String: ts(created.Add(2 * time.Hour)), Valid: true},
 		LastUnjudgedExtractHash: sql.NullString{String: "abc123", Valid: true},
 	}
-	if err := q.UpdateMonitorAfterCheck(ctx, after); err != nil {
+	if err = q.UpdateMonitorAfterCheck(ctx, after); err != nil {
 		t.Fatalf("UpdateMonitorAfterCheck: %v", err)
 	}
 	activeSince := sql.NullString{String: ts(created.Add(30 * time.Minute)), Valid: true}
-	if err := q.SetActiveSince(ctx, db.SetActiveSinceParams{ActiveSince: activeSince, ID: m.ID}); err != nil {
+	if err = q.SetActiveSince(ctx, db.SetActiveSinceParams{ActiveSince: activeSince, ID: m.ID}); err != nil {
 		t.Fatalf("SetActiveSince: %v", err)
 	}
-	if n, err := q.CountRepairFailure(ctx, m.ID); err != nil || n != 1 {
-		t.Fatalf("CountRepairFailure = %d, %v, want 1, nil", n, err)
+	failures, err := q.CountRepairFailure(ctx, m.ID)
+	if err != nil || failures != 1 {
+		t.Fatalf("CountRepairFailure = %d, %v, want 1, nil", failures, err)
 	}
 
 	got, err := q.GetMonitor(ctx, m.ID)
@@ -243,12 +244,12 @@ func TestDeleteMonitorCascadesAndKeepsSpend(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateRecipe: %v", err)
 	}
-	if err := q.SetMonitorRecipe(ctx, db.SetMonitorRecipeParams{
+	if err = q.SetMonitorRecipe(ctx, db.SetMonitorRecipeParams{
 		ID: m.ID, CurrentRecipeID: sql.NullInt64{Int64: r.ID, Valid: true},
 	}); err != nil {
 		t.Fatalf("SetMonitorRecipe: %v", err)
 	}
-	if _, err := q.InsertNotification(ctx, db.InsertNotificationParams{
+	if _, err = q.InsertNotification(ctx, db.InsertNotificationParams{
 		MonitorID:     sql.NullInt64{Int64: m.ID, Valid: true},
 		CheckID:       sql.NullInt64{Int64: c.ID, Valid: true},
 		Kind:          "condition",
@@ -270,7 +271,10 @@ func TestDeleteMonitorCascadesAndKeepsSpend(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InsertSpend: %v", err)
 	}
-	if _, err := q.InsertCheck(ctx, db.InsertCheckParams{MonitorID: other.ID, Kind: "routine", StartedAt: now}); err != nil {
+	if _, err := q.InsertCheck(
+		ctx,
+		db.InsertCheckParams{MonitorID: other.ID, Kind: "routine", StartedAt: now},
+	); err != nil {
 		t.Fatalf("InsertCheck(other): %v", err)
 	}
 
@@ -294,7 +298,12 @@ func TestDeleteMonitorCascadesAndKeepsSpend(t *testing.T) {
 		t.Fatalf("read spend row: %v", err)
 	}
 	if monitorID.Valid || checkID.Valid || cost != 0.12 {
-		t.Errorf("spend row after delete: monitor_id=%v check_id=%v cost=%v, want NULL, NULL, 0.12", monitorID, checkID, cost)
+		t.Errorf(
+			"spend row after delete: monitor_id=%v check_id=%v cost=%v, want NULL, NULL, 0.12",
+			monitorID,
+			checkID,
+			cost,
+		)
 	}
 }
 
@@ -315,7 +324,7 @@ func TestNoQueryUpdatesOrDeletesSpend(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, stmt := range strings.Split(comment.ReplaceAllString(string(data), ""), ";") {
+		for stmt := range strings.SplitSeq(comment.ReplaceAllString(string(data), ""), ";") {
 			if m := changesSpend.FindString(stmt); m != "" {
 				t.Errorf("%s changes spend rows: %q", f, m)
 			}
@@ -385,7 +394,7 @@ func TestListDueMonitors(t *testing.T) {
 	}
 
 	for _, id := range []int64{requestedActive, requestedPaused} {
-		if err := q.ScheduleAfterRoutineCheck(ctx, db.ScheduleAfterRoutineCheckParams{
+		if err = q.ScheduleAfterRoutineCheck(ctx, db.ScheduleAfterRoutineCheckParams{
 			NextCheckAt: sql.NullString{String: ts(future), Valid: true}, ID: id,
 		}); err != nil {
 			t.Fatalf("ScheduleAfterRoutineCheck: %v", err)
@@ -396,7 +405,10 @@ func TestListDueMonitors(t *testing.T) {
 		t.Fatalf("ListDueMonitors: %v", err)
 	}
 	if len(due) != 2 {
-		t.Errorf("ListDueMonitors after the requested checks ran returned %d monitors, want the 2 scheduled ones", len(due))
+		t.Errorf(
+			"ListDueMonitors after the requested checks ran returned %d monitors, want the 2 scheduled ones",
+			len(due),
+		)
 	}
 }
 
@@ -498,7 +510,14 @@ func TestTimelineQueriesSplitUnchangedRoutineChecksFromTheRest(t *testing.T) {
 	t0 := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	add := func(monitorID int64, kind, outcome string, minute int) int64 {
 		t.Helper()
-		c, err := q.InsertCheck(ctx, db.InsertCheckParams{MonitorID: monitorID, Kind: kind, StartedAt: ts(t0.Add(time.Duration(minute) * time.Minute))})
+		c, err := q.InsertCheck(
+			ctx,
+			db.InsertCheckParams{
+				MonitorID: monitorID,
+				Kind:      kind,
+				StartedAt: ts(t0.Add(time.Duration(minute) * time.Minute)),
+			},
+		)
 		if err != nil {
 			t.Fatalf("InsertCheck: %v", err)
 		}
@@ -531,10 +550,18 @@ func TestTimelineQueriesSplitUnchangedRoutineChecksFromTheRest(t *testing.T) {
 		ids = append(ids, c.ID)
 	}
 	if want := []int64{running, failed, changed}; !slices.Equal(ids, want) {
-		t.Errorf("ListNotableChecks(limit 3) = %v, want %v (newest first, explored %d is past the limit)", ids, want, explored)
+		t.Errorf(
+			"ListNotableChecks(limit 3) = %v, want %v (newest first, explored %d is past the limit)",
+			ids,
+			want,
+			explored,
+		)
 	}
 
-	times, err := q.ListUnchangedCheckTimes(ctx, db.ListUnchangedCheckTimesParams{MonitorID: m.ID, Since: ts(t0.Add(2 * time.Minute))})
+	times, err := q.ListUnchangedCheckTimes(
+		ctx,
+		db.ListUnchangedCheckTimesParams{MonitorID: m.ID, Since: ts(t0.Add(2 * time.Minute))},
+	)
 	if err != nil {
 		t.Fatalf("ListUnchangedCheckTimes: %v", err)
 	}

@@ -4,17 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
-
-	"github.com/starfederation/datastar-go/datastar"
 
 	"changedetection/internal/monitor"
 	"changedetection/internal/notify"
 	"changedetection/internal/spend"
 	"changedetection/internal/web/components"
+
+	"github.com/starfederation/datastar-go/datastar"
 )
 
 const aiDisabledMessage = "AI features are off because ANTHROPIC_API_KEY isn't set. Add it to .env and run make up."
@@ -40,7 +39,7 @@ func (s *Server) action(do func(Actions, context.Context, int64) error) http.Han
 			return
 		}
 		if err := do(s.actions, r.Context(), id); err != nil {
-			actionError(w, r, err)
+			s.actionError(w, r, err)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -63,11 +62,11 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := s.actions.Create(r.Context(), sig.Question, sig.URL)
 	if err != nil {
-		formRefusal(w, r, "new-monitor-message", err)
+		s.formRefusal(w, r, "new-monitor-message", err)
 		return
 	}
 	if err := datastar.NewSSE(w, r).Redirect(fmt.Sprintf("/monitors/%d", id)); err != nil {
-		slog.Warn("web: send the new monitor's redirect", "monitor", id, "err", err)
+		s.log.WarnContext(r.Context(), "web: send the new monitor's redirect", "monitor", id, "err", err)
 	}
 }
 
@@ -82,11 +81,11 @@ func (s *Server) confirm(w http.ResponseWriter, r *http.Request) {
 	}
 	interval, err := strconv.Atoi(strings.TrimSpace(r.PostForm.Get("interval")))
 	if err != nil {
-		formMessage(w, r, "confirm-message", intervalNotANumber, false)
+		s.formMessage(w, r, "confirm-message", intervalNotANumber, false)
 		return
 	}
 	if err := s.actions.Confirm(r.Context(), id, r.PostForm.Get("condition"), interval); err != nil {
-		formRefusal(w, r, "confirm-message", err)
+		s.formRefusal(w, r, "confirm-message", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -99,25 +98,26 @@ func (s *Server) updateMonitorSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	interval, err := strconv.Atoi(strings.TrimSpace(r.PostForm.Get("interval")))
 	if err != nil {
-		formMessage(w, r, "settings-message", intervalNotANumber, false)
+		s.formMessage(w, r, "settings-message", intervalNotANumber, false)
 		return
 	}
 	urls, problem := notificationURLs(r.PostForm.Get("override_urls"))
 	if problem != "" {
-		formMessage(w, r, "settings-message", problem, false)
+		s.formMessage(w, r, "settings-message", problem, false)
 		return
 	}
 	if err := s.actions.UpdateSettings(r.Context(), id, interval, r.PostForm.Get("notify_rule"),
 		r.PostForm.Get("muted") == "on", strings.Join(urls, "\n")); err != nil {
-		formRefusal(w, r, "settings-message", err)
+		s.formRefusal(w, r, "settings-message", err)
 		return
 	}
-	formMessage(w, r, "settings-message", "Saved.", true)
+	s.formMessage(w, r, "settings-message", "Saved.", true)
 }
 
-// notificationURLs returns the URLs in a one-per-line text field. problem names the first line that shoutrrr can't
-// use, and is empty when every line is fine.
-func notificationURLs(text string) (urls []string, problem string) {
+// notificationURLs returns the URLs in a one-per-line text field, and a problem that names the first line that
+// shoutrrr can't use. The problem is empty when every line is fine.
+func notificationURLs(text string) ([]string, string) {
+	var urls []string
 	for i, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -137,10 +137,16 @@ func (s *Server) editCondition(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.actions.EditCondition(r.Context(), id, r.PostForm.Get("condition")); err != nil {
-		formRefusal(w, r, "condition-message", err)
+		s.formRefusal(w, r, "condition-message", err)
 		return
 	}
-	formMessage(w, r, "condition-message", "Saved. Claude checked the last result against it, without notifying.", true)
+	s.formMessage(
+		w,
+		r,
+		"condition-message",
+		"Saved. Claude checked the last result against it, without notifying.",
+		true,
+	)
 }
 
 // formRequest reads the monitor ID and the form of a form's request, and answers the request itself when either is
@@ -160,23 +166,23 @@ func formRequest(w http.ResponseWriter, r *http.Request) (int64, bool) {
 
 // formMessage answers a form's request by showing text in the form's message element, id. It is an SSE patch in a 200
 // response, because Datastar ignores the body of any other status.
-func formMessage(w http.ResponseWriter, r *http.Request, id, text string, ok bool) {
+func (s *Server) formMessage(w http.ResponseWriter, r *http.Request, id, text string, ok bool) {
 	if err := patch(r.Context(), datastar.NewSSE(w, r), components.FormMessage(id, text, ok)); err != nil {
-		slog.Warn("web: send a form's message", "path", r.URL.Path, "err", err)
+		s.log.WarnContext(r.Context(), "web: send a form's message", "path", r.URL.Path, "err", err)
 	}
 }
 
 // formRefusal shows why the service refused a form's action next to the form. An error with no message for the
 // person answers 500, which the page's toast reports.
-func formRefusal(w http.ResponseWriter, r *http.Request, id string, err error) {
+func (s *Server) formRefusal(w http.ResponseWriter, r *http.Request, id string, err error) {
 	for _, ref := range refusals {
 		if errors.Is(err, ref.err) {
-			slog.Info("web: refused a form", "path", r.URL.Path, "err", err)
-			formMessage(w, r, id, ref.message, false)
+			s.log.InfoContext(r.Context(), "web: refused a form", "path", r.URL.Path, "err", err)
+			s.formMessage(w, r, id, ref.message, false)
 			return
 		}
 	}
-	actionError(w, r, err)
+	s.actionError(w, r, err)
 }
 
 // pathID is the {id} in the path, which must be a positive integer.
@@ -195,24 +201,36 @@ var refusals = []struct {
 }{
 	{monitor.ErrNotFound, http.StatusNotFound, noSuchMonitor},
 	{monitor.ErrWrongStatus, http.StatusConflict, "That isn't possible in the monitor's current status."},
-	{spend.ErrBudgetExhausted, http.StatusConflict, "This month's AI budget is used up. Raise it in Settings, or wait for next month."},
+	{
+		spend.ErrBudgetExhausted,
+		http.StatusConflict,
+		"This month's AI budget is used up. Raise it in Settings, or wait for next month.",
+	},
 	{monitor.ErrEmptyQuestion, http.StatusBadRequest, "Enter a question."},
 	{monitor.ErrEmptyCondition, http.StatusBadRequest, "Enter a condition."},
-	{monitor.ErrInvalidURL, http.StatusBadRequest, "That URL can't be monitored. Use an http or https address with a domain name."},
+	{
+		monitor.ErrInvalidURL,
+		http.StatusBadRequest,
+		"That URL can't be monitored. Use an http or https address with a domain name.",
+	},
 	{monitor.ErrUnresolvableHost, http.StatusBadRequest, "That URL's host name doesn't resolve."},
-	{monitor.ErrNonPublicHost, http.StatusBadRequest, "That URL's host has a private or local address, which monitors can't visit."},
+	{
+		monitor.ErrNonPublicHost,
+		http.StatusBadRequest,
+		"That URL's host has a private or local address, which monitors can't visit.",
+	},
 	{monitor.ErrIntervalTooShort, http.StatusBadRequest, "The interval must be at least 5 minutes."},
 	{monitor.ErrInvalidNotifyRule, http.StatusBadRequest, "Unknown notify rule."},
 }
 
-func actionError(w http.ResponseWriter, r *http.Request, err error) {
+func (s *Server) actionError(w http.ResponseWriter, r *http.Request, err error) {
 	for _, ref := range refusals {
 		if errors.Is(err, ref.err) {
-			slog.Info("web: refused an action", "method", r.Method, "path", r.URL.Path, "err", err)
+			s.log.InfoContext(r.Context(), "web: refused an action", "method", r.Method, "path", r.URL.Path, "err", err)
 			http.Error(w, ref.message, ref.status)
 			return
 		}
 	}
-	slog.Error("web: an action failed", "method", r.Method, "path", r.URL.Path, "err", err)
+	s.log.ErrorContext(r.Context(), "web: an action failed", "method", r.Method, "path", r.URL.Path, "err", err)
 	http.Error(w, "Something went wrong. The app's log has the details.", http.StatusInternalServerError)
 }

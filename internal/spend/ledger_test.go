@@ -1,9 +1,12 @@
 package spend
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"log/slog"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,6 +27,12 @@ func openStore(t *testing.T) *store.Store {
 		}
 	})
 	return s
+}
+
+// testLogger writes to the test's output, which go test shows only for a failed test or with -v.
+func testLogger(t *testing.T) *slog.Logger {
+	t.Helper()
+	return slog.New(slog.NewTextHandler(t.Output(), nil))
 }
 
 // clock is a settable time for a Ledger or Gate.
@@ -61,14 +70,29 @@ func TestRecordWritesOneRowPerAttempt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateMonitor: %v", err)
 	}
-	c, err := s.Q().InsertCheck(ctx, db.InsertCheckParams{MonitorID: m.ID, Kind: "exploration", StartedAt: at.Format(time.RFC3339)})
+	c, err := s.Q().
+		InsertCheck(ctx, db.InsertCheckParams{MonitorID: m.ID, Kind: "exploration", StartedAt: at.Format(time.RFC3339)})
 	if err != nil {
 		t.Fatalf("InsertCheck: %v", err)
 	}
-	l := NewLedger(s, (&clock{at}).now, events.New())
+	l := NewLedger(s, (&clock{at}).now, events.New(), testLogger(t))
 	attempts := []Attempt{
-		{Model: "claude-opus-5-5", InputTokens: 1, CacheWriteTokens: 2, CacheReadTokens: 3, OutputTokens: 4, CostUSD: 0.25},
-		{Model: "claude-opus-5", InputTokens: 5, CacheWriteTokens: 6, CacheReadTokens: 7, OutputTokens: 8, CostUSD: 0.5},
+		{
+			Model:            "claude-opus-5-5",
+			InputTokens:      1,
+			CacheWriteTokens: 2,
+			CacheReadTokens:  3,
+			OutputTokens:     4,
+			CostUSD:          0.25,
+		},
+		{
+			Model:            "claude-opus-5",
+			InputTokens:      5,
+			CacheWriteTokens: 6,
+			CacheReadTokens:  7,
+			OutputTokens:     8,
+			CostUSD:          0.5,
+		},
 		{Model: "claude-haiku-5-5", InputTokens: 9, OutputTokens: 10, CostUSD: 0.125},
 	}
 
@@ -114,7 +138,7 @@ func TestRecordWritesOneRowPerAttempt(t *testing.T) {
 
 func TestMonthSpendCountsOnlyTheCurrentUTCMonth(t *testing.T) {
 	c := &clock{}
-	l := NewLedger(openStore(t), c.now, events.New())
+	l := NewLedger(openStore(t), c.now, events.New(), testLogger(t))
 	for at, cost := range map[string]float64{
 		"2026-11-30T23:59:59Z": 1,
 		"2026-12-01T00:00:00Z": 2,
@@ -146,7 +170,7 @@ func TestMonthSpendKeepsADeletedMonitorsSpend(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateMonitor: %v", err)
 	}
-	l := NewLedger(s, (&clock{at}).now, events.New())
+	l := NewLedger(s, (&clock{at}).now, events.New(), testLogger(t))
 	if _, err := l.Record(ctx, &m.ID, nil, []Attempt{{Model: "claude-opus-5-5", CostUSD: 0.12}}); err != nil {
 		t.Fatalf("Record: %v", err)
 	}
@@ -168,7 +192,7 @@ func TestRecordPublishesSpendChanged(t *testing.T) {
 	bus := events.New()
 	ch, unsubscribe := bus.Subscribe()
 	defer unsubscribe()
-	l := NewLedger(s, (&clock{at}).now, bus)
+	l := NewLedger(s, (&clock{at}).now, bus, testLogger(t))
 	m, err := s.Q().CreateMonitor(ctx, db.CreateMonitorParams{
 		Question: "q", StartUrl: "https://example.com/", Site: "example.com", CreatedAt: at.Format(time.RFC3339),
 	})
@@ -205,7 +229,8 @@ func TestMonitorAndCheckSpend(t *testing.T) {
 	}
 	newCheck := func(monitorID int64) int64 {
 		t.Helper()
-		c, err := s.Q().InsertCheck(ctx, db.InsertCheckParams{MonitorID: monitorID, Kind: "exploration", StartedAt: at.Format(time.RFC3339)})
+		c, err := s.Q().
+			InsertCheck(ctx, db.InsertCheckParams{MonitorID: monitorID, Kind: "exploration", StartedAt: at.Format(time.RFC3339)})
 		if err != nil {
 			t.Fatalf("InsertCheck: %v", err)
 		}
@@ -214,10 +239,15 @@ func TestMonitorAndCheckSpend(t *testing.T) {
 	a, b := newMonitor(), newMonitor()
 	aCheck, bCheck := newCheck(a), newCheck(b)
 	c := &clock{at.AddDate(0, -1, 0)}
-	l := NewLedger(s, c.now, events.New())
+	l := NewLedger(s, c.now, events.New(), testLogger(t))
 	spend := func(monitorID, checkID *int64, cost float64) {
 		t.Helper()
-		if _, err := l.Record(ctx, monitorID, checkID, []Attempt{{Model: "claude-opus-5-5", CostUSD: cost}}); err != nil {
+		if _, err := l.Record(
+			ctx,
+			monitorID,
+			checkID,
+			[]Attempt{{Model: "claude-opus-5-5", CostUSD: cost}},
+		); err != nil {
 			t.Fatalf("Record: %v", err)
 		}
 	}
@@ -239,5 +269,24 @@ func TestMonitorAndCheckSpend(t *testing.T) {
 	none, err := l.CheckSpend(ctx, 999)
 	if err != nil || none != 0 {
 		t.Errorf("CheckSpend(999) = %v, %v; want 0", none, err)
+	}
+}
+
+// An [Attempt] at an unknown model is priced at the highest rates, which errs high, and the log says the price table
+// lacks it.
+func TestRecordLogsAnAttemptAtAModelWithNoPrice(t *testing.T) {
+	var logs bytes.Buffer
+	l := NewLedger(openStore(t), (&clock{}).now, events.New(), slog.New(slog.NewTextHandler(&logs, nil)))
+
+	if _, err := l.Record(context.Background(), nil, nil, []Attempt{
+		{Model: "claude-opus-5-5", CostUSD: 1},
+		{Model: "claude-unknown-9", CostUSD: 2},
+	}); err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+
+	got := logs.String()
+	if strings.Count(got, "no price for this model") != 1 || !strings.Contains(got, "model=claude-unknown-9") {
+		t.Errorf("log = %q, want one line about claude-unknown-9's missing price", got)
 	}
 }

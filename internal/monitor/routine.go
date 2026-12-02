@@ -31,7 +31,7 @@ const (
 
 // RunRoutineCheck runs the monitor's current recipe and records the outcome on a new routine check. Only a changed
 // extract that a second run confirms goes to the judge. Whatever happens, the check is finished and the next one is
-// scheduled; an error means something other than the page went wrong, and the check then ends as a transient error.
+// scheduled. An error means something other than the page went wrong, and the check then ends as a transient error.
 func (s *Service) RunRoutineCheck(ctx context.Context, monitorID int64) error {
 	q := s.store.Q()
 	m, err := q.GetMonitor(ctx, monitorID)
@@ -42,13 +42,21 @@ func (s *Service) RunRoutineCheck(ctx context.Context, monitorID int64) error {
 	if err != nil {
 		return fmt.Errorf("monitor %d: routine check: get the current recipe: %w", monitorID, err)
 	}
-	check, err := q.InsertCheck(ctx, db.InsertCheckParams{MonitorID: m.ID, Kind: "routine", StartedAt: ts(s.clock.Now())})
+	check, err := q.InsertCheck(
+		ctx,
+		db.InsertCheckParams{MonitorID: m.ID, Kind: "routine", StartedAt: ts(s.clock.Now())},
+	)
 	if err != nil {
 		return fmt.Errorf("monitor %d: routine check: start it: %w", monitorID, err)
 	}
 	s.publish(events.KindCheckStarted, m.ID)
 
-	outcome, reason, err := s.routineCheck(ctx, m, browser.Recipe{URL: recipe.Url, ExtractJS: recipe.ExtractJs}, check.ID)
+	outcome, reason, err := s.routineCheck(
+		ctx,
+		m,
+		browser.Recipe{URL: recipe.Url, ExtractJS: recipe.ExtractJs},
+		check.ID,
+	)
 	if err != nil {
 		err = fmt.Errorf("routine check %d: %w", check.ID, err)
 		outcome, reason = outcomeTransientError, err.Error()
@@ -58,10 +66,16 @@ func (s *Service) RunRoutineCheck(ctx context.Context, monitorID int64) error {
 }
 
 // routineCheck returns the check's outcome and, for any outcome but a judged change or no change, the reason.
-func (s *Service) routineCheck(ctx context.Context, m db.Monitor, r browser.Recipe, checkID int64) (outcome, reason string, err error) {
+func (s *Service) routineCheck(
+	ctx context.Context,
+	m db.Monitor,
+	r browser.Recipe,
+	checkID int64,
+) (string, string, error) {
 	site := policy.Site{Domain: m.Site}
 	first := s.runner.RunRecipe(ctx, site, r)
 	switch first.Kind {
+	case browser.OK:
 	case browser.Transient:
 		return outcomeTransientError, first.Err, nil
 	case browser.RecipeFailure:
@@ -109,15 +123,16 @@ func (s *Service) routineCheck(ctx context.Context, m db.Monitor, r browser.Reci
 	}, SourceRoutine); err != nil {
 		return "", "", err
 	}
-	if err := s.store.Q().SetLastExtract(ctx, db.SetLastExtractParams{LastExtract: nullString(extract), ID: m.ID}); err != nil {
+	if err := s.store.Q().
+		SetLastExtract(ctx, db.SetLastExtractParams{LastExtract: nullString(extract), ID: m.ID}); err != nil {
 		return "", "", fmt.Errorf("store the extract: %w", err)
 	}
 	return outcomeChanged, "", s.recordSuccess(ctx, m.ID)
 }
 
 // recipeFailure counts a recipe failure and queues a repair once they repeat. A paused monitor, checked with Check
-// now, keeps counting, but its repair waits until it is resumed.
-func (s *Service) recipeFailure(ctx context.Context, m db.Monitor, reason string) (outcome, why string, err error) {
+// now, keeps counting, but its repair waits until it is resumed. It returns the check's outcome and reason.
+func (s *Service) recipeFailure(ctx context.Context, m db.Monitor, reason string) (string, string, error) {
 	failures, err := s.store.Q().CountRecipeFailure(ctx, m.ID)
 	if err != nil {
 		return "", "", fmt.Errorf("count the recipe failure: %w", err)
@@ -129,14 +144,29 @@ func (s *Service) recipeFailure(ctx context.Context, m db.Monitor, reason string
 }
 
 // unjudgedChange handles a confirmed change that the budget can't pay to judge. last_extract keeps the old extract, so
-// the change is judged once the budget allows it, and the extract's hash makes sure each distinct change is announced
-// only once meanwhile.
-func (s *Service) unjudgedChange(ctx context.Context, m db.Monitor, extract string, checkID int64) (outcome, reason string, err error) {
+// the change is judged once the budget allows it. Meanwhile, the extract's hash makes sure each distinct change is
+// announced only once. It returns the check's outcome and reason.
+func (s *Service) unjudgedChange(
+	ctx context.Context,
+	m db.Monitor,
+	extract string,
+	checkID int64,
+) (string, string, error) {
 	sum := sha256.Sum256([]byte(extract))
 	hash := hex.EncodeToString(sum[:])
 	if hash != m.LastUnjudgedExtractHash.String {
-		message := fmt.Sprintf("Something changed on %s, but the AI budget is used up; open the app.", shortQuestion(m.Question))
-		if err := s.notify(ctx, m, checkID, notificationBudgetExhaustedChange, "AI budget used up", message); err != nil {
+		message := fmt.Sprintf(
+			"Something changed on %s, but the AI budget is used up; open the app.",
+			shortQuestion(m.Question),
+		)
+		if err := s.notify(
+			ctx,
+			m,
+			checkID,
+			notificationBudgetExhaustedChange,
+			"AI budget used up",
+			message,
+		); err != nil {
 			return "", "", err
 		}
 		if err := s.store.Q().SetUnjudgedExtractHash(ctx, db.SetUnjudgedExtractHashParams{

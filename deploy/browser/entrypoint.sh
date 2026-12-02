@@ -1,8 +1,10 @@
 #!/bin/sh
 set -eu
 
-echo "chromium version: $(cat /etc/chromium-version)"
-mkdir -p "$HOME" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME"
+chromium_version=$(cat /etc/chromium-version)
+echo "chromium version: ${chromium_version}"
+# The Dockerfile sets these.
+mkdir -p "${HOME}" "${XDG_CACHE_HOME:?}" "${XDG_CONFIG_HOME:?}"
 
 # The container is only on the sandbox network, so its first address is the sandbox one.
 sandbox_ip=$(hostname -i)

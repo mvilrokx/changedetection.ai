@@ -1,5 +1,5 @@
 // Package web is the UI: pages rendered with templ, live updates over Datastar SSE streams, and the person's actions,
-// which call the monitor service. It also guards the listener: connections from the sandbox network are dropped, and
+// which call the monitor service. It also guards the listener. Connections from the sandbox network are dropped, and
 // only the app's own Host and same-origin state changes are served.
 package web
 
@@ -29,7 +29,14 @@ type Actions interface {
 	Resume(ctx context.Context, id int64) error
 	ReExplore(ctx context.Context, id int64) error
 	EditCondition(ctx context.Context, id int64, condition string) error
-	UpdateSettings(ctx context.Context, id int64, intervalMinutes int, notifyRule string, muted bool, overrideURLs string) error
+	UpdateSettings(
+		ctx context.Context,
+		id int64,
+		intervalMinutes int,
+		notifyRule string,
+		muted bool,
+		overrideURLs string,
+	) error
 	Delete(ctx context.Context, id int64) error
 }
 
@@ -49,7 +56,7 @@ type Store interface {
 	UpdateSettings(ctx context.Context, arg db.UpdateSettingsParams) error
 }
 
-// Notifier sends the settings page's test messages. *notify.Notifier is the real one; its error is redacted.
+// Notifier sends the settings page's test messages. [*notify.Notifier] is the real one; its error is redacted.
 type Notifier interface {
 	SendTest(ctx context.Context, url string) error
 }
@@ -84,6 +91,7 @@ type Options struct {
 	// ScreenshotDir is the only directory screenshots are served from.
 	ScreenshotDir string
 	Notifier      Notifier
+	Logger        *slog.Logger
 }
 
 type Server struct {
@@ -96,12 +104,13 @@ type Server struct {
 	clock         Clock
 	screenshotDir string
 	notifier      Notifier
+	log           *slog.Logger
 }
 
 func New(o Options) *Server {
 	return &Server{
 		publicPort: o.PublicPort, store: o.Store, spend: o.Spend, actions: o.Actions, bus: o.Bus, health: o.Health,
-		clock: o.Clock, screenshotDir: o.ScreenshotDir, notifier: o.Notifier,
+		clock: o.Clock, screenshotDir: o.ScreenshotDir, notifier: o.Notifier, log: o.Logger,
 	}
 }
 
@@ -144,11 +153,18 @@ type Timeouts struct {
 	ReadHeader, Read, Write, Idle time.Duration
 }
 
+const (
+	defaultReadHeaderTimeout = 10 * time.Second
+	defaultReadTimeout       = 30 * time.Second
+	defaultWriteTimeout      = 30 * time.Second
+	defaultIdleTimeout       = 2 * time.Minute
+)
+
 var DefaultTimeouts = Timeouts{
-	ReadHeader: 10 * time.Second,
-	Read:       30 * time.Second,
-	Write:      30 * time.Second,
-	Idle:       2 * time.Minute,
+	ReadHeader: defaultReadHeaderTimeout,
+	Read:       defaultReadTimeout,
+	Write:      defaultWriteTimeout,
+	Idle:       defaultIdleTimeout,
 }
 
 const shutdownTimeout = 10 * time.Second

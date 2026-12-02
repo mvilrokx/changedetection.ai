@@ -1,6 +1,6 @@
-// Package judge asks Claude Haiku small, structured questions about text taken from a monitored page: whether a
-// changed extract still answers the question and what it now says, whether a condition holds, and whether two answers
-// mean different things. Every call is gated by the budget and recorded in the spend ledger.
+// Package judge asks Claude Haiku small, structured questions about text taken from a monitored page. It asks whether a
+// changed extract still answers the question and what it now says. It also asks whether a condition holds, and whether
+// two answers mean different things. Every call is gated by the budget and recorded in the spend ledger.
 package judge
 
 import (
@@ -12,16 +12,16 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/anthropics/anthropic-sdk-go/v2"
-
 	"changedetection/internal/spend"
+
+	"github.com/anthropics/anthropic-sdk-go/v2"
 )
 
 const (
 	model     = "claude-haiku-5-5"
 	maxTokens = 2000
-	// The budget gate needs the input size before the request is sent: about 3 bytes a token, which errs high, plus
-	// room for the output schema.
+	// The budget gate needs the input size before the request is sent. The estimate is about 3 bytes a token, which
+	// errs high, plus room for the output schema.
 	bytesPerToken = 3
 	schemaTokens  = 500
 
@@ -95,10 +95,15 @@ var changeSchema = objectSchema(map[string]any{
 	"extract_answers_question": boolType,
 })
 
-// JudgeChange judges a changed extract against the question, the condition and the previous answer.
+// JudgeChange judges a changed extract against the question, the condition and the last answer.
 func (j *Judge) JudgeChange(ctx context.Context, in ChangeInput) (ChangeVerdict, error) {
-	user := fmt.Sprintf("Question: %s\nCondition: %s\n\nThe previous answer:\n%s\n\nThe new extract:\n%s",
-		in.Question, in.Condition, dataBlock("previous answer", in.PreviousAnswer), dataBlock("new extract", in.Extract))
+	user := fmt.Sprintf(
+		"Question: %s\nCondition: %s\n\nThe previous answer:\n%s\n\nThe new extract:\n%s",
+		in.Question,
+		in.Condition,
+		dataBlock("previous answer", in.PreviousAnswer),
+		dataBlock("new extract", in.Extract),
+	)
 	var out struct {
 		ConditionMet           bool   `json:"condition_met"`
 		Answer                 string `json:"answer"`
@@ -118,8 +123,8 @@ func (j *Judge) JudgeChange(ctx context.Context, in ChangeInput) (ChangeVerdict,
 	}, nil
 }
 
-// ConditionInput is text from a monitored page to judge a condition on: the last extract after the person edits the
-// condition, or the page's visible text for the weekly cross-check. MonitorID and CheckID attribute the spend; a 0
+// ConditionInput is text from a monitored page to judge a condition on. It is the last extract after the person edits
+// the condition, or the page's visible text for the weekly cross-check. MonitorID and CheckID attribute the spend; a 0
 // is recorded as no ID.
 type ConditionInput struct {
 	Question, Condition, PageText string
@@ -148,7 +153,16 @@ func (j *Judge) ConditionMet(ctx context.Context, in ConditionInput) (bool, stri
 		ConditionMet bool   `json:"condition_met"`
 		Answer       string `json:"answer"`
 	}
-	if err := j.ask(ctx, "condition", conditionSystem, user, conditionSchema, in.MonitorID, in.CheckID, &out); err != nil {
+	if err := j.ask(
+		ctx,
+		"condition",
+		conditionSystem,
+		user,
+		conditionSchema,
+		in.MonitorID,
+		in.CheckID,
+		&out,
+	); err != nil {
 		return false, "", err
 	}
 	return out.ConditionMet, out.Answer, nil
@@ -166,7 +180,11 @@ var differSchema = objectSchema(map[string]any{"answers_differ": boolType})
 
 // AnswersDiffer reports whether newAnswer means something different from oldAnswer for the question. Spend is
 // attributed to monitorID and checkID; a 0 is recorded as no ID.
-func (j *Judge) AnswersDiffer(ctx context.Context, oldAnswer, newAnswer, question string, monitorID, checkID int64) (bool, error) {
+func (j *Judge) AnswersDiffer(
+	ctx context.Context,
+	oldAnswer, newAnswer, question string,
+	monitorID, checkID int64,
+) (bool, error) {
 	user := fmt.Sprintf("Question: %s\n\nThe earlier answer:\n%s\n\nThe later answer:\n%s",
 		question, dataBlock("earlier answer", oldAnswer), dataBlock("later answer", newAnswer))
 	var out struct {
@@ -180,7 +198,13 @@ func (j *Judge) AnswersDiffer(ctx context.Context, oldAnswer, newAnswer, questio
 
 // ask sends one request whose reply must match schema, records its spend, and decodes the reply into out. call names
 // the request in errors.
-func (j *Judge) ask(ctx context.Context, call, system, user string, schema map[string]any, monitorID, checkID int64, out any) error {
+func (j *Judge) ask(
+	ctx context.Context,
+	call, system, user string,
+	schema map[string]any,
+	monitorID, checkID int64,
+	out any,
+) error {
 	estInput := int64(len(system)+len(user))/bytesPerToken + schemaTokens
 	if err := j.gate.Allow(ctx, spend.WorstCase(model, estInput, maxTokens)); err != nil {
 		return fmt.Errorf("judge: %s: %w", call, err)
@@ -213,6 +237,9 @@ func (j *Judge) ask(ctx context.Context, call, system, user string, schema map[s
 		return fmt.Errorf("judge: %s: %s", call, reason)
 	case anthropic.BetaStopReasonMaxTokens:
 		return fmt.Errorf("judge: %s: the reply was cut off at max_tokens (%d)", call, maxTokens)
+	case anthropic.BetaStopReasonStopSequence, anthropic.BetaStopReasonToolUse, anthropic.BetaStopReasonPauseTurn,
+		anthropic.BetaStopReasonCompaction, anthropic.BetaStopReasonModelContextWindowExceeded:
+		fallthrough
 	default:
 		return fmt.Errorf("judge: %s: the reply stopped with %s", call, msg.StopReason)
 	}
@@ -222,22 +249,25 @@ func (j *Judge) ask(ctx context.Context, call, system, user string, schema map[s
 	return nil
 }
 
+// schemaType is the JSON Schema keyword for a value's type.
+const schemaType = "type"
+
 var (
-	boolType   = map[string]any{"type": "boolean"}
-	stringType = map[string]any{"type": "string"}
+	boolType   = map[string]any{schemaType: "boolean"}
+	stringType = map[string]any{schemaType: "string"}
 )
 
 // objectSchema is a strict output schema: every property required and no others allowed.
 func objectSchema(properties map[string]any) map[string]any {
 	return map[string]any{
-		"type":                 "object",
+		schemaType:             "object",
 		"properties":           properties,
 		"required":             slices.Sorted(maps.Keys(properties)),
 		"additionalProperties": false,
 	}
 }
 
-// closingTag matches anything a model could read as the end of a page data block, so page text can't end its own
+// closingTag matches anything a model could read as the end of a page data block. That way, page text can't end its own
 // block early and have the rest read as instructions.
 var closingTag = regexp.MustCompile(`(?i)<\s*/\s*page_data`)
 

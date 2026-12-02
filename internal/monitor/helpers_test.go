@@ -93,7 +93,11 @@ func (j *fakeJudge) JudgeChange(_ context.Context, in judge.ChangeInput) (judge.
 	return j.verdict, j.changeErr
 }
 
-func (j *fakeJudge) AnswersDiffer(_ context.Context, oldAnswer, newAnswer, question string, monitorID, checkID int64) (bool, error) {
+func (j *fakeJudge) AnswersDiffer(
+	_ context.Context,
+	oldAnswer, newAnswer, question string,
+	monitorID, checkID int64,
+) (bool, error) {
 	j.differCalls = append(j.differCalls, differCall{oldAnswer, newAnswer, question, monitorID, checkID})
 	return j.differ, j.differErr
 }
@@ -212,8 +216,8 @@ func newHarness(t *testing.T) *harness {
 }
 
 // monitorSetup is a monitor's state before the code under test runs. The zero value is an active becomes_true
-// monitor with a 10-minute interval, whose condition was false at the baseline and which became active, and was
-// created, 24 hours before t0.
+// monitor with a 10-minute interval. Its condition was false at the baseline. It was created, and became active,
+// 24 hours before t0.
 type monitorSetup struct {
 	status          string
 	rule            string
@@ -258,7 +262,7 @@ func (h *harness) createMonitor(s monitorSetup) db.Monitor {
 	if s.activeSince.IsZero() {
 		s.activeSince = t0.Add(-24 * time.Hour)
 	}
-	if err := q.UpdateMonitorSettings(ctx, db.UpdateMonitorSettingsParams{
+	if err = q.UpdateMonitorSettings(ctx, db.UpdateMonitorSettingsParams{
 		Condition:       sql.NullString{String: "it is in stock", Valid: true},
 		IntervalMinutes: sql.NullInt64{Int64: s.intervalMinutes, Valid: true},
 		NotifyRule:      s.rule,
@@ -272,15 +276,18 @@ func (h *harness) createMonitor(s monitorSetup) db.Monitor {
 	if status == "paused" {
 		status = "active"
 	}
-	if err := q.UpdateMonitorStatus(ctx, db.UpdateMonitorStatusParams{Status: status, ID: m.ID}); err != nil {
+	if err = q.UpdateMonitorStatus(ctx, db.UpdateMonitorStatusParams{Status: status, ID: m.ID}); err != nil {
 		h.t.Fatalf("UpdateMonitorStatus: %v", err)
 	}
 	if s.status == "paused" {
-		if err := q.PauseMonitor(ctx, m.ID); err != nil {
+		if err = q.PauseMonitor(ctx, m.ID); err != nil {
 			h.t.Fatalf("PauseMonitor: %v", err)
 		}
 	}
-	if err := q.SetActiveSince(ctx, db.SetActiveSinceParams{ActiveSince: nullString(ts(s.activeSince)), ID: m.ID}); err != nil {
+	if err = q.SetActiveSince(
+		ctx,
+		db.SetActiveSinceParams{ActiveSince: nullString(ts(s.activeSince)), ID: m.ID},
+	); err != nil {
 		h.t.Fatalf("SetActiveSince: %v", err)
 	}
 	r, err := q.CreateRecipe(ctx, db.CreateRecipeParams{
@@ -342,7 +349,8 @@ func (h *harness) insertCheckAt(monitorID int64, kind string, at time.Time) db.C
 
 func (h *harness) checks(monitorID int64) []db.Check {
 	h.t.Helper()
-	cs, err := h.store.Q().ListRecentChecks(context.Background(), db.ListRecentChecksParams{MonitorID: monitorID, Limit: 100})
+	cs, err := h.store.Q().
+		ListRecentChecks(context.Background(), db.ListRecentChecksParams{MonitorID: monitorID, Limit: 100})
 	if err != nil {
 		h.t.Fatalf("ListRecentChecks: %v", err)
 	}
@@ -379,5 +387,3 @@ func (h *harness) eventKinds() []events.Kind {
 		}
 	}
 }
-
-func boolPtr(b bool) *bool { return &b }

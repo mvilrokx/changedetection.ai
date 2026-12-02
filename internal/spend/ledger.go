@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"changedetection/internal/events"
@@ -16,22 +17,28 @@ type Publisher interface {
 	Publish(events.Event)
 }
 
-// Ledger writes priced attempts to the append-only spend table and sums them.
+// Ledger writes each priced [Attempt] to the append-only spend table and sums their costs.
 type Ledger struct {
 	store *store.Store
 	now   func() time.Time
 	bus   Publisher
+	log   *slog.Logger
 }
 
-func NewLedger(s *store.Store, now func() time.Time, bus Publisher) *Ledger {
-	return &Ledger{store: s, now: now, bus: bus}
+func NewLedger(s *store.Store, now func() time.Time, bus Publisher, log *slog.Logger) *Ledger {
+	return &Ledger{store: s, now: now, bus: bus, log: log}
 }
 
-// Record writes one spend row per attempt and returns their total cost. monitorID and checkID may be nil.
+// Record writes one spend row per [Attempt] and returns their total cost. monitorID and checkID may be nil. An
+// [Attempt] at a model with no price is logged, so that the price table gets updated.
 func (l *Ledger) Record(ctx context.Context, monitorID, checkID *int64, attempts []Attempt) (float64, error) {
 	at := l.now().UTC().Format(time.RFC3339)
 	var total float64
 	for _, a := range attempts {
+		if _, ok := prices[a.Model]; !ok {
+			l.log.ErrorContext(ctx, "spend: no price for this model; it is priced at the highest rates",
+				"model", a.Model)
+		}
 		if _, err := l.store.Q().InsertSpend(ctx, db.InsertSpendParams{
 			At:               at,
 			MonitorID:        nullInt64(monitorID),

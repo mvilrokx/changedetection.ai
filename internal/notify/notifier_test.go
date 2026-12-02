@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -71,7 +72,7 @@ func (h *harness) open() {
 	ch, unsubscribe := h.bus.Subscribe()
 	h.t.Cleanup(unsubscribe)
 	h.events = ch
-	h.ledger = spend.NewLedger(st, h.clock.Now, h.bus)
+	h.ledger = spend.NewLedger(st, h.clock.Now, h.bus, slog.New(slog.NewTextHandler(h.t.Output(), nil)))
 	h.n = New(st, h.bus, h.sender, spend.NewGate(h.ledger, h.clock.Now), h.ledger, h.clock)
 }
 
@@ -180,7 +181,14 @@ func (h *harness) sentURLs() []string {
 	return urls
 }
 
-func assertDelivery(t *testing.T, n db.Notification, status string, attempts int64, nextAttempt string, lastError string) {
+func assertDelivery(
+	t *testing.T,
+	n db.Notification,
+	status string,
+	attempts int64,
+	nextAttempt string,
+	lastError string,
+) {
 	t.Helper()
 	if n.Status != status || n.Attempts != attempts || n.NextAttemptAt.String != nextAttempt ||
 		n.LastError.String != lastError {
@@ -218,7 +226,13 @@ func TestDeliverDueOverrideReplacesTheDefaults(t *testing.T) {
 
 	h.deliverDue()
 
-	if got, want := h.sentURLs(), []string{"ntfy://ntfy.sh/override-1", "ntfy://ntfy.sh/override-2"}; !slices.Equal(got, want) {
+	if got, want := h.sentURLs(), []string{
+		"ntfy://ntfy.sh/override-1",
+		"ntfy://ntfy.sh/override-2",
+	}; !slices.Equal(
+		got,
+		want,
+	) {
 		t.Errorf("sent to %v, want %v", got, want)
 	}
 }
@@ -343,8 +357,10 @@ func TestDeliverDueStoresTheErrorRedacted(t *testing.T) {
 	h := newHarness(t)
 	url := "slack://hook:T0-B0-SECRET@webhook"
 	h.setDefaults(url)
-	h.sender.failing = map[string]error{url: errors.New(`failed to send slack notification: failed to invoke webhook: ` +
-		`Post "https://hooks.slack.com/services/T0/B0/SECRET": dial tcp: lookup hooks.slack.com: no such host`)}
+	h.sender.failing = map[string]error{
+		url: errors.New(`failed to send slack notification: failed to invoke webhook: ` +
+			`Post "https://hooks.slack.com/services/T0/B0/SECRET": dial tcp: lookup hooks.slack.com: no such host`),
+	}
 	id := h.insertPending(h.createMonitor(""))
 
 	h.deliverDue()
@@ -447,7 +463,10 @@ func TestCheckBudgetInsertsOneNotificationPerCrossing(t *testing.T) {
 	n := due[0]
 	if n.Kind != "budget" || n.MonitorID.Valid || n.Status != "pending" || n.Title != "AI budget 80% used" ||
 		!strings.Contains(n.Message, "$8.50 of $10.00") {
-		t.Errorf("notification = %+v, want a pending budget one titled \"AI budget 80%% used\" with \"$8.50 of $10.00\"", n)
+		t.Errorf(
+			"notification = %+v, want a pending budget one titled \"AI budget 80%% used\" with \"$8.50 of $10.00\"",
+			n,
+		)
 	}
 	if got := h.notificationEvents(); !slices.Equal(got, []int64{0}) {
 		t.Errorf("notification events for monitors %v, want [0]", got)

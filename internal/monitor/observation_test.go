@@ -70,7 +70,7 @@ func TestApplyObservationBecomesTrueNotifies(t *testing.T) {
 	c := h.insertCheck(m.ID, "routine")
 
 	err := h.svc.ApplyObservation(context.Background(), m, Observation{
-		Answer: "In stock", ConditionMet: true, AnswerChanged: boolPtr(true), Message: "The Gold Pro is back in stock.",
+		Answer: "In stock", ConditionMet: true, AnswerChanged: new(true), Message: "The Gold Pro is back in stock.",
 		CheckID: c.ID,
 	}, SourceRoutine)
 	if err != nil {
@@ -92,7 +92,13 @@ func TestApplyObservationBecomesTrueNotifies(t *testing.T) {
 	}
 	n := ns[0]
 	if n.Kind != "condition" || n.Status != "pending" || n.CheckID.Int64 != c.ID {
-		t.Errorf("notification kind=%q status=%q check_id=%v, want condition, pending, %d", n.Kind, n.Status, n.CheckID, c.ID)
+		t.Errorf(
+			"notification kind=%q status=%q check_id=%v, want condition, pending, %d",
+			n.Kind,
+			n.Status,
+			n.CheckID,
+			c.ID,
+		)
 	}
 	if n.Title != "✓ "+question {
 		t.Errorf("title = %q, want %q", n.Title, "✓ "+question)
@@ -100,7 +106,7 @@ func TestApplyObservationBecomesTrueNotifies(t *testing.T) {
 	if n.Message != "The Gold Pro is back in stock." {
 		t.Errorf("message = %q, want the judge's message", n.Message)
 	}
-	// The sender picks up pending notifications whose next attempt is due.
+	// The sender picks up pending notifications whose next try is due.
 	if n.NextAttemptAt.String != ts(t0) || n.CreatedAt != ts(t0) {
 		t.Errorf("next_attempt_at=%v created_at=%q, want both %s", n.NextAttemptAt, n.CreatedAt, ts(t0))
 	}
@@ -115,7 +121,7 @@ func TestApplyObservationBecomesTrueOtherTransitionsDontNotify(t *testing.T) {
 		m := h.createMonitor(monitorSetup{lastAnswer: "before", lastMet: tt.prevMet})
 
 		err := h.svc.ApplyObservation(context.Background(), m, Observation{
-			Answer: "after", ConditionMet: tt.newMet, AnswerChanged: boolPtr(true), Message: "msg",
+			Answer: "after", ConditionMet: tt.newMet, AnswerChanged: new(true), Message: "msg",
 		}, SourceRoutine)
 		if err != nil {
 			t.Fatalf("ApplyObservation(%v→%v): %v", tt.prevMet, tt.newMet, err)
@@ -140,7 +146,7 @@ func TestApplyObservationAnyChangeRoutineUsesJudgeVerdict(t *testing.T) {
 		m := h.createMonitor(monitorSetup{rule: "any_change", lastAnswer: "$199", lastMet: true})
 
 		err := h.svc.ApplyObservation(context.Background(), m, Observation{
-			Answer: "$179", ConditionMet: true, AnswerChanged: boolPtr(changed), Message: "Now $179.",
+			Answer: "$179", ConditionMet: true, AnswerChanged: new(changed), Message: "Now $179.",
 		}, SourceRoutine)
 		if err != nil {
 			t.Fatalf("ApplyObservation: %v", err)
@@ -226,7 +232,7 @@ func TestApplyObservationMutedStoresMutedNotification(t *testing.T) {
 	m := h.createMonitor(monitorSetup{muted: true})
 
 	if err := h.svc.ApplyObservation(context.Background(), m, Observation{
-		Answer: "In stock", ConditionMet: true, AnswerChanged: boolPtr(true), Message: "Back in stock.",
+		Answer: "In stock", ConditionMet: true, AnswerChanged: new(true), Message: "Back in stock.",
 	}, SourceRoutine); err != nil {
 		t.Fatalf("ApplyObservation: %v", err)
 	}
@@ -266,7 +272,7 @@ func TestApplyObservationTruncatesLongQuestionInTitle(t *testing.T) {
 	m.Question = strings.Repeat("Is there a free parking space near the station tonight? ", 5)
 
 	if err := h.svc.ApplyObservation(context.Background(), m, Observation{
-		Answer: "Yes", ConditionMet: true, AnswerChanged: boolPtr(true), Message: "msg",
+		Answer: "Yes", ConditionMet: true, AnswerChanged: new(true), Message: "msg",
 	}, SourceRoutine); err != nil {
 		t.Fatalf("ApplyObservation: %v", err)
 	}

@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"changedetection/internal/policy"
+
 	cdpbrowser "github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
-
-	"changedetection/internal/policy"
 )
 
 // The test stack's services, as seen from a container on the sandbox network.
@@ -206,6 +206,7 @@ type tabWatch struct {
 }
 
 func watchTabs(t *testing.T, s *Session) *tabWatch {
+	t.Helper()
 	w := &tabWatch{opened: map[target.ID]bool{}, closed: map[target.ID]bool{}}
 	ctx, cancel := context.WithCancel(s.tabCtx)
 	t.Cleanup(cancel)
@@ -310,7 +311,7 @@ func TestSessionsDoNotCloseEachOthersTabs(t *testing.T) {
 	b := connect(t)
 	// other hears a's tab open. a hears of other's tab too, in the list of existing targets a tab gets when it
 	// attaches. a opens first, so other's window covers it. The click in a must still land, which needs Chromium's
-	// --disable-backgrounding-occluded-windows: without it a covered window counts as hidden and drops clicks.
+	// --disable-backgrounding-occluded-windows. Without it, a covered window counts as hidden and drops clicks.
 	a := newSession(t, b)
 	other := newSession(t, b)
 	navigate(t, a, "http://testpages/popup.html")
@@ -400,7 +401,7 @@ func TestAlertIsDismissedAndNoted(t *testing.T) {
 	}
 }
 
-// Dismissing a beforeunload dialog would cancel the navigation, so a page could keep the tab, even off the site
+// Dismissing a beforeunload dialog would cancel the navigation. A page could then keep the tab, even off the site
 // when the site lock sends it to about:blank. It is accepted instead.
 func TestBeforeUnloadDoesNotKeepTheTabOnThePage(t *testing.T) {
 	s := newSession(t, connect(t))

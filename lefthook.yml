@@ -1,0 +1,74 @@
+# Git hooks, installed by `make hooks`. The pre-commit jobs look only at what is staged, so a commit stays quick;
+# `make check` runs every check on the whole repo.
+output:
+  - execution_info
+  - failure
+
+pre-commit:
+  parallel: true
+  jobs:
+    - name: secrets
+      run: bin/betterleaks git -c .betterleaks.toml --pre-commit --staged --redact --no-banner .
+
+    - name: go-format
+      glob: "*.go"
+      # Formatting is fixed rather than reported, and the fixed files are staged again.
+      run: bin/golangci-lint fmt {staged_files}
+      stage_fixed: true
+
+    - name: go-lint
+      glob: "*.go"
+      run: bin/golangci-lint run --new-from-rev=HEAD --whole-files ./...
+
+    - name: go-test
+      glob: "*.go"
+      # The packages of the staged Go files, with their own tests.
+      run: scripts/hooks/go-test-staged.sh {staged_files}
+
+    - name: go-mod
+      glob: "{go.mod,go.sum,tools/go.mod,tools/go.sum}"
+      run: go mod tidy -diff && go -C tools mod tidy -diff
+
+    - name: sqlc
+      glob: "internal/store/{queries,migrations}/*.sql"
+      run: go tool sqlc diff && go tool sqlc vet
+
+    - name: templ
+      glob: "*.templ"
+      run: go tool templ fmt -fail {staged_files} && go tool templ generate && git diff --exit-code -- '*_templ.go'
+
+    - name: dockerfiles
+      glob: "**/Dockerfile*"
+      exclude: "*.dockerignore"
+      run: bin/hadolint {staged_files}
+
+    - name: shell
+      glob: "*.sh"
+      run: >-
+        bin/shellcheck -o all -S style -x {staged_files} &&
+        go tool -modfile=tools/go.mod shfmt -d -s -i 2 -ci -bn {staged_files}
+
+    - name: typescript
+      glob: "e2e/*.{ts,mjs}"
+      run: make lint-ts
+
+    - name: markdown
+      glob: "*.md"
+      run: e2e/node_modules/.bin/markdownlint-cli2 {staged_files}
+
+    - name: spelling
+      run: bin/typos --force-exclude {staged_files}
+
+    - name: prose
+      glob: "*.{md,go}"
+      # Plain English in docs and Go comments. Vale's IgnoredPaths skips generated code; only errors block.
+      run: bin/vale --minAlertLevel=error {staged_files}
+
+    - name: compose
+      glob: "deploy/compose*.yaml"
+      run: make lint-compose
+
+commit-msg:
+  jobs:
+    - name: conventional-commit
+      run: scripts/hooks/commit-msg.sh {1}
