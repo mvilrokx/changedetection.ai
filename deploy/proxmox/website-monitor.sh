@@ -123,8 +123,11 @@ info "${summary}"
 info "Finding the newest Debian 13 template"
 pveam update >/dev/null
 available=$(pveam available --section system)
-template=$(awk '$2 ~ /^debian-13-standard_/ { print $2 }' <<<"${available}" | sort -V | tail -n 1)
-[[ -n ${template} ]] || die "Proxmox lists no Debian 13 template. Check the host's internet connection."
+# Proxmox lists a template for each architecture. A container can only run the host's.
+arch=$(dpkg --print-architecture)
+template=$(awk -v arch="${arch}" '$2 ~ "^debian-13-standard_.*_" arch "\\.tar\\." { print $2 }' <<<"${available}" \
+  | sort -V | tail -n 1)
+[[ -n ${template} ]] || die "Proxmox lists no Debian 13 template for ${arch}. Check the host's internet connection."
 stored=$(pveam list "${template_storage}")
 if ! grep -qF "${template}" <<<"${stored}"; then
   info "Downloading ${template}"
