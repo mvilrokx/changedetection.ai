@@ -235,14 +235,15 @@ func TestExploringPageShowsTheFeedTheCostAndCancel(t *testing.T) {
 
 	wantIDs(t, "exploring", doc, []string{"monitor-body", "monitor-header", "feed", "exploration-cost"},
 		[]string{"timeline", "confirm-form", "settings-form"})
-	wantText(t, "the header", element(doc, "monitor-header"), "Is the Firewalla Gold Pro in stock?", "firewalla.com",
-		"Exploring")
+	wantText(t, "the body", element(doc, "monitor-body"), "Is the Firewalla Gold Pro in stock?",
+		"https://firewalla.com/products/gold-pro")
+	wantText(t, "the header", element(doc, "monitor-header"), "Unknown", "No answer yet", "Exploring")
 	wantText(t, "the feed", element(doc, "feed"), stepOpened, stepRead, stepScript, "0:02", "0:28")
 	wantText(t, "the cost", element(doc, "exploration-cost"), "$0.08")
-	if got := buttons(element(doc, "monitor-body"))["Cancel"]; got != "confirm('Stop this exploration?') && @post('/monitors/"+itoa(
+	if got := buttons(element(doc, "monitor-body"))["Cancel exploring"]; got != "confirm('Stop this exploration?') && @post('/monitors/"+itoa(
 		id,
 	)+"/cancel')" {
-		t.Errorf("Cancel: data-on:click %q", got)
+		t.Errorf("Cancel exploring: data-on:click %q", got)
 	}
 	shell := element(doc, "monitor-page")
 	if want := "@get('/stream/monitors/" + itoa(
@@ -277,9 +278,20 @@ func TestProposalPageShowsWhatToConfirm(t *testing.T) {
 	id, checkID := seedProposalAt(t, e.store, t0, filepath.Join(e.screenshots, "1.png"))
 	doc := monitorDoc(t, e, id)
 
-	wantIDs(t, "awaiting confirmation", doc, []string{"monitor-header", "confirm-form", "confirm-message"},
+	wantIDs(t, "awaiting confirmation", doc, []string{"monitor-header", "proposal", "confirm-form", "confirm-message"},
 		[]string{"feed", "timeline", "settings-form"})
-	wantText(t, "the answer", element(doc, "proposal"), "12 spots are free on Saturday", "Condition met", intervalWhy)
+	header := element(doc, "monitor-header")
+	wantText(t, "the header", header, "Yes", "Proposed", "Claude's proposed answer", "Waiting for review",
+		"12 spots are free on Saturday")
+	if pill := elements(
+		header,
+		func(n *html.Node) bool { return strings.Contains(attr(n, "class"), "state-proposed") },
+	); len(
+		pill,
+	) != 1 {
+		t.Error("the proposed answer isn't shown as a proposal")
+	}
+	wantText(t, "the proposal", element(doc, "proposal"), intervalWhy)
 	form := element(doc, "confirm-form")
 	if got, want := attr(
 		form,
@@ -337,6 +349,7 @@ func TestFailedPageSaysWhyAndOffersRetryAndDiscard(t *testing.T) {
 		[]string{"monitor-header", "failure"},
 		[]string{"feed", "confirm-form", "timeline"},
 	)
+	wantText(t, "the header", element(doc, "monitor-header"), "Unknown", "Exploration failed")
 	wantText(t, "the failure", element(doc, "failure"),
 		"Claude couldn't answer the question: the answer is only shown after signing in, and monitors can't sign in.")
 	b := buttons(element(doc, "monitor-body"))
@@ -366,17 +379,23 @@ func TestActivePageShowsTheMonitorItsTimelineAndItsSettings(t *testing.T) {
 	doc := monitorDoc(t, e, id)
 
 	wantIDs(t, "active", doc, []string{
-		"monitor-header", "timeline", "last-check", "monitor-cost", "settings-form",
+		"monitor-header", "condition-text", "monitor-facts", "timeline", "last-check", "monitor-cost", "settings-form",
 		"settings-message", "condition-form", "condition-message",
 	}, []string{"feed", "confirm-form", "failure"})
-	wantText(t, "the header", element(doc, "monitor-header"), "Is the Gold Pro in stock?", "Active", "Condition met",
-		"In stock, ships in 2 days", "it is in stock")
-	wantText(t, "the last check", element(doc, "last-check"), "Routine check", "3 min ago", "took 4 sec", "No change",
-		"Next check in 12 min")
+	wantText(t, "the body", element(doc, "monitor-body"), "Is the Gold Pro in stock?", "All questions",
+		"https://firewalla.com/products/gold-pro")
+	// Its first notification failed, which is the most pressing thing about it.
+	wantText(t, "the header", element(doc, "monitor-header"), "Yes", "The condition is met", "Last confirmed 3 min ago",
+		"Notification failed", "In stock, ships in 2 days")
+	wantText(t, "the condition", element(doc, "condition-text"), "it is in stock")
+	wantText(t, "the facts", element(doc, "monitor-facts"), "Next check", "in 12 min", "Schedule", "every 30 min",
+		"AI cost this month", "$0.42")
+	wantText(t, "the last check", element(doc, "last-check"), "Same answer", "The answer hasn't changed.",
+		"Routine check, 3 min ago, took 4 sec")
 	wantText(t, "the cost", element(doc, "monitor-cost"), "$0.42")
 
 	b := buttons(element(doc, "monitor-body"))
-	for label, action := range map[string]string{"Pause": "pause", "Check now": "check", "Re-explore": "reexplore"} {
+	for label, action := range map[string]string{"Pause": "pause", "Check now": "check", "Re-explore the page": "reexplore"} {
 		if want := "@post('/monitors/" + itoa(id) + "/" + action + "')"; b[label] != want {
 			t.Errorf("%s: data-on:click %q, want %q", label, b[label], want)
 		}
@@ -388,6 +407,9 @@ func TestActivePageShowsTheMonitorItsTimelineAndItsSettings(t *testing.T) {
 	}
 	if _, ok := b["Resume"]; ok {
 		t.Error("an active monitor offers Resume")
+	}
+	if b["Edit"] == "" || !strings.Contains(b["Edit"], "$_editCondition = true") {
+		t.Errorf("Edit: data-on:click %q, want it to turn the condition into a form", b["Edit"])
 	}
 
 	settings := element(doc, "settings-form")
@@ -403,18 +425,24 @@ func TestActivePageShowsTheMonitorItsTimelineAndItsSettings(t *testing.T) {
 	for _, n := range elements(settings, func(n *html.Node) bool { return attr(n, "name") != "" }) {
 		names[attr(n, "name")+"="+attr(n, "value")] = n
 	}
-	for _, field := range []string{"interval=30", "notify_rule=becomes_true", "notify_rule=any_change", "muted=on", "override_urls="} {
-		if names[field] == nil {
-			t.Errorf("the settings form has no field %s; it has %v", field, slices.Collect(mapKeys(names)))
-		}
+	want := []string{"interval=30", "notify_rule=becomes_true", "notify_rule=any_change", "muted=on", "override_urls="}
+	if got := slices.Sorted(mapKeys(names)); !slices.Equal(got, slices.Sorted(slices.Values(want))) {
+		t.Errorf("the settings form has the fields %v, want %v: the condition has its own form", got, want)
 	}
+	if got := buttons(settings); len(got) != 1 || got["Save changes"] != "submit" {
+		t.Errorf("the settings form's buttons are %v, want one Save changes", got)
+	}
+	condition := element(doc, "condition-form")
 	if got, want := attr(
-		element(doc, "condition-form"),
+		condition,
 		"data-on:submit",
 	), "@post('/monitors/"+itoa(
 		id,
 	)+"/condition', {contentType: 'form'})"; got != want {
 		t.Errorf("the condition form's data-on:submit = %q, want %q", got, want)
+	}
+	if got := attr(condition, "data-show"); got != "$_editCondition" {
+		t.Errorf("the condition form shows on %q, want $_editCondition", got)
 	}
 }
 
@@ -448,9 +476,10 @@ func TestTimelineListsWhatHappenedAndCountsUnchangedChecks(t *testing.T) {
 	got := timelineTexts(t, monitorDoc(t, e, id))
 
 	want := []string{
-		"3 unchanged checks", "Notification muted", "Weekly cross-check", "Notification sent", "Answer changed",
-		"40 unchanged checks", "Notification failed", "Answer changed", "40 unchanged checks", "Recipe repaired",
-		"Recipe failed", "Recipe failed", "2 checks failed", "20 unchanged checks", "Explored",
+		"3 checks with the same answer", "Notification muted", "Weekly cross-check", "Notification sent",
+		"Answer changed", "40 checks with the same answer", "Notification failed", "Answer changed",
+		"40 checks with the same answer", "Recipe repaired", "Recipe failed", "Recipe failed", "2 checks failed",
+		"20 checks with the same answer", "Claude explored the page",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("timeline has %d entries, want %d:\n%s", len(got), len(want), strings.Join(got, "\n"))
@@ -498,7 +527,7 @@ func TestTimelineKeepsAboutFiftyEntries(t *testing.T) {
 	if len(got) < 45 || len(got) > 55 {
 		t.Errorf("the timeline has %d entries, want about 50", len(got))
 	}
-	if !strings.Contains(got[0], "1 unchanged check") || !strings.Contains(got[1], "answer 79") {
+	if !strings.Contains(got[0], "1 check with the same answer") || !strings.Contains(got[1], "answer 79") {
 		t.Errorf("the timeline starts %q, want the newest first", got[:2])
 	}
 }
@@ -513,19 +542,23 @@ func TestPausedAndBrokenPagesShowTheirStatusAndControls(t *testing.T) {
 	broken := seedBrokenAt(t, e.store, t0)
 
 	doc := monitorDoc(t, e, paused)
-	wantText(t, "the paused header", element(doc, "monitor-header"), "Paused")
+	wantText(t, "the paused header", element(doc, "monitor-header"), "Yes", "Last answer", "Paused")
 	b := buttons(element(doc, "monitor-body"))
 	if _, ok := b["Pause"]; ok || b["Resume"] != "@post('/monitors/"+itoa(paused)+"/resume')" {
 		t.Errorf("a paused monitor's buttons are %v, want Resume and no Pause", b)
 	}
-	wantText(t, "the paused last check", element(doc, "last-check"), "Never checked")
+	wantText(t, "the paused last check", element(doc, "last-check"), "No checks yet")
+	wantText(t, "the paused facts", element(doc, "monitor-facts"), "Not while paused")
 
 	doc = monitorDoc(t, e, broken)
-	wantText(t, "the broken header", element(doc, "monitor-header"), "Broken", "Stale", "Not met", "$199")
+	wantText(t, "the broken header", element(doc, "monitor-header"), "Unknown", "The app can't read the answer",
+		"Last confirmed 28 hours ago", "Broken", "Last known answer", "$199")
 	wantText(t, "the broken timeline", element(doc, "timeline"), "Notification sent", "Repair failed",
-		"the page doesn't contain what the question asks about", "30 unchanged checks")
-	if _, ok := buttons(element(doc, "monitor-body"))["Re-explore"]; !ok {
-		t.Error("a broken monitor doesn't offer Re-explore")
+		"the page doesn't contain what the question asks about", "30 checks with the same answer")
+	if got := buttons(element(doc, "monitor-body"))["Re-explore"]; got != "@post('/monitors/"+itoa(
+		broken,
+	)+"/reexplore')" {
+		t.Errorf("a broken monitor doesn't offer Re-explore beside its answer: %q", got)
 	}
 }
 
@@ -737,22 +770,31 @@ func TestMonitorSettingsAreValidatedAndSaved(t *testing.T) {
 
 func TestEditConditionShowsItsResultInline(t *testing.T) {
 	e := newEnv(t)
-	code, got := e.postForm(t, "/monitors/5/condition", url.Values{"condition": {"in stock"}})
-	if msg := element(
-		parse(t, got),
-		"condition-message",
-	); code != http.StatusOK || msg == nil ||
-		!strings.Contains(text(msg), "Saved.") {
-		t.Errorf("an edited condition: status %d, patched %q; want Saved.", code, got)
+	rec := e.do(t, http.MethodPost, "/monitors/5/condition", url.Values{"condition": {"  in stock \n"}})
+	got := patched(t, rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
+	doc := parse(t, got)
+	if msg := element(doc, "condition-message"); msg == nil || !strings.Contains(text(msg), "Saved.") {
+		t.Errorf("an edited condition: patched %q; want Saved.", got)
 	}
+	if c := element(doc, "condition-text"); c == nil || text(c) != "in stock" {
+		t.Errorf("an edited condition: patched %q; want the new condition shown", got)
+	}
+	if !strings.Contains(rec.Body.String(), `"_editCondition":false`) {
+		t.Errorf("an edited condition: sent %q; want the form closed", rec.Body.String())
+	}
+
 	e.actions.err = fmt.Errorf("monitor 5: judge the condition: %w", spend.ErrBudgetExhausted)
-	_, got = e.postForm(t, "/monitors/5/condition", url.Values{"condition": {"in stock"}})
+	rec = e.do(t, http.MethodPost, "/monitors/5/condition", url.Values{"condition": {"in stock"}})
+	got = patched(t, rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
 	if msg := element(
 		parse(t, got),
 		"condition-message",
 	); msg == nil ||
 		!strings.Contains(text(msg), "budget is used up") {
 		t.Errorf("a refused condition: patched %q, want the budget message", got)
+	}
+	if strings.Contains(rec.Body.String(), "_editCondition") || element(parse(t, got), "condition-text") != nil {
+		t.Error("a refused condition closes the form or shows the condition as saved")
 	}
 }
 
@@ -862,8 +904,8 @@ func TestMonitorStreamUpdatesTheTimelineOnACheck(t *testing.T) {
 			t.Errorf("a finished check's event lacks #%s", piece)
 		}
 	}
-	if ev.has("monitor-body") || ev.has("settings-form") {
-		t.Error("a finished check re-sends the body, which would reset the settings form")
+	if ev.has("monitor-body") || ev.has("settings-form") || ev.has("condition-form") {
+		t.Error("a finished check re-sends the body or a form, which would reset what the person is typing")
 	}
 	if !strings.Contains(ev.html(), "Sold out again") {
 		t.Errorf("the timeline lacks the new answer:\n%s", ev.html())
@@ -902,7 +944,7 @@ func TestMonitorStreamResendsRelativeTimesEvery15Seconds(t *testing.T) {
 	e.clock.advance(time.Hour)
 	e.clock.tick(t)
 	ev := stream.next(t)
-	for _, piece := range []string{"timeline", "last-check", "banners"} {
+	for _, piece := range []string{"timeline", "last-check", "monitor-facts", "banners"} {
 		if !ev.has(piece) {
 			t.Errorf("the tick's event lacks #%s", piece)
 		}

@@ -121,26 +121,28 @@ func changedParts(v components.MonitorView, kind events.Kind) []templ.Component 
 		// A re-explore's steps show only in the timeline's entry once it ends.
 		return nil
 	case v.Monitoring != nil && kind == events.KindSpendChanged:
-		return []templ.Component{components.MonitorCost(v.Monitoring.Cost)}
+		return []templ.Component{components.MonitorCost(v.Monitoring.Facts.Cost)}
 	case v.Monitoring != nil:
 		return []templ.Component{
-			components.Header(v.Header), components.Timeline(v.Monitoring.Timeline),
-			components.LastCheckDetails(v.Monitoring.LastCheck), components.MonitorCost(v.Monitoring.Cost),
+			components.Header(v.Header), components.ConditionText(v.Monitoring.Condition),
+			components.FactsList(v.Monitoring.Facts), components.LastCheckDetails(v.Monitoring.LastCheck),
+			components.Timeline(v.Monitoring.Timeline),
 		}
 	}
 	return []templ.Component{components.Header(v.Header)}
 }
 
-// timeParts are what depends on the clock or the app's health: the relative times and the banners.
+// timeParts are what depends on the clock or the app's health: the relative times, the next check and the banners.
 func (s *Server) timeParts(ctx context.Context, v components.MonitorView) ([]templ.Component, error) {
 	banners, err := s.banners(ctx)
 	if err != nil {
 		return nil, err
 	}
-	parts := []templ.Component{components.Banners(banners)}
+	parts := []templ.Component{components.Banners(banners), components.Header(v.Header)}
 	if v.Monitoring != nil {
 		parts = append(
 			parts,
+			components.FactsList(v.Monitoring.Facts),
 			components.Timeline(v.Monitoring.Timeline),
 			components.LastCheckDetails(v.Monitoring.LastCheck),
 		)

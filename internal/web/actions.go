@@ -131,22 +131,37 @@ func notificationURLs(text string) ([]string, string) {
 	return urls, ""
 }
 
+// editCondition stores a new condition, which Claude judges the last answer against. On success it shows the new
+// condition and closes the form. The service trims the condition as it stores it, so the page shows it trimmed.
 func (s *Server) editCondition(w http.ResponseWriter, r *http.Request) {
 	id, ok := formRequest(w, r)
 	if !ok {
 		return
 	}
-	if err := s.actions.EditCondition(r.Context(), id, r.PostForm.Get("condition")); err != nil {
+	condition := r.PostForm.Get("condition")
+	if err := s.actions.EditCondition(r.Context(), id, condition); err != nil {
 		s.formRefusal(w, r, "condition-message", err)
 		return
 	}
-	s.formMessage(
-		w,
-		r,
-		"condition-message",
-		"Saved. Claude checked the last result against it, without notifying.",
-		true,
+	condition = strings.TrimSpace(condition)
+	sse := datastar.NewSSE(w, r)
+	err := patch(
+		r.Context(),
+		sse,
+		components.ConditionText(condition),
+		components.ConditionForm(id, condition),
+		components.FormMessage(
+			"condition-message",
+			"Saved. Claude checked the last answer against it, without notifying.",
+			true,
+		),
 	)
+	if err == nil {
+		err = sse.MarshalAndPatchSignals(map[string]bool{"_editCondition": false})
+	}
+	if err != nil {
+		s.log.WarnContext(r.Context(), "web: send the saved condition", "monitor", id, "err", err)
+	}
 }
 
 // formRequest reads the monitor ID and the form of a form's request, and answers the request itself when either is

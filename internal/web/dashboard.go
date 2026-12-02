@@ -154,16 +154,6 @@ const (
 	statusBroken               = "broken"
 )
 
-var statusLabels = map[string]string{
-	statusExploring:            "Exploring",
-	statusAwaitingConfirmation: "Awaiting confirmation",
-	statusExplorationFailed:    "Exploration failed",
-	statusActive:               "Active",
-	statusPaused:               "Paused",
-	statusRepairing:            "Repairing",
-	statusBroken:               "Broken",
-}
-
 // placeholders say why a row has no answer to show.
 var placeholders = map[string]string{
 	statusExploring:         "Claude is exploring the page…",
