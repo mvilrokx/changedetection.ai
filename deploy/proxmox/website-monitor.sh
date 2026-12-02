@@ -133,8 +133,10 @@ fi
 ok "Using ${template}"
 
 # If anything fails from here on, the container stays for a look inside.
+# The API key's file on the host is removed whatever happens.
 created=false
-trap 'status=$?; if [[ ${status} -ne 0 && ${created} == true ]]; then
+key_file=""
+trap 'status=$?; rm -f "${key_file}"; if [[ ${status} -ne 0 && ${created} == true ]]; then
   echo " Container ${ctid} is kept so you can look inside: pct enter ${ctid}. To remove it: pct destroy ${ctid} --purge" >&2
 fi' EXIT
 
@@ -156,11 +158,18 @@ pct exec "${ctid}" -- bash -c \
   'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl ca-certificates >/dev/null'
 
 info "Downloading and installing the newest release"
-# The key goes in on stdin, so it never shows in the host's process list. The container's shell expands the rest.
+# The key travels as a file only root can read, so it never shows in a process list. A pipe into pct exec isn't
+# reliable: on a terminal, lxc-attach may read from the terminal instead.
+key_file=$(mktemp)
+printf '%s' "${api_key}" >"${key_file}"
+pct push "${ctid}" "${key_file}" /root/anthropic-api-key --perms 0600
+rm -f "${key_file}"
+# The container's shell expands these, not this one.
 # shellcheck disable=SC2016
-printf '%s\n' "${api_key}" | pct exec "${ctid}" -- env REPO="${repo}" bash -c '
+pct exec "${ctid}" -- env REPO="${repo}" bash -c '
   set -euo pipefail
-  IFS= read -r ANTHROPIC_API_KEY || true
+  ANTHROPIC_API_KEY=$(cat /root/anthropic-api-key)
+  rm -f /root/anthropic-api-key
   export ANTHROPIC_API_KEY
   arch=$(dpkg --print-architecture)
   dir=$(mktemp -d)

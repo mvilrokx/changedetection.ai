@@ -43,10 +43,13 @@ apt-get install -y -qq --no-install-recommends \
 ok "Installed $(chromium --version || true)"
 
 info "Turning off IPv6"
-install -m 0644 "${here}/sysctl.conf" /etc/sysctl.d/90-website-monitor.conf
-sysctl --quiet --load=/etc/sysctl.d/90-website-monitor.conf
-disabled=$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6)
-[[ ${disabled} == 1 ]] || die "IPv6 is still on, so the browser could reach your LAN."
+# Without /proc/sys/net/ipv6, the kernel has no IPv6 at all.
+if [[ -d /proc/sys/net/ipv6 ]]; then
+  install -m 0644 "${here}/sysctl.conf" /etc/sysctl.d/90-website-monitor.conf
+  sysctl --quiet --load=/etc/sysctl.d/90-website-monitor.conf
+  disabled=$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6)
+  [[ ${disabled} == 1 ]] || die "IPv6 is still on, so the browser could reach your LAN."
+fi
 ok "Turned off IPv6"
 
 info "Creating a user for each part"
@@ -65,6 +68,8 @@ install -m 0644 "${here}/firewall.nft" "${lib}/"
 install -D -m 0644 "${here}/chromium-policies.json" /etc/chromium/policies/managed/website-monitor.json
 install -m 0644 "${here}"/systemd/*.service /etc/systemd/system/
 install -m 0755 "${here}/update.sh" /usr/local/bin/update
+# The app's StateDirectory, made now: the proxy and Chromium hide it, and systemd won't start them while it's missing.
+install -d -m 0700 -o website-monitor -g website-monitor /var/lib/website-monitor
 ok "Installed the programs and services"
 
 if [[ ! -f ${env_file} ]]; then
@@ -103,7 +108,5 @@ if ! "${lib}/check-isolation.sh"; then
 fi
 ok "The browser is walled in"
 
-uihosts=$(grep '^UI_HOSTS=' "${env_file}")
-first=${uihosts#UI_HOSTS=}
-first=${first%%,*}
-ok "The website monitor ${version} runs at http://${first}:9999"
+addresses=$(hostname -I)
+ok "The website monitor ${version} runs at http://${addresses%% *}:9999"
