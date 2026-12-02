@@ -335,6 +335,20 @@ func TestProposalPageShowsWhatToConfirm(t *testing.T) {
 	if want := []string{"https://parking.example.org/sat", recipeJS}; !slices.Equal(pres, want) {
 		t.Errorf("the recipe's <pre>s hold %q, want %q", pres, want)
 	}
+	wantText(t, "what each check reads", element(doc, "check-reads"), "What each check reads", "an extract")
+}
+
+// An exploration that ended on a data feed, such as a shop's product JSON, saves no screenshot. The page then shows
+// only what each check reads.
+func TestProposalWithoutAScreenshotShowsWhatEachCheckReads(t *testing.T) {
+	e := newEnv(t)
+	id, _ := seedProposalAt(t, e.store, t0, "")
+	doc := monitorDoc(t, e, id)
+
+	if imgs := elements(doc, func(n *html.Node) bool { return n.Data == "img" }); len(imgs) != 0 {
+		t.Errorf("the page shows %d images, want none without a screenshot", len(imgs))
+	}
+	wantText(t, "what each check reads", element(doc, "check-reads"), "What each check reads", "an extract")
 }
 
 func TestFailedPageSaysWhyAndOffersRetryAndDiscard(t *testing.T) {

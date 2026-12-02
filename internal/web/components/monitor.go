@@ -55,7 +55,9 @@ type Proposal struct {
 	Condition       string
 	IntervalMinutes int64
 	IntervalReason  string
-	// ScreenshotURL is empty when the exploration saved no screenshot.
+	// Extract is the text the recipe read from the page. Each routine check reads it again and compares it.
+	Extract string
+	// ScreenshotURL is empty when the exploration saved no screenshot, for example of a data feed.
 	ScreenshotURL string
 	RecipeURL     string
 	RecipeJS      string

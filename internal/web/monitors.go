@@ -210,7 +210,7 @@ func elapsed(d time.Duration) string {
 func (s *Server) proposal(ctx context.Context, m db.Monitor) (components.Proposal, error) {
 	p := components.Proposal{
 		ID: m.ID, Condition: m.Condition.String, IntervalMinutes: m.IntervalMinutes.Int64,
-		IntervalReason: m.IntervalReason.String,
+		IntervalReason: m.IntervalReason.String, Extract: m.LastExtract.String,
 	}
 	recipe, err := s.store.GetCurrentRecipe(ctx, m.ID)
 	if err != nil {

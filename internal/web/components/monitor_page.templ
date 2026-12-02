@@ -124,6 +124,15 @@ templ proposalView(h MonitorHeader, pr Proposal) {
 					@Header(h)
 				</div>
 			</section>
+			if pr.Extract != "" {
+				<section id="check-reads" class="card" aria-labelledby="check-reads-title">
+					<div class="card-head"><h2 id="check-reads-title">What each check reads</h2></div>
+					<div class="card-body">
+						<pre class="extract">{ pr.Extract }</pre>
+						<p class="hint">Each check reads this from the page, without AI. Claude looks again only when it changes.</p>
+					</div>
+				</section>
+			}
 			if pr.ScreenshotURL != "" {
 				<figure class="card screenshot">
 					<img src={ pr.ScreenshotURL } alt="The page when Claude answered"/>
