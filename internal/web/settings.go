@@ -26,7 +26,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		s.pageError(w, r, "The settings", err)
 		return
 	}
-	p, err := s.page(r.Context(), "Settings", components.NavSettings)
+	p, err := s.page(r, "Settings", components.NavSettings)
 	if err != nil {
 		s.pageError(w, r, "The settings", err)
 		return
