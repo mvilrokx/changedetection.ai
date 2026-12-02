@@ -27,9 +27,15 @@ status=0
 
 bin/golangci-lint run --new-from-rev=HEAD --whole-files ./... >"${out}" 2>&1 || status=$?
 
-pkgs=$(printf '%s\n' "${go_changed}" | while read -r f; do
+dirs=$(printf '%s\n' "${go_changed}" | while read -r f; do
   if [ -e "${f}" ]; then dirname "${f}"; fi
 done | sort -u | sed 's#^#./#')
+pkgs=""
+if [ -n "${dirs}" ]; then
+  # Leave out packages whose files all sit behind build tags, such as the live acceptance test: go test fails on them.
+  # shellcheck disable=SC2086 # One argument per package directory is intended.
+  pkgs=$(go list -e -f '{{if or .GoFiles .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' ${dirs})
+fi
 if [ -n "${pkgs}" ]; then
   # shellcheck disable=SC2086 # One argument per package directory is intended.
   GOFLAGS=-p=1 go test ${pkgs} >>"${out}" 2>&1 || status=$?

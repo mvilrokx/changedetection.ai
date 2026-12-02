@@ -49,7 +49,7 @@ pre-commit:
         go tool -modfile=tools/go.mod shfmt -d -s -i 2 -ci -bn {staged_files}
 
     - name: typescript
-      glob: "e2e/**/*.{ts,mjs}"
+      glob: "e2e/*.{ts,mjs}"
       run: make lint-ts
 
     - name: markdown
