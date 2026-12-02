@@ -15,7 +15,12 @@ import (
 )
 
 func (s *Server) newMonitor(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, components.NewMonitorPage(s.page("New monitor", components.NavNewMonitor)))
+	p, err := s.page(r.Context(), "Ask a question", components.NavNewMonitor)
+	if err != nil {
+		s.pageError(w, r, "The page", err)
+		return
+	}
+	s.render(w, r, components.NewMonitorPage(p))
 }
 
 func (s *Server) monitorPage(w http.ResponseWriter, r *http.Request) {
@@ -30,11 +35,15 @@ func (s *Server) monitorPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.log.ErrorContext(r.Context(), "web: load a monitor's page", "monitor", id, "err", err)
-		http.Error(w, "The monitor couldn't be loaded. The app's log has the details.", http.StatusInternalServerError)
+		s.pageError(w, r, "The monitor", err)
 		return
 	}
-	s.render(w, r, components.MonitorPage(s.page(v.Header.Question, components.NavNone), v))
+	p, err := s.page(r.Context(), v.Header.Question, components.NavNone)
+	if err != nil {
+		s.pageError(w, r, "The monitor", err)
+		return
+	}
+	s.render(w, r, components.MonitorPage(p, v))
 }
 
 var errMonitorGone = errors.New("web: the monitor doesn't exist")

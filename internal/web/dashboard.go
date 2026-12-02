@@ -16,24 +16,34 @@ import (
 )
 
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
-	d, err := s.loadDashboard(r.Context())
+	p, err := s.page(r.Context(), "All questions", components.NavDashboard)
 	if err != nil {
-		s.log.ErrorContext(r.Context(), "web: load the dashboard", "err", err)
-		http.Error(
-			w,
-			"The dashboard couldn't be loaded. The app's log has the details.",
-			http.StatusInternalServerError,
-		)
+		s.pageError(w, r, "The dashboard", err)
 		return
 	}
-	s.render(w, r, components.DashboardPage(s.page("Dashboard", components.NavDashboard), d))
+	d, err := s.loadDashboard(r.Context())
+	if err != nil {
+		s.pageError(w, r, "The dashboard", err)
+		return
+	}
+	s.render(w, r, components.DashboardPage(p, d))
 }
 
-func (s *Server) page(title string, nav components.NavItem) components.Page {
-	return components.Page{Title: title, Nav: nav, Banners: s.banners()}
+// pageError logs why what couldn't be loaded, and answers 500 with a message that names it.
+func (s *Server) pageError(w http.ResponseWriter, r *http.Request, what string, err error) {
+	s.log.ErrorContext(r.Context(), "web: load a page", "path", r.URL.Path, "err", err)
+	http.Error(w, what+" couldn't be loaded. The app's log has the details.", http.StatusInternalServerError)
 }
 
-func (s *Server) banners() []components.Banner {
+func (s *Server) page(ctx context.Context, title string, nav components.NavItem) (components.Page, error) {
+	banners, err := s.banners(ctx)
+	return components.Page{Title: title, Nav: nav, Banners: banners}, err
+}
+
+// budgetWarnShare is the share of the monthly budget from which a banner warns about the spend.
+const budgetWarnShare = 0.8
+
+func (s *Server) banners(ctx context.Context) ([]components.Banner, error) {
 	var banners []components.Banner
 	if !s.health.AIEnabled() {
 		banners = append(banners, components.Banner{Text: "AI features are off: ANTHROPIC_API_KEY isn't set. " +
@@ -41,10 +51,39 @@ func (s *Server) banners() []components.Banner {
 			"Add it to .env and run make up."})
 	}
 	if s.health.Browser() == BrowserUnreachable {
-		banners = append(banners, components.Banner{Text: "The browser isn't reachable. " +
+		banners = append(banners, components.Banner{Danger: true, Text: "The browser isn't reachable. " +
 			"Checks wait for it and record an error meanwhile. The app keeps trying to connect."})
 	}
-	return banners
+	spent, budget, err := s.monthSpend(ctx)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case spent >= budget:
+		banners = append(banners, components.Banner{Danger: true, Text: fmt.Sprintf(
+			"This month's AI budget is used up: %s of %s. AI work, such as new questions and repairs, waits until "+
+				"next month. Routine checks carry on. To carry on now, raise the budget in Settings.",
+			money(spent), money(budget))})
+	case spent >= budgetWarnShare*budget:
+		banners = append(banners, components.Banner{Text: fmt.Sprintf(
+			"AI spend this month is %s of the %s budget. At the budget, AI work stops until next month, and "+
+				"routine checks carry on. If you need more, raise the budget in Settings.",
+			money(spent), money(budget))})
+	}
+	return banners, nil
+}
+
+// monthSpend is this month's AI spend and the monthly budget, in dollars.
+func (s *Server) monthSpend(ctx context.Context) (float64, float64, error) {
+	spent, err := s.spend.MonthSpend(ctx, s.clock.Now())
+	if err != nil {
+		return 0, 0, fmt.Errorf("this month's spend: %w", err)
+	}
+	settings, err := s.store.GetSettings(ctx)
+	if err != nil {
+		return 0, 0, fmt.Errorf("the budget: %w", err)
+	}
+	return spent, settings.MonthlyBudgetUsd, nil
 }
 
 // monitorSet is the store's monitors with what the dashboard needs to know about all of them.
