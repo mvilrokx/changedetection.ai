@@ -82,11 +82,12 @@ test('a monitor explores, starts, sees a change and notifies', async ({ page, re
     await page.goto('/monitors/new');
     await page.getByLabel('Question').fill(question);
     await page.getByLabel('Page URL').fill(productURL);
-    await page.getByRole('button', { name: 'Explore' }).click();
+    await page.getByRole('button', { name: 'Explore the page' }).click();
     await page.waitForURL(/\/monitors\/\d+$/);
 
-    await expect(page.locator('#monitor-header').getByText('Awaiting confirmation')).toBeVisible({ timeout: 90_000 });
-    await expect(page.locator('#proposal .m-current')).toContainText('Sold out');
+    await expect(page.locator('#monitor-header').getByText('Waiting for review')).toBeVisible({ timeout: 90_000 });
+    await expect(page.locator('#monitor-header .answer-text')).toContainText('Sold out');
+    await expect(page.locator('#monitor-header .state-proposed')).toHaveText('No');
     const steps = await page.evaluate(() => window.e2eSteps);
     expect(steps.map((s) => s.text)).toEqual([`Opened ${productURL}`, "Read the page's text", 'Testing the recipe']);
     expect(steps.filter((s) => s.live).length, 'no step arrived over the live stream').toBeGreaterThan(0);
@@ -102,14 +103,32 @@ test('a monitor explores, starts, sees a change and notifies', async ({ page, re
     await expectStillMarked(page);
   });
 
+  await test.step('edit the condition in place', async () => {
+    const condition = 'the e2e product can be bought';
+    await page.getByRole('button', { name: 'Edit' }).click();
+    await page.getByLabel('Notify me when').fill(condition);
+    await page.getByRole('button', { name: 'Save condition' }).click();
+    await expect(page.locator('#condition-message')).toContainText('Saved.');
+    await expect(page.locator('#condition-text')).toHaveText(condition);
+    await expect(page.locator('#condition-form')).toBeHidden();
+    await expectStillMarked(page);
+  });
+
   const row = page.locator(`#monitor-${id}`);
+
+  // Each row's actions are in its menu.
+  async function rowAction(name: string) {
+    await row.locator('.menu > summary').click();
+    await row.getByRole('button', { name }).click();
+  }
 
   await test.step('change the page and check now', async () => {
     setStock('In stock');
     await page.goto('/');
     await mark(page);
-    await row.getByRole('button', { name: 'Check now' }).click();
-    await expect(row.locator('.badge.met')).toHaveText('Condition met', { timeout: 60_000 });
+    await rowAction('Check now');
+    await expect(row.locator('.menu')).not.toHaveAttribute('open');
+    await expect(row.locator('.state-yes')).toHaveText('Yes', { timeout: 60_000 });
     await expect(row).toContainText('In stock');
     await expectStillMarked(page);
   });
@@ -122,7 +141,7 @@ test('a monitor explores, starts, sees a change and notifies', async ({ page, re
 
   await test.step('delete the monitor', async () => {
     page.once('dialog', (dialog) => dialog.accept());
-    await row.getByRole('button', { name: 'Delete' }).click();
+    await rowAction('Delete');
     await expect(row).toHaveCount(0);
   });
 });
