@@ -23,9 +23,13 @@ case "${rel}" in
     exit 0 # Generated; its source is what gets checked.
     ;;
   *.go)
+    # A file behind a build constraint, such as //go:build integration, is vetted with its tags on; otherwise vet would
+    # skip it, or fail when every file in the package has the constraint. Negated tags are left off.
+    tags=$(sed -n 's#^//go:build ##p' "${rel}" | head -n 1 | tr '()&|' '    ' | tr -s ' ' '\n' | grep -v -e '^!' -e '^$' \
+      | paste -s -d , - || true)
     bin/golangci-lint fmt "${rel}" >"${out}" 2>&1 || status=$?
     if [ "${status}" -eq 0 ]; then
-      GOFLAGS=-p=1 go vet "./$(dirname "${rel}")" >"${out}" 2>&1 || status=$?
+      GOFLAGS=-p=1 go vet -tags="${tags}" "./$(dirname "${rel}")" >"${out}" 2>&1 || status=$?
     fi
     # Plain English in the comments. Only errors block; warnings show up in `make lint-prose`.
     if [ "${status}" -eq 0 ]; then
