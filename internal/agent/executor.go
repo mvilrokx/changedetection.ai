@@ -262,6 +262,18 @@ func (x *browserExecutor) Tab(ctx context.Context) (string, string, error) {
 	return x.session.Tab(ctx)
 }
 
+func (x *browserExecutor) ContentType(ctx context.Context) (string, error) {
+	v, err := x.session.Eval(ctx, "document.contentType")
+	if err != nil {
+		return "", err
+	}
+	ct, ok := v.(string)
+	if !ok {
+		return "", fmt.Errorf("agent: document.contentType is %T, not a string", v)
+	}
+	return ct, nil
+}
+
 func (x *browserExecutor) Screenshot(ctx context.Context) ([]byte, error) {
 	return x.session.Screenshot(ctx)
 }

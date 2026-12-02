@@ -379,12 +379,22 @@ func (e *Explorer) step(ctx context.Context, req ExploreRequest, c toolCall) err
 	return nil
 }
 
-// saveScreenshot saves a PNG of the exploration's tab in the screenshot directory and returns its path.
+// saveScreenshot saves a PNG of the exploration's tab in the screenshot directory and returns its path. It saves none
+// and returns "" when the tab shows data rather than a web page.
 func (e *Explorer) saveScreenshot(ctx context.Context, x executor, checkID int64) (string, error) {
 	// The exploration has answered and been paid for, so neither its deadline nor a late cancellation should cost it
 	// the screenshot.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), screenshotTimeout)
 	defer cancel()
+	contentType, err := x.ContentType(ctx)
+	if err != nil {
+		return "", fmt.Errorf("agent: screenshot: %w", err)
+	}
+	// A recipe can read a data feed, such as a shop's product JSON. A picture of raw data doesn't help the person
+	// review the answer: the review page shows what each check reads instead.
+	if contentType != "text/html" && contentType != "application/xhtml+xml" {
+		return "", nil
+	}
 	png, err := x.Screenshot(ctx)
 	if err != nil {
 		return "", fmt.Errorf("agent: screenshot: %w", err)

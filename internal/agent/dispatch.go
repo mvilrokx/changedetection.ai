@@ -35,6 +35,8 @@ type executor interface {
 	// RunRecipe runs a recipe in a fresh session, as a routine check will, and returns its extract. A rejection says
 	// why the recipe isn't good enough and is reported to the model; an error ends the exploration.
 	RunRecipe(ctx context.Context, r browser.Recipe) (extract, rejection string, err error)
+	// ContentType returns the MIME type of the tab's document, such as "text/html" or "application/json".
+	ContentType(ctx context.Context) (string, error)
 	// Screenshot returns a PNG of the tab.
 	Screenshot(ctx context.Context) ([]byte, error)
 	// Close ends the session.
