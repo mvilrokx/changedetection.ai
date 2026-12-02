@@ -70,7 +70,10 @@ install -m 0755 "${here}/browser.sh" "${here}/check-isolation.sh" "${lib}/"
 install -m 0644 "${here}/firewall.nft" "${lib}/"
 install -D -m 0644 "${here}/chromium-policies.json" /etc/chromium/policies/managed/website-monitor.json
 install -m 0644 "${here}"/systemd/*.service /etc/systemd/system/
-install -m 0755 "${here}/update.sh" /usr/local/bin/update
+# In /usr/bin, because the shell that pct enter opens doesn't search /usr/local/bin, where releases up to v0.2.0
+# put it.
+install -m 0755 "${here}/update.sh" /usr/bin/update
+rm -f /usr/local/bin/update
 # The app's StateDirectory, made now: the proxy and Chromium hide it, and systemd won't start them while it's missing.
 install -d -m 0700 -o website-monitor -g website-monitor /var/lib/website-monitor
 ok "Installed the programs and services"

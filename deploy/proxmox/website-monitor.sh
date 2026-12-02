@@ -188,7 +188,7 @@ fi
 
 addresses=$(pct exec "${ctid}" -- hostname -I)
 printf '\n %sThe website monitor runs at http://%s:9999%s\n\n' "${green}" "${addresses%% *}" "${plain}"
-echo " To update it later, open the container's console (pct enter ${ctid}) and run: update"
+echo " To update it later, run this in the Proxmox shell: pct exec ${ctid} -- update"
 if [[ -z ${api_key} ]]; then
   echo " To turn on AI features, set ANTHROPIC_API_KEY in /etc/website-monitor/website-monitor.env in the container,"
   echo " then run: systemctl restart website-monitor"

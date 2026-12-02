@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Updates the website monitor to the newest release, keeping its settings and data. install.sh installs this as
-# /usr/local/bin/update, so `update` in the container's console runs it, as in community-scripts.org containers.
+# /usr/bin/update, so `update` runs it in a shell from pct enter, and so does `pct exec <id> -- update`.
 set -euo pipefail
 
 repo=mvilrokx/changedetection.ai
