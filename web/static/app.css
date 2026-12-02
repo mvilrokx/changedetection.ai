@@ -308,7 +308,7 @@ button.sum:hover { background: var(--hover); }
 .actions:has(.menu[open]) { z-index: 20; }
 .table-foot { padding: 12px 2px 40px; }
 
-.empty-state { display: grid; justify-items: start; gap: 8px; padding: 32px; margin-top: 8px; }
+.empty-state { display: grid; justify-items: start; gap: 8px; padding: 32px; margin-top: 16px; }
 .empty-state h2 { font-size: 16px; font-weight: 600; }
 .empty-state p { color: var(--muted); max-width: 60ch; }
 .empty-state .btn { margin-top: 8px; }
