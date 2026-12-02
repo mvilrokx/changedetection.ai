@@ -1,0 +1,27 @@
+# Pushing a tag such as v0.1.0 publishes a release with the LXC archives that the Proxmox installer and `update`
+# download. Actions are pinned by commit, so a moved tag can't change what runs.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # git describe needs the tags to name the version.
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
+      - run: make lxc-release ARCH=amd64 && make lxc-release ARCH=arm64
+      - run: gh release create "$GITHUB_REF_NAME" out/website-monitor_linux_*.tar.gz --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
