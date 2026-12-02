@@ -287,17 +287,19 @@ const (
 	minutesPerDay  = hoursPerDay * minutesPerHour
 )
 
-// duration is d in its largest whole unit, such as "40s", "3m", "26h" or "5d".
+// duration is d in its largest whole unit, such as "40 sec", "3 min", "26 hours" or "5 days".
 func duration(d time.Duration) string {
 	switch {
 	case d < time.Minute:
-		return fmt.Sprintf("%ds", int(d.Seconds()))
+		return fmt.Sprintf("%d sec", int(d.Seconds()))
 	case d < time.Hour:
-		return fmt.Sprintf("%dm", int(d.Minutes()))
+		return fmt.Sprintf("%d min", int(d.Minutes()))
+	case d < 2*time.Hour:
+		return "1 hour"
 	case d < 48*time.Hour:
-		return fmt.Sprintf("%dh", int(d.Hours()))
+		return fmt.Sprintf("%d hours", int(d.Hours()))
 	}
-	return fmt.Sprintf("%dd", int(d.Hours()/hoursPerDay))
+	return fmt.Sprintf("%d days", int(d.Hours()/hoursPerDay))
 }
 
 func interval(minutes int64) string {

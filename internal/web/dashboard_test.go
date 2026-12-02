@@ -129,21 +129,21 @@ func TestDashboardRowShowsTheMonitor(t *testing.T) {
 	}{
 		{met, []string{
 			"Is the Gold Pro in stock?", "firewalla.com", "In stock, ships in 2 days", "Condition met",
-			"Active", "checked 40s ago", "every 30 min",
+			"Active", "checked 40 sec ago", "every 30 min",
 		}, []string{"Check now", "Pause", "Delete"}, "false", "active"},
 		{notMet, []string{
 			"Are there parking spots on Saturday?", "example.org", "Sold out", "Not met", "Active",
-			"Notification failed", "checked 3m ago", "every 2 hours",
+			"Notification failed", "checked 3 min ago", "every 2 hours",
 		}, []string{"Check now", "Pause", "Delete"}, "true", "active"},
 		{
 			broken,
-			[]string{"What does the Switch X cost?", "Broken", "Stale", "checked 26h ago", "every hour"},
+			[]string{"What does the Switch X cost?", "Broken", "Stale", "checked 26 hours ago", "every hour"},
 			[]string{"Check now", "Pause", "Delete"},
 			"true", "broken",
 		},
 		{
 			paused,
-			[]string{"Is the concert on?", "Paused", "checked 5d ago", "every day"},
+			[]string{"Is the concert on?", "Paused", "checked 5 days ago", "every day"},
 			[]string{"Check now", "Resume", "Delete"},
 			"false", "paused",
 		},
@@ -214,7 +214,7 @@ func TestDashboardSummary(t *testing.T) {
 	got := text(summary)
 	for _, w := range []string{
 		"4 monitors", "2 active", "1 paused", "1 broken", "2 need attention",
-		"$0.42 of $10.00", "Connected", "in 4m",
+		"$0.42 of $10.00", "Connected", "in 4 min",
 	} {
 		if !strings.Contains(got, w) {
 			t.Errorf("summary %q lacks %q", got, w)
@@ -341,4 +341,35 @@ func TestPageDerivedTextIsOnlyEverEscapedElementContent(t *testing.T) {
 
 	stream := e.openStream(t)
 	checkEscaped(t, "the stream's first event", stream.next(t).html())
+}
+
+func TestTimesReadAsWords(t *testing.T) {
+	for _, tt := range []struct {
+		d    time.Duration
+		want string
+	}{
+		{40 * time.Second, "40 sec"},
+		{3 * time.Minute, "3 min"},
+		{59*time.Minute + 59*time.Second, "59 min"},
+		{time.Hour, "1 hour"},
+		{26 * time.Hour, "26 hours"},
+		{47*time.Hour + 59*time.Minute, "47 hours"},
+		{5 * 24 * time.Hour, "5 days"},
+	} {
+		if got := duration(tt.d); got != tt.want {
+			t.Errorf("duration(%s) = %q, want %q", tt.d, got, tt.want)
+		}
+	}
+	for _, tt := range []struct {
+		d    time.Duration
+		want string
+	}{
+		{2 * time.Second, "just now"},
+		{40 * time.Second, "40 sec ago"},
+		{time.Hour, "1 hour ago"},
+	} {
+		if got := ago(tt.d); got != tt.want {
+			t.Errorf("ago(%s) = %q, want %q", tt.d, got, tt.want)
+		}
+	}
 }

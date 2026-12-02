@@ -306,8 +306,8 @@ func TestStreamResendsRelativeTimesEvery15Seconds(t *testing.T) {
 	seedMany(t, e, 2)
 	stream := e.openStream(t)
 	first := stream.next(t)
-	if !strings.Contains(first.html(), "checked 40s ago") {
-		t.Fatalf("first event lacks %q:\n%s", "checked 40s ago", first.html())
+	if !strings.Contains(first.html(), "checked 40 sec ago") {
+		t.Fatalf("first event lacks %q:\n%s", "checked 40 sec ago", first.html())
 	}
 	if d := <-e.clock.started; d != 15*time.Second {
 		t.Fatalf("the stream ticks every %s, want 15s", d)
@@ -324,8 +324,8 @@ func TestStreamResendsRelativeTimesEvery15Seconds(t *testing.T) {
 	if len(ev.rows()) != 0 {
 		t.Errorf("the tick re-sends whole rows %v; want only their times", ev.rows())
 	}
-	if !strings.Contains(ev.html(), "checked 1m ago") {
-		t.Errorf("after a minute, the tick's event lacks %q:\n%s", "checked 1m ago", ev.html())
+	if !strings.Contains(ev.html(), "checked 1 min ago") {
+		t.Errorf("after a minute, the tick's event lacks %q:\n%s", "checked 1 min ago", ev.html())
 	}
 }
 

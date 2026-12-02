@@ -371,8 +371,8 @@ func TestActivePageShowsTheMonitorItsTimelineAndItsSettings(t *testing.T) {
 	}, []string{"feed", "confirm-form", "failure"})
 	wantText(t, "the header", element(doc, "monitor-header"), "Is the Gold Pro in stock?", "Active", "Condition met",
 		"In stock, ships in 2 days", "it is in stock")
-	wantText(t, "the last check", element(doc, "last-check"), "Routine check", "3m ago", "took 4s", "No change",
-		"Next check in 12m")
+	wantText(t, "the last check", element(doc, "last-check"), "Routine check", "3 min ago", "took 4 sec", "No change",
+		"Next check in 12 min")
 	wantText(t, "the cost", element(doc, "monitor-cost"), "$0.42")
 
 	b := buttons(element(doc, "monitor-body"))
@@ -461,12 +461,12 @@ func TestTimelineListsWhatHappenedAndCountsUnchangedChecks(t *testing.T) {
 		}
 	}
 	for i, detail := range map[int]string{
-		0:  "3m ago",
+		0:  "3 min ago",
 		1:  "No check has succeeded for a day.",
 		2:  "In stock",
 		3:  "In stock, ships in 2 days — https://firewalla.com/products/gold-pro",
 		4:  "In stock, ships in 2 days",
-		5:  "The answer stayed the same for 19h",
+		5:  "The answer stayed the same for 19 hours",
 		6:  slackErr,
 		10: "the extract was empty after 15 s",
 		12: "net::ERR_CONNECTION_TIMED_OUT",
@@ -910,8 +910,8 @@ func TestMonitorStreamResendsRelativeTimesEvery15Seconds(t *testing.T) {
 	if ev.has("monitor-body") {
 		t.Error("the tick re-sends the whole body")
 	}
-	if !strings.Contains(ev.html(), "1h ago") {
-		t.Errorf("an hour later the last check isn't 1h ago:\n%s", ev.html())
+	if !strings.Contains(ev.html(), "1 hour ago") {
+		t.Errorf("an hour later the last check isn't 1 hour ago:\n%s", ev.html())
 	}
 }
 
