@@ -252,9 +252,21 @@ func seedActiveAt(t *testing.T, st *store.Store, now time.Time) int64 {
 		message: "No check has succeeded for a day.", ago: 90 * time.Minute,
 	})
 	addUnchanged(t, st, now, id, 3, 3*time.Minute, 30*time.Minute)
+	recordSuccess(t, st, id, now.Add(-3*time.Minute))
 	addSpend(t, st, id, cross, now.Add(-time.Hour), 0.40)
 	addSpend(t, st, id, second, now.Add(-30*time.Minute), 0.02)
 	return id
+}
+
+// recordSuccess records at as the monitor's last successful check, as a routine check does. That clears the stale
+// flag, as it does in the app.
+func recordSuccess(t *testing.T, st *store.Store, monitorID int64, at time.Time) {
+	t.Helper()
+	if err := st.Q().RecordCheckSuccess(context.Background(), db.RecordCheckSuccessParams{
+		LastSuccessAt: ns(ts(at)), ID: monitorID,
+	}); err != nil {
+		t.Fatalf("RecordCheckSuccess: %v", err)
+	}
 }
 
 // seedBrokenAt adds a broken, stale monitor whose recipe failed and whose two repairs failed.
@@ -271,6 +283,10 @@ func seedBrokenAt(t *testing.T, st *store.Store, now time.Time) int64 {
 	addRecipe(t, st, now.Add(-80*time.Hour), id, explored, "https://store.example.com/switch-x",
 		"document.querySelector('.price').textContent")
 	addUnchanged(t, st, now, id, 30, 28*time.Hour, time.Hour)
+	recordSuccess(t, st, id, now.Add(-28*time.Hour))
+	if err := st.Q().MarkStale(context.Background(), id); err != nil {
+		t.Fatalf("MarkStale: %v", err)
+	}
 	addCheck(t, st, now, id, seedCheck{
 		kind: "routine", outcome: "recipe_failure", ago: 27 * time.Hour,
 		err: "HTTP 404 on the recipe URL",

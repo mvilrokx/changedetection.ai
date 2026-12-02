@@ -117,10 +117,11 @@ func New(o Options) *Server {
 // maxBodyBytes is far above any form the UI sends.
 const maxBodyBytes = 64 << 10
 
-// Handler returns the app's routes behind the Host and cross-origin checks.
+// Handler returns the app's routes behind the Host and cross-origin checks, with the security headers on every
+// response.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /static/{file}", serveStatic)
+	mux.HandleFunc("GET /static/{path...}", serveStatic)
 	mux.HandleFunc("GET /{$}", s.dashboard)
 	mux.HandleFunc("GET /stream/dashboard", s.dashboardStream)
 	mux.HandleFunc("GET /monitors/new", s.newMonitor)
@@ -145,7 +146,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /monitors/{id}/condition", s.requireAI(s.editCondition))
 
 	// CrossOriginProtection lets safe methods through and checks the rest.
-	return hostCheck(s.publicPort, http.NewCrossOriginProtection().Handler(http.MaxBytesHandler(mux, maxBodyBytes)))
+	return securityHeaders(
+		hostCheck(s.publicPort, http.NewCrossOriginProtection().Handler(http.MaxBytesHandler(mux, maxBodyBytes))),
+	)
 }
 
 // Timeouts bound how long a client may take. Streams lift the write deadline for themselves.

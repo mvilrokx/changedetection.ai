@@ -10,6 +10,8 @@ import (
 
 	"changedetection/internal/monitor"
 	"changedetection/internal/spend"
+
+	"golang.org/x/net/html"
 )
 
 const (
@@ -161,5 +163,60 @@ func TestBrowserBannerShowsUntilTheBrowserConnects(t *testing.T) {
 	e.health.SetBrowser(BrowserConnected)
 	if body := pageText(t, e, "/"); strings.Contains(body, browserBannerText) {
 		t.Error("the browser banner still shows after the browser connected")
+	}
+}
+
+func TestBudgetBannerWarnsFromEightyPercentAndWhenUsedUp(t *testing.T) {
+	e := newEnv(t)
+	e.saveSettings(t, "", 10)
+	record := func(usd float64) {
+		t.Helper()
+		if _, err := e.ledger.Record(
+			t.Context(),
+			nil,
+			nil,
+			[]spend.Attempt{{Model: "claude-haiku-5-5", CostUSD: usd}},
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+	banners := func() *html.Node {
+		t.Helper()
+		return element(parse(t, e.do(t, http.MethodGet, "/settings", nil).Body.String()), "banners")
+	}
+
+	record(7.99)
+	if got := text(banners()); got != "" {
+		t.Errorf("at $7.99 of $10.00 the banners say %q, want none", got)
+	}
+	record(0.41)
+	b := banners()
+	wantText(
+		t,
+		"the 80% banner",
+		b,
+		"AI spend this month is $8.40 of the $10.00 budget.",
+		"raise the budget in Settings",
+	)
+	if strings.Contains(
+		attr(elements(b, func(n *html.Node) bool { return attr(n, "role") == "alert" })[0], "class"),
+		"danger",
+	) {
+		t.Error("the 80% banner is a danger banner, want a warning")
+	}
+	record(1.61)
+	b = banners()
+	wantText(
+		t,
+		"the used-up banner",
+		b,
+		"This month's AI budget is used up: $10.01 of $10.00.",
+		"Routine checks carry on.",
+	)
+	if !strings.Contains(
+		attr(elements(b, func(n *html.Node) bool { return attr(n, "role") == "alert" })[0], "class"),
+		"danger",
+	) {
+		t.Error("the used-up banner isn't a danger banner")
 	}
 }

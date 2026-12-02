@@ -18,17 +18,20 @@ import (
 func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 	settings, err := s.store.GetSettings(r.Context())
 	if err != nil {
-		s.log.ErrorContext(r.Context(), "web: read the settings", "err", err)
-		http.Error(w, "The settings couldn't be loaded. The app's log has the details.", http.StatusInternalServerError)
+		s.pageError(w, r, "The settings", err)
 		return
 	}
 	spent, err := s.spend.MonthSpend(r.Context(), s.clock.Now())
 	if err != nil {
-		s.log.ErrorContext(r.Context(), "web: read this month's spend", "err", err)
-		http.Error(w, "The settings couldn't be loaded. The app's log has the details.", http.StatusInternalServerError)
+		s.pageError(w, r, "The settings", err)
 		return
 	}
-	s.render(w, r, components.SettingsPage(s.page("Settings", components.NavSettings), components.SettingsView{
+	p, err := s.page(r.Context(), "Settings", components.NavSettings)
+	if err != nil {
+		s.pageError(w, r, "The settings", err)
+		return
+	}
+	s.render(w, r, components.SettingsPage(p, components.SettingsView{
 		DefaultURLs: settings.DefaultNotifyUrls,
 		Targets:     testTargets(notify.SplitURLs(settings.DefaultNotifyUrls)),
 		Budget:      strconv.FormatFloat(settings.MonthlyBudgetUsd, 'f', 2, 64),

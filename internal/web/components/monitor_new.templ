@@ -4,22 +4,44 @@ package components
 // are our own empty strings.
 templ NewMonitorPage(p Page) {
 	@Layout(p) {
-		<section class="card narrow">
-			<h1>New monitor</h1>
-			<p class="hint">
-				Ask a question about a web page. Claude explores the page once and writes a recipe that reads the
-				answer. After you confirm, the app runs the recipe on a schedule and tells you when the answer changes.
-			</p>
-			<form id="new-monitor" class="form" novalidate data-signals="{question: '', url: ''}" data-on:submit="@post('/monitors')">
-				<label for="question">Question</label>
-				<input id="question" type="text" data-bind:question autocomplete="off" placeholder="Is the Firewalla Gold Pro in stock?"/>
-				<label for="url">Page URL</label>
-				<input id="url" type="url" data-bind:url autocomplete="off" placeholder="https://firewalla.com/products/gold-pro"/>
-				@FormMessage("new-monitor-message", "", false)
-				<div class="actions">
-					<button type="submit" class="primary">Explore</button>
+		<div class="narrow">
+			<div class="page-head">
+				<div>
+					<h1>Ask a question</h1>
+					<p class="intro">
+						Ask about a web page. Claude explores the page once and works out how to read the answer. After you
+						confirm it, the app checks the page on a schedule, without AI, and tells you when the answer changes.
+					</p>
+				</div>
+			</div>
+			<form
+				id="new-monitor"
+				class="card"
+				novalidate
+				data-signals="{question: '', url: ''}"
+				data-on:submit="@post('/monitors')"
+			>
+				<div class="field">
+					<label for="question">Question</label>
+					<input class="input" id="question" type="text" data-bind:question autocomplete="off" placeholder="Is the Firewalla Gold Pro in stock?"/>
+					<p class="hint">A yes-or-no question works best, such as whether something is in stock or on sale.</p>
+				</div>
+				<div class="field">
+					<label for="url">Page URL</label>
+					<input class="input" id="url" type="url" data-bind:url autocomplete="off" placeholder="https://firewalla.com/products/gold-pro"/>
+					<p class="hint">The page that shows the answer. Pages behind a login can't be monitored.</p>
+				</div>
+				<div class="form-foot">
+					<div class="foot-note">
+						<span class="hint">Exploring uses AI, so it counts toward this month's budget.</span>
+						@FormMessage("new-monitor-message", "", false)
+					</div>
+					<button type="submit" class="btn btn-primary">
+						@icon("search")
+						Explore the page
+					</button>
 				</div>
 			</form>
-		</section>
+		</div>
 	}
 }

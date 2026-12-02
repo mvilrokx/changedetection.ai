@@ -1,0 +1,41 @@
+package components
+
+// VerdictPill is the answer state as a word, an icon and a colour.
+templ VerdictPill(v Verdict) {
+	switch v.Met {
+		case MetYes:
+			<span class={ "state", "state-yes", templ.KV("state-proposed", v.Proposed) }>
+				@icon("check")
+				Yes
+			</span>
+		case MetNo:
+			<span class={ "state", "state-no", templ.KV("state-proposed", v.Proposed) }>
+				@icon("x")
+				No
+			</span>
+		default:
+			<span class={ "state", "state-unknown", templ.KV("state-proposed", v.Proposed) }>
+				@icon("question")
+				Unknown
+			</span>
+	}
+}
+
+// HealthLabel is the monitor's own state. Active shows a green dot; every other kind has an icon.
+templ HealthLabel(h Health) {
+	<span class={ "health", "h-" + h.Kind }>
+		switch h.Kind {
+			case HealthActive:
+				<span class="dot" aria-hidden="true"></span>
+			case HealthPaused:
+				@icon("pause")
+			case HealthReview:
+				@icon("eye")
+			case HealthExploring, HealthRepairing:
+				@icon("spinner")
+			default:
+				@icon("warn")
+		}
+		{ h.Label }
+	</span>
+}

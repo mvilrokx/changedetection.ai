@@ -385,6 +385,30 @@ func checkFailed(t *testing.T, h *harness, res ExploreResult, err error, reason 
 	}
 }
 
+// A recipe can read a data feed, such as a shop's product JSON. A picture of raw data doesn't help the person review
+// the answer, so the exploration saves no screenshot of it.
+func TestExploreSavesNoScreenshotOfADataPage(t *testing.T) {
+	h := newHarness(t,
+		uses(memberUse(1, "navigate", map[string]any{"url": "https://shop.example/products/switch.js"})),
+		uses(reportUse(2, answered())),
+	)
+	h.x.contentType = "application/json"
+
+	res, err := h.e.Explore(t.Context(), testRequest())
+	if err != nil {
+		t.Fatalf("Explore: %v", err)
+	}
+	if res.Outcome != OutcomeAnswered {
+		t.Fatalf("outcome %q, want answered", res.Outcome)
+	}
+	if res.ScreenshotPath != "" {
+		t.Errorf("the exploration saved a screenshot of a JSON page at %s", res.ScreenshotPath)
+	}
+	if files, _ := os.ReadDir(h.dir); len(files) != 0 {
+		t.Errorf("the screenshot folder holds %d files, want none", len(files))
+	}
+}
+
 func TestExploreAnswers(t *testing.T) {
 	h := newHarness(t,
 		uses(memberUse(1, "navigate", map[string]any{"url": "https://shop.example/"})),

@@ -15,7 +15,12 @@ import (
 )
 
 func (s *Server) newMonitor(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, components.NewMonitorPage(s.page("New monitor", components.NavNewMonitor)))
+	p, err := s.page(r.Context(), "Ask a question", components.NavNewMonitor)
+	if err != nil {
+		s.pageError(w, r, "The page", err)
+		return
+	}
+	s.render(w, r, components.NewMonitorPage(p))
 }
 
 func (s *Server) monitorPage(w http.ResponseWriter, r *http.Request) {
@@ -30,17 +35,18 @@ func (s *Server) monitorPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.log.ErrorContext(r.Context(), "web: load a monitor's page", "monitor", id, "err", err)
-		http.Error(w, "The monitor couldn't be loaded. The app's log has the details.", http.StatusInternalServerError)
+		s.pageError(w, r, "The monitor", err)
 		return
 	}
-	s.render(w, r, components.MonitorPage(s.page(v.Header.Question, components.NavNone), v))
+	p, err := s.page(r.Context(), v.Header.Question, components.NavNone)
+	if err != nil {
+		s.pageError(w, r, "The monitor", err)
+		return
+	}
+	s.render(w, r, components.MonitorPage(p, v))
 }
 
 var errMonitorGone = errors.New("web: the monitor doesn't exist")
-
-// monitoringStatuses are those of a monitor that monitoring has started for.
-var monitoringStatuses = []string{statusActive, statusPaused, statusRepairing, statusBroken}
 
 func (s *Server) loadMonitorView(ctx context.Context, id int64) (components.MonitorView, error) {
 	m, err := s.store.GetMonitor(ctx, id)
@@ -55,35 +61,76 @@ func (s *Server) loadMonitorView(ctx context.Context, id int64) (components.Moni
 
 // monitorView is m's header and the part of its page that its status shows.
 func (s *Server) monitorView(ctx context.Context, m db.Monitor) (components.MonitorView, error) {
-	v := components.MonitorView{Header: monitorHeader(m)}
+	failed, err := s.store.ListMonitorsWithFailedNotifications(ctx)
+	if err != nil {
+		return components.MonitorView{}, fmt.Errorf("list the monitors with failed notifications: %w", err)
+	}
+	h, err := monitorHeader(m, slices.Contains(failed, m.ID), s.clock.Now())
+	if err != nil {
+		return components.MonitorView{}, err
+	}
+	v := components.MonitorView{Header: h}
 	switch m.Status {
 	case statusExploring:
-		x, err := s.exploring(ctx, m)
+		var x components.Exploring
+		x, err = s.exploring(ctx, m)
 		v.Exploring = &x
-		return v, err
 	case statusAwaitingConfirmation:
-		p, err := s.proposal(ctx, m)
+		var p components.Proposal
+		p, err = s.proposal(ctx, m)
 		v.Proposal = &p
-		return v, err
 	case statusExplorationFailed:
-		f, err := s.failure(ctx, m)
+		var f components.Failure
+		f, err = s.failure(ctx, m)
 		v.Failure = &f
-		return v, err
+	default:
+		var mon components.Monitoring
+		mon, err = s.monitoring(ctx, m)
+		v.Monitoring = &mon
 	}
-	mon, err := s.monitoring(ctx, m)
-	v.Monitoring = &mon
 	return v, err
 }
 
-func monitorHeader(m db.Monitor) components.MonitorHeader {
+// metTitles say what each answer state means for the condition.
+var metTitles = map[components.Met]string{
+	components.MetYes:     "The condition is met",
+	components.MetNo:      "The condition is not met",
+	components.MetUnknown: "The condition hasn't been judged yet",
+}
+
+// monitorHeader is the question and the answer card's verdict: the answer state, what it means and how fresh it is.
+func monitorHeader(m db.Monitor, notifyFailed bool, now time.Time) (components.MonitorHeader, error) {
+	health, err := healthOf(m, notifyFailed, now)
+	if err != nil {
+		return components.MonitorHeader{}, err
+	}
 	h := components.MonitorHeader{
 		ID: m.ID, Question: m.Question, Site: m.Site, StartURL: m.StartUrl, Status: m.Status,
-		StatusLabel: statusLabels[m.Status], Stale: m.Stale,
+		Verdict: verdictOf(m), Health: health,
 	}
-	if slices.Contains(monitoringStatuses, m.Status) {
-		h.Met, h.Answer, h.Condition = metOf(m.LastConditionMet), m.LastAnswer.String, m.Condition.String
+	switch m.Status {
+	case statusExploring:
+		h.Title, h.Detail = "No answer yet", "Claude is exploring the page to find it."
+		return h, nil
+	case statusAwaitingConfirmation:
+		h.Title, h.Detail, h.Answer = "Claude's proposed answer", "Check it, then start monitoring.", m.LastAnswer.String
+		return h, nil
+	case statusExplorationFailed:
+		h.Title = "Claude couldn't answer the question"
+		return h, nil
 	}
-	return h
+	h.Title, h.Answer = metTitles[h.Verdict.Met], m.LastAnswer.String
+	if m.Status == statusBroken {
+		h.Title, h.AnswerLabel = "The app can't read the answer", "Last known answer"
+	}
+	if m.LastSuccessAt.Valid {
+		at, err := parseTS(m.LastSuccessAt.String)
+		if err != nil {
+			return h, fmt.Errorf("monitor %d: the last success: %w", m.ID, err)
+		}
+		h.Detail = "Last confirmed " + ago(now.Sub(at))
+	}
+	return h, nil
 }
 
 func metOf(b sql.NullBool) components.Met {
@@ -162,8 +209,8 @@ func elapsed(d time.Duration) string {
 
 func (s *Server) proposal(ctx context.Context, m db.Monitor) (components.Proposal, error) {
 	p := components.Proposal{
-		ID: m.ID, Answer: m.LastAnswer.String, Met: metOf(m.LastConditionMet), Condition: m.Condition.String,
-		IntervalMinutes: m.IntervalMinutes.Int64, IntervalReason: m.IntervalReason.String,
+		ID: m.ID, Condition: m.Condition.String, IntervalMinutes: m.IntervalMinutes.Int64,
+		IntervalReason: m.IntervalReason.String, Extract: m.LastExtract.String,
 	}
 	recipe, err := s.store.GetCurrentRecipe(ctx, m.ID)
 	if err != nil {
@@ -208,8 +255,9 @@ func (s *Server) monitoring(ctx context.Context, m db.Monitor) (components.Monit
 			ID: m.ID, IntervalMinutes: m.IntervalMinutes.Int64, NotifyRule: m.NotifyRule, Muted: m.Muted,
 			OverrideURLs: m.NotifyOverrideUrls.String,
 		},
-		CanCheck:     slices.Contains([]string{statusActive, statusPaused, statusBroken}, m.Status),
-		CanPause:     slices.Contains([]string{statusActive, statusBroken, statusRepairing}, m.Status),
+		Broken:       m.Status == statusBroken,
+		CanCheck:     canCheck(m),
+		CanPause:     canPause(m),
 		CanResume:    m.Status == statusPaused,
 		CanReexplore: slices.Contains([]string{statusActive, statusPaused, statusBroken}, m.Status),
 	}
@@ -217,14 +265,22 @@ func (s *Server) monitoring(ctx context.Context, m db.Monitor) (components.Monit
 	if mon.Timeline, err = s.timeline(ctx, m.ID, now); err != nil {
 		return mon, err
 	}
-	if mon.LastCheck, err = s.lastCheck(ctx, m, now); err != nil {
+	c, ok, err := s.latestCheck(ctx, m.ID)
+	if err != nil {
+		return mon, err
+	}
+	if mon.LastCheck, err = lastCheckOf(c, ok, now); err != nil {
+		return mon, fmt.Errorf("monitor %d: %w", m.ID, err)
+	}
+	mon.Facts.Schedule = interval(m.IntervalMinutes.Int64)
+	if mon.Facts.NextCheck, err = nextCheckFact(m, now); err != nil {
 		return mon, err
 	}
 	cost, err := s.spend.MonitorMonthSpend(ctx, m.ID, now)
 	if err != nil {
 		return mon, fmt.Errorf("monitor %d: %w", m.ID, err)
 	}
-	mon.Cost = money(cost)
+	mon.Facts.Cost = money(cost)
 	return mon, nil
 }
 
@@ -255,70 +311,112 @@ const (
 	outcomeFailed         = "failed"
 )
 
-var outcomeLabels = map[string]string{
-	outcomeUnchanged:      "No change",
-	outcomeChanged:        "Changed",
-	outcomeRecipeFailure:  "Recipe failed",
-	outcomeTransientError: "Error",
-	outcomeSucceeded:      "Succeeded",
-	outcomeFailed:         "Failed",
+// The tones of the last check's outcome, which style it.
+const (
+	lastSame    = "same"
+	lastChanged = "changed"
+	lastMet     = "met"
+	lastFailed  = "failed"
+	lastWarn    = "warn"
+	lastRunning = "running"
+
+	failedOutcome = "Failed"
+)
+
+// failedSummaries say what failed, for each kind of check but the routine one.
+var failedSummaries = map[string]string{
+	kindExploration: "Claude couldn't explore the page.",
+	kindRepair:      "Claude couldn't repair how the app reads the page.",
+	kindReexplore:   "Claude couldn't explore the page again.",
+	kindCrosscheck:  "The weekly cross-check couldn't run.",
 }
 
-func (s *Server) lastCheck(ctx context.Context, m db.Monitor, now time.Time) (components.LastCheck, error) {
-	l := components.LastCheck{}
-	next, err := nextCheckText(m, now)
-	if err != nil {
-		return l, err
-	}
-	l.Next = next
-	c, ok, err := s.latestCheck(ctx, m.ID)
-	if err != nil || !ok {
-		l.Summary = "Never checked"
-		return l, err
+// lastCheckOf describes the monitor's newest check, c, in plain words. ok is false when the monitor has none.
+func lastCheckOf(c db.Check, ok bool, now time.Time) (components.LastCheck, error) {
+	if !ok {
+		return components.LastCheck{Summary: "No checks yet. The first one runs at the next check time."}, nil
 	}
 	started, err := parseTS(c.StartedAt)
 	if err != nil {
-		return l, fmt.Errorf("monitor %d: check %d: %w", m.ID, c.ID, err)
+		return components.LastCheck{}, fmt.Errorf("check %d: %w", c.ID, err)
 	}
-	parts := []string{checkKindLabels[c.Kind], ago(now.Sub(started))}
-	if c.FinishedAt.Valid {
-		finished, err := parseTS(c.FinishedAt.String)
-		if err != nil {
-			return l, fmt.Errorf("monitor %d: check %d: %w", m.ID, c.ID, err)
-		}
-		parts = append(parts, "took "+duration(finished.Sub(started)), outcomeLabels[c.Outcome.String])
-	} else {
-		parts = append(parts, "running now")
+	kind := checkKindLabels[c.Kind]
+	if !c.FinishedAt.Valid {
+		return components.LastCheck{
+			Tone: lastRunning, Outcome: "Running", Summary: "The check is running now.",
+			Meta: kind + ", started " + ago(now.Sub(started)),
+		}, nil
 	}
-	l.Summary = strings.Join(parts, " · ")
-	l.Answer, l.Error = c.Answer.String, c.Error.String
+	finished, err := parseTS(c.FinishedAt.String)
+	if err != nil {
+		return components.LastCheck{}, fmt.Errorf("check %d: %w", c.ID, err)
+	}
+	l := components.LastCheck{
+		Meta:   fmt.Sprintf("%s, %s, took %s", kind, ago(now.Sub(started)), duration(finished.Sub(started))),
+		Answer: c.Answer.String,
+		Error:  c.Error.String,
+	}
+	met := c.ConditionMet.Valid && c.ConditionMet.Bool
+	switch outcome := c.Outcome.String; {
+	case outcome == outcomeUnchanged:
+		l.Tone, l.Outcome, l.Summary = lastSame, "Same answer", "The answer hasn't changed."
+	case outcome == outcomeChanged && c.Answer.Valid && met:
+		l.Tone, l.Outcome, l.Summary = lastMet, "Condition met", "The answer changed, and the condition is met."
+	case outcome == outcomeChanged && c.Answer.Valid:
+		l.Tone, l.Outcome, l.Summary = lastChanged, "Answer changed", "The answer changed."
+	case outcome == outcomeChanged:
+		l.Tone, l.Outcome = lastWarn, "Not judged"
+		l.Summary = "The page changed, but Claude couldn't judge the new answer yet."
+	case outcome == outcomeRecipeFailure:
+		l.Tone, l.Outcome = lastFailed, failedOutcome
+		l.Summary = "The app couldn't find the answer on the page. If this happens a few times in a row, Claude " +
+			"repairs how the app reads it."
+	case outcome == outcomeTransientError:
+		l.Tone, l.Outcome = lastFailed, failedOutcome
+		l.Summary = "The check couldn't load the page. This is usually temporary, so the app tries again at the " +
+			"next check."
+	case c.Kind == kindCrosscheck && c.Error.String == crossCheckAgreed:
+		l.Tone, l.Outcome, l.Error = lastSame, "Agreed", ""
+		l.Summary = "Claude's weekly cross-check agreed with the app's answer."
+	case c.Kind == kindCrosscheck && outcome == outcomeSucceeded:
+		l.Tone, l.Outcome = lastWarn, "Disagreed"
+		l.Summary = "Claude's weekly cross-check found a different answer, so Claude explores the page again."
+	case c.Kind == kindRepair && outcome == outcomeSucceeded:
+		l.Tone, l.Outcome, l.Summary = lastSame, "Repaired", "Claude repaired how the app reads the page."
+	case c.Kind == kindReexplore && outcome == outcomeSucceeded:
+		l.Tone, l.Outcome, l.Summary = lastChanged, "Answer found", "Claude explored the page again and found the answer."
+	case outcome == outcomeSucceeded:
+		l.Tone, l.Outcome, l.Summary = lastChanged, "Answer found", "Claude explored the page and found the answer."
+	default:
+		l.Tone, l.Outcome, l.Summary = lastFailed, failedOutcome, failedSummaries[c.Kind]
+	}
 	return l, nil
 }
 
-// nextCheckText says when the monitor's next routine check runs, or why none is scheduled.
-func nextCheckText(m db.Monitor, now time.Time) (string, error) {
+// nextCheckFact says when the monitor's next routine check runs, or why none is scheduled.
+func nextCheckFact(m db.Monitor, now time.Time) (string, error) {
 	if m.CheckRequested == 1 {
-		return "Next check: now, as you asked.", nil
+		return "Now, as you asked", nil
 	}
 	switch m.Status {
 	case statusPaused:
-		return "Paused: no scheduled checks.", nil
+		return "Not while paused", nil
 	case statusBroken:
-		return "Broken: no scheduled checks until a re-explore fixes the recipe.", nil
+		return "None until a re-explore", nil
 	case statusRepairing:
-		return "Claude is repairing the recipe.", nil
+		return "After the repair", nil
 	}
 	if !m.NextCheckAt.Valid {
-		return "", nil
+		return "Not scheduled", nil
 	}
 	next, err := parseTS(m.NextCheckAt.String)
 	if err != nil {
 		return "", fmt.Errorf("monitor %d: the next check: %w", m.ID, err)
 	}
 	if !next.After(now) {
-		return "Next check: due now.", nil
+		return "Due now", nil
 	}
-	return "Next check in " + duration(next.Sub(now)) + ".", nil
+	return "in " + duration(next.Sub(now)), nil
 }
 
 // timelineSize is about how many entries the timeline shows.
@@ -422,7 +520,7 @@ func timelineEntry(run []timelineItem, now time.Time) (components.TimelineEntry,
 	when := ago(now.Sub(newest))
 	switch run[0].collapseKey() {
 	case collapseUnchanged:
-		e := components.TimelineEntry{When: when, Tone: toneQuiet, Title: plural(len(run), "unchanged check")}
+		e := components.TimelineEntry{When: when, Tone: toneQuiet, Icon: "equal", Title: sameAnswerChecks(len(run))}
 		if len(run) > 1 {
 			oldest, err := parseTS(run[len(run)-1].at)
 			if err != nil {
@@ -435,6 +533,7 @@ func timelineEntry(run []timelineItem, now time.Time) (components.TimelineEntry,
 		e := components.TimelineEntry{
 			When:  when,
 			Tone:  toneError,
+			Icon:  "warn",
 			Title: "Check failed",
 			Error: run[0].check.Error.String,
 		}
@@ -450,12 +549,15 @@ func timelineEntry(run []timelineItem, now time.Time) (components.TimelineEntry,
 	return checkEntry(*run[0].check, when), nil
 }
 
-func plural(n int, noun string) string {
+func sameAnswerChecks(n int) string {
 	if n == 1 {
-		return "1 " + noun
+		return "1 check with the same answer"
 	}
-	return fmt.Sprintf("%d %ss", n, noun)
+	return fmt.Sprintf("%d checks with the same answer", n)
 }
+
+// toneIcons are the icons of the timeline's tones.
+var toneIcons = map[string]string{toneChange: "change", toneOK: "check", toneError: "warn", toneQuiet: "equal"}
 
 var runningTitles = map[string]string{
 	kindRoutine:     "Checking now…",
@@ -468,7 +570,7 @@ var runningTitles = map[string]string{
 func checkEntry(c db.Check, when string) components.TimelineEntry {
 	e := components.TimelineEntry{When: when, Met: metOf(c.ConditionMet), Detail: c.Answer.String}
 	if !c.FinishedAt.Valid {
-		e.Title, e.Tone = runningTitles[c.Kind], toneQuiet
+		e.Title, e.Tone, e.Icon = runningTitles[c.Kind], toneQuiet, "spinner"
 		return e
 	}
 	reason, succeeded := c.Error.String, c.Outcome.String == outcomeSucceeded
@@ -480,7 +582,7 @@ func checkEntry(c db.Check, when string) components.TimelineEntry {
 	case c.Kind == kindRoutine && c.Outcome.String == outcomeRecipeFailure:
 		e.Title, e.Tone, e.Error = "Recipe failed", toneError, reason
 	case c.Kind == kindExploration && succeeded:
-		e.Title, e.Tone = "Explored", toneOK
+		e.Title, e.Tone = "Claude explored the page", toneOK
 	case c.Kind == kindRepair && succeeded:
 		e.Title, e.Tone = "Recipe repaired", toneOK
 	case c.Kind == kindReexplore && succeeded:
@@ -492,11 +594,12 @@ func checkEntry(c db.Check, when string) components.TimelineEntry {
 	default:
 		e.Title, e.Tone, e.Error = checkKindLabels[c.Kind]+" failed", toneError, reason
 	}
+	e.Icon = toneIcons[e.Tone]
 	return e
 }
 
 func notificationEntry(n db.Notification, when string) components.TimelineEntry {
-	e := components.TimelineEntry{When: when, Detail: n.Message, Error: n.LastError.String}
+	e := components.TimelineEntry{When: when, Icon: "bell", Detail: n.Message, Error: n.LastError.String}
 	switch n.Status {
 	case "sent":
 		e.Title, e.Tone = "Notification sent", toneOK

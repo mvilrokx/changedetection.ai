@@ -20,11 +20,13 @@ import (
 var fakePNG = []byte("\x89PNG fake screenshot")
 
 // fakeExecutor records what it ran. Members named in fail return that error text, and onMember runs at the start of
-// every member. RunRecipe returns rejections in turn, then the extract "sold out".
+// every member. RunRecipe returns rejections in turn, then the extract "sold out". The tab shows an HTML page unless
+// contentType says otherwise.
 type fakeExecutor struct {
-	fail       map[string]string
-	onMember   func(name string)
-	rejections []string
+	fail        map[string]string
+	onMember    func(name string)
+	rejections  []string
+	contentType string
 
 	members []string
 	recipes []browser.Recipe
@@ -56,6 +58,13 @@ func (f *fakeExecutor) RunRecipe(_ context.Context, r browser.Recipe) (string, s
 		return "", f.rejections[n-1], nil
 	}
 	return "sold out", "", nil
+}
+
+func (f *fakeExecutor) ContentType(context.Context) (string, error) {
+	if f.contentType == "" {
+		return "text/html", nil
+	}
+	return f.contentType, nil
 }
 
 func (f *fakeExecutor) Screenshot(context.Context) ([]byte, error) {

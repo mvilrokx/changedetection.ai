@@ -75,12 +75,16 @@ func (s *Server) sendDashboard(ctx context.Context, sse *datastar.ServerSentEven
 	if err != nil {
 		return nil, err
 	}
+	banners, err := s.banners(ctx)
+	if err != nil {
+		return nil, err
+	}
 	known := map[int64]bool{}
 	for _, r := range d.Rows {
 		known[r.ID] = true
 	}
 	return known, patch(ctx, sse, components.SummaryBar(d.Summary), components.MonitorRows(d.Rows),
-		components.Banners(s.banners()))
+		components.Banners(banners))
 }
 
 // sendChange re-renders the summary and monitorID's row. A monitor that is new to this stream, or gone, changes the
@@ -139,7 +143,11 @@ func (s *Server) sendTimes(ctx context.Context, sse *datastar.ServerSentEventGen
 	if err != nil {
 		return err
 	}
-	parts := []templ.Component{components.SummaryBar(d.Summary), components.Banners(s.banners())}
+	banners, err := s.banners(ctx)
+	if err != nil {
+		return err
+	}
+	parts := []templ.Component{components.SummaryBar(d.Summary), components.Banners(banners)}
 	for _, r := range d.Rows {
 		parts = append(parts, components.Checked(r))
 	}

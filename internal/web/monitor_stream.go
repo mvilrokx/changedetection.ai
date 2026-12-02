@@ -51,8 +51,8 @@ func (s *Server) monitorStream(w http.ResponseWriter, r *http.Request) {
 					sse,
 					id,
 					status,
-					func(v components.MonitorView) []templ.Component {
-						return changedParts(v, e.Kind)
+					func(_ context.Context, v components.MonitorView) ([]templ.Component, error) {
+						return changedParts(v, e.Kind), nil
 					},
 				)
 			}
@@ -75,13 +75,17 @@ func (s *Server) sendMonitor(ctx context.Context, sse *datastar.ServerSentEventG
 	if err != nil {
 		return "", err
 	}
-	return v.Header.Status, patch(ctx, sse, components.MonitorBody(v), components.Banners(s.banners()))
+	banners, err := s.banners(ctx)
+	if err != nil {
+		return "", err
+	}
+	return v.Header.Status, patch(ctx, sse, components.MonitorBody(v), components.Banners(banners))
 }
 
 // sendMonitorUpdate re-reads the monitor and sends the pieces that pick chooses. It sends the whole body instead when
 // the status is no longer the one the stream last rendered. It returns the status it rendered.
 func (s *Server) sendMonitorUpdate(ctx context.Context, sse *datastar.ServerSentEventGenerator, id int64, status string,
-	pick func(components.MonitorView) []templ.Component,
+	pick func(context.Context, components.MonitorView) ([]templ.Component, error),
 ) (string, error) {
 	v, err := s.loadMonitorView(ctx, id)
 	if err != nil {
@@ -90,7 +94,10 @@ func (s *Server) sendMonitorUpdate(ctx context.Context, sse *datastar.ServerSent
 	if v.Header.Status != status {
 		return v.Header.Status, patch(ctx, sse, components.MonitorBody(v))
 	}
-	parts := pick(v)
+	parts, err := pick(ctx, v)
+	if err != nil {
+		return status, err
+	}
 	if len(parts) == 0 {
 		return status, nil
 	}
@@ -114,25 +121,31 @@ func changedParts(v components.MonitorView, kind events.Kind) []templ.Component 
 		// A re-explore's steps show only in the timeline's entry once it ends.
 		return nil
 	case v.Monitoring != nil && kind == events.KindSpendChanged:
-		return []templ.Component{components.MonitorCost(v.Monitoring.Cost)}
+		return []templ.Component{components.MonitorCost(v.Monitoring.Facts.Cost)}
 	case v.Monitoring != nil:
 		return []templ.Component{
-			components.Header(v.Header), components.Timeline(v.Monitoring.Timeline),
-			components.LastCheckDetails(v.Monitoring.LastCheck), components.MonitorCost(v.Monitoring.Cost),
+			components.Header(v.Header), components.ConditionText(v.Monitoring.Condition),
+			components.FactsList(v.Monitoring.Facts), components.LastCheckDetails(v.Monitoring.LastCheck),
+			components.Timeline(v.Monitoring.Timeline),
 		}
 	}
 	return []templ.Component{components.Header(v.Header)}
 }
 
-// timeParts are what depends on the clock or the app's health: the relative times and the banners.
-func (s *Server) timeParts(v components.MonitorView) []templ.Component {
-	parts := []templ.Component{components.Banners(s.banners())}
+// timeParts are what depends on the clock or the app's health: the relative times, the next check and the banners.
+func (s *Server) timeParts(ctx context.Context, v components.MonitorView) ([]templ.Component, error) {
+	banners, err := s.banners(ctx)
+	if err != nil {
+		return nil, err
+	}
+	parts := []templ.Component{components.Banners(banners), components.Header(v.Header)}
 	if v.Monitoring != nil {
 		parts = append(
 			parts,
+			components.FactsList(v.Monitoring.Facts),
 			components.Timeline(v.Monitoring.Timeline),
 			components.LastCheckDetails(v.Monitoring.LastCheck),
 		)
 	}
-	return parts
+	return parts, nil
 }
