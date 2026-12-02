@@ -17,7 +17,9 @@ import (
 const (
 	aiBannerText = "AI features are off"
 	// docker compose restart doesn't read .env again, so only make up applies a new key.
-	aiFixText         = "Add it to .env and run make up"
+	aiFixText = "Add it to .env and run make up"
+	// An LXC install keeps the key in its own settings file, which systemd reads at each start.
+	aiLXCFixText      = "In an LXC, add it to /etc/website-monitor/website-monitor.env and run systemctl restart website-monitor"
 	browserBannerText = "The browser isn't reachable"
 )
 
@@ -112,8 +114,10 @@ func TestWithoutAnAPIKeyAIActionsAnswer409AndEveryPageShowsTheBanner(t *testing.
 	e.health.aiEnabled = false
 
 	for _, path := range []string{"/", "/monitors/new", "/settings"} {
-		if body := pageText(t, e, path); !strings.Contains(body, aiBannerText) || !strings.Contains(body, aiFixText) {
-			t.Errorf("%s doesn't show the no-API-key banner, saying %q", path, aiFixText)
+		body := pageText(t, e, path)
+		if !strings.Contains(body, aiBannerText) || !strings.Contains(body, aiFixText) ||
+			!strings.Contains(body, aiLXCFixText) {
+			t.Errorf("%s doesn't show the no-API-key banner, saying %q and %q", path, aiFixText, aiLXCFixText)
 		}
 	}
 	for _, tt := range []struct {
@@ -129,9 +133,9 @@ func TestWithoutAnAPIKeyAIActionsAnswer409AndEveryPageShowsTheBanner(t *testing.
 			t.Errorf("POST %s without an API key: status %d, want 409", tt.path, rec.Code)
 		}
 		if !strings.Contains(rec.Body.String(), "ANTHROPIC_API_KEY") ||
-			!strings.Contains(rec.Body.String(), aiFixText) {
-			t.Errorf("POST %s without an API key: message %q, want it to name ANTHROPIC_API_KEY and say %q", tt.path,
-				rec.Body.String(), aiFixText)
+			!strings.Contains(rec.Body.String(), aiFixText) || !strings.Contains(rec.Body.String(), aiLXCFixText) {
+			t.Errorf("POST %s without an API key: message %q, want it to name ANTHROPIC_API_KEY and say %q and %q",
+				tt.path, rec.Body.String(), aiFixText, aiLXCFixText)
 		}
 	}
 	if calls := e.actions.called(); len(calls) != 0 {

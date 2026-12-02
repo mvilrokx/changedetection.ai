@@ -16,7 +16,8 @@ import (
 	"github.com/starfederation/datastar-go/datastar"
 )
 
-const aiDisabledMessage = "AI features are off because ANTHROPIC_API_KEY isn't set. Add it to .env and run make up."
+const aiDisabledMessage = "AI features are off because ANTHROPIC_API_KEY isn't set. Add it to .env and run make up. " +
+	"In an LXC, add it to /etc/website-monitor/website-monitor.env and run systemctl restart website-monitor."
 
 // requireAI answers 409 when the app runs without an API key, before next can start anything that needs Claude.
 func (s *Server) requireAI(next http.HandlerFunc) http.HandlerFunc {
