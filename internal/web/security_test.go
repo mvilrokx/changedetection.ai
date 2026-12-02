@@ -188,8 +188,9 @@ func TestCrossOriginPostIsRejected(t *testing.T) {
 func TestStaticFilesAreServedFromTheEmbed(t *testing.T) {
 	e := newEnv(t)
 	for path, want := range map[string]struct{ contentType, start string }{
-		"/static/datastar.js": {"text/javascript", "// Datastar v1.0.5"},
-		"/static/app.css":     {"text/css", ""},
+		"/static/datastar.js":                         {"text/javascript", "// Datastar v1.0.5"},
+		"/static/app.css":                             {"text/css", ""},
+		"/static/fonts/inter-latin-wght-normal.woff2": {"font/woff2", "wOF2"},
 	} {
 		rec := e.do(t, http.MethodGet, path, nil)
 		if rec.Code != http.StatusOK {
@@ -208,8 +209,10 @@ func TestStaticFilesAreServedFromTheEmbed(t *testing.T) {
 			)
 		}
 	}
-	if rec := e.do(t, http.MethodGet, "/static/DATASTAR_VERSION", nil); rec.Code != http.StatusNotFound {
-		t.Errorf("GET /static/DATASTAR_VERSION: status %d, want 404: only the page's assets are served", rec.Code)
+	for _, path := range []string{"/static/DATASTAR_VERSION", "/static/fonts/OFL.txt"} {
+		if rec := e.do(t, http.MethodGet, path, nil); rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s: status %d, want 404: only the page's assets are served", path, rec.Code)
+		}
 	}
 }
 

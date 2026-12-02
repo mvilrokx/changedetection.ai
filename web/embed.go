@@ -3,7 +3,7 @@ package web
 
 import "embed"
 
-// Static holds static/: the stylesheet and the pinned Datastar client.
+// Static holds static/: the stylesheet, the pinned Datastar client and the Inter font.
 //
 //go:embed static
 var Static embed.FS

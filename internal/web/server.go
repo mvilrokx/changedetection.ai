@@ -120,7 +120,7 @@ const maxBodyBytes = 64 << 10
 // Handler returns the app's routes behind the Host and cross-origin checks.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /static/{file}", serveStatic)
+	mux.HandleFunc("GET /static/{path...}", serveStatic)
 	mux.HandleFunc("GET /{$}", s.dashboard)
 	mux.HandleFunc("GET /stream/dashboard", s.dashboardStream)
 	mux.HandleFunc("GET /monitors/new", s.newMonitor)
