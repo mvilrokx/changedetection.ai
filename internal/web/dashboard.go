@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
 
 	"changedetection/internal/store/db"
@@ -165,123 +164,133 @@ var statusLabels = map[string]string{
 	statusBroken:               "Broken",
 }
 
-// statusOrder is the order of the summary's counts.
-var statusOrder = []string{
-	statusActive,
-	statusPaused,
-	statusBroken,
-	statusRepairing,
-	statusExploring,
-	statusAwaitingConfirmation,
-	statusExplorationFailed,
+// placeholders say why a row has no answer to show.
+var placeholders = map[string]string{
+	statusExploring:         "Claude is exploring the page…",
+	statusExplorationFailed: "Claude couldn't answer the question. Open it to see why.",
+	statusBroken:            "The app can't read the answer from the page any more.",
 }
 
-var placeholders = map[string]string{
-	statusExploring:            "Claude is exploring the page…",
-	statusAwaitingConfirmation: "Waiting for you to confirm.",
-	statusExplorationFailed:    "The exploration failed. Open the monitor to see why.",
-}
+// beforeMonitoring are the statuses of a monitor whose checks haven't started.
+var beforeMonitoring = []string{statusExploring, statusAwaitingConfirmation, statusExplorationFailed}
 
 func (s *Server) row(ctx context.Context, m db.Monitor, notifyFailed bool) (components.Row, error) {
-	checked, err := s.checked(ctx, m.ID)
+	now := s.clock.Now()
+	health, err := healthOf(m, notifyFailed, now)
 	if err != nil {
 		return components.Row{}, err
 	}
 	r := components.Row{
-		ID:           m.ID,
-		Question:     m.Question,
-		Site:         m.Site,
-		Answer:       m.LastAnswer.String,
-		Placeholder:  placeholders[m.Status],
-		Status:       m.Status,
-		StatusLabel:  statusLabels[m.Status],
-		Stale:        m.Stale,
-		NotifyFailed: notifyFailed,
-		Attention:    needsAttention(m, notifyFailed),
-		Checked:      checked,
-		Interval:     interval(m.IntervalMinutes.Int64),
-		CanCheck:     slices.Contains([]string{statusActive, statusPaused, statusBroken}, m.Status),
-		CanPause:     slices.Contains([]string{statusActive, statusBroken, statusRepairing}, m.Status),
-		CanResume:    m.Status == statusPaused,
+		ID:          m.ID,
+		Question:    m.Question,
+		Site:        m.Site,
+		Answer:      m.LastAnswer.String,
+		Placeholder: placeholders[m.Status],
+		Verdict:     verdictOf(m),
+		Status:      m.Status,
+		Health:      health,
+		Attention:   needsAttention(m, notifyFailed),
+		Schedule:    interval(m.IntervalMinutes.Int64),
+		CanCheck:    canCheck(m),
+		CanPause:    canPause(m),
+		CanResume:   m.Status == statusPaused,
+		CanCancel:   m.Status == statusExploring,
+	}
+	switch m.Status {
+	case statusBroken, statusExploring, statusExplorationFailed:
+		r.Answer = ""
 	}
 	if r.Placeholder == "" {
 		r.Placeholder = "No answer yet."
 	}
-	if m.LastConditionMet.Valid {
-		r.Met = components.MetNo
-		if m.LastConditionMet.Bool {
-			r.Met = components.MetYes
-		}
+	switch m.Status {
+	case statusBroken:
+		r.Inline = components.InlineReexplore
+	case statusAwaitingConfirmation, statusExplorationFailed:
+		r.Inline = components.InlineReview
+	}
+	if m.Status == statusPaused || m.Status == statusBroken {
+		r.Schedule = "not checking"
+	}
+	if slices.Contains(beforeMonitoring, m.Status) {
+		r.Checked, r.Schedule = "No checks yet", ""
+		return r, nil
+	}
+	checks, err := s.store.ListRecentChecks(ctx, db.ListRecentChecksParams{MonitorID: m.ID, Limit: tallySize})
+	if err != nil {
+		return r, fmt.Errorf("monitor %d: the recent checks: %w", m.ID, err)
+	}
+	r.Tally = tallyOf(checks)
+	r.Checked, err = checkedText(checks, r.Tally, now)
+	if err != nil {
+		return r, fmt.Errorf("monitor %d: %w", m.ID, err)
 	}
 	return r, nil
 }
 
-func needsAttention(m db.Monitor, notifyFailed bool) bool {
-	return m.Status == statusBroken || m.Status == statusExplorationFailed || m.Stale || notifyFailed
-}
-
-// checked says when the monitor's latest check ran, of any kind.
-func (s *Server) checked(ctx context.Context, monitorID int64) (string, error) {
-	checks, err := s.store.ListRecentChecks(ctx, db.ListRecentChecksParams{MonitorID: monitorID, Limit: 1})
-	if err != nil {
-		return "", fmt.Errorf("monitor %d: the latest check: %w", monitorID, err)
-	}
+// checkedText says when the newest of checks ran, or that the last few failed.
+func checkedText(checks []db.Check, tally components.Tally, now time.Time) (string, error) {
 	if len(checks) == 0 {
-		return "never checked", nil
+		return "No checks yet", nil
 	}
 	if !checks[0].FinishedAt.Valid {
-		return "checking now…", nil
+		return "Checking now…", nil
+	}
+	failed := 0
+	for i := len(tally.Marks) - 1; i >= 0 && tally.Marks[i] == components.MarkFailed; i-- {
+		failed++
+	}
+	if failed > 1 {
+		return fmt.Sprintf("Last %d checks failed", failed), nil
 	}
 	finished, err := parseTS(checks[0].FinishedAt.String)
 	if err != nil {
-		return "", fmt.Errorf("monitor %d: check %d: %w", monitorID, checks[0].ID, err)
+		return "", fmt.Errorf("check %d: %w", checks[0].ID, err)
 	}
-	return "checked " + ago(s.clock.Now().Sub(finished)), nil
+	return ago(now.Sub(finished)), nil
 }
 
 func (s *Server) summary(ctx context.Context, set monitorSet) (components.Summary, error) {
 	now := s.clock.Now()
-	spent, err := s.spend.MonthSpend(ctx, now)
-	if err != nil {
-		return components.Summary{}, fmt.Errorf("this month's spend: %w", err)
-	}
-	settings, err := s.store.GetSettings(ctx)
-	if err != nil {
-		return components.Summary{}, fmt.Errorf("the budget: %w", err)
-	}
-	counts := map[string]int{}
-	attention := 0
-	for _, m := range set.monitors {
-		counts[m.Status]++
-		if needsAttention(m, set.notifyFailed[m.ID]) {
-			attention++
-		}
-	}
-	var parts []string
-	for _, status := range statusOrder {
-		if counts[status] > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", counts[status], strings.ToLower(statusLabels[status])))
-		}
-	}
-	next, err := nextCheck(set.monitors, now)
+	spent, budget, err := s.monthSpend(ctx)
 	if err != nil {
 		return components.Summary{}, err
 	}
-	browser, browserOK := map[BrowserState]string{
-		BrowserConnecting:  "Connecting",
-		BrowserConnected:   "Connected",
-		BrowserUnreachable: "Unreachable",
-	}[s.health.Browser()], s.health.Browser() != BrowserUnreachable
-	return components.Summary{
+	sum := components.Summary{
 		Total:     len(set.monitors),
-		Counts:    strings.Join(parts, " · "),
-		Attention: attention,
-		Spend:     fmt.Sprintf("$%.2f of $%.2f", spent, settings.MonthlyBudgetUsd),
-		SpendHigh: spent >= 0.8*settings.MonthlyBudgetUsd,
-		Browser:   browser,
-		BrowserOK: browserOK,
-		NextCheck: next,
-	}, nil
+		Spend:     money(spent),
+		Budget:    money(budget),
+		SpendHigh: spent >= budgetWarnShare*budget,
+	}
+	var needYou, met []string
+	for _, m := range set.monitors {
+		if needsAttention(m, set.notifyFailed[m.ID]) {
+			var h components.Health
+			h, err = healthOf(m, set.notifyFailed[m.ID], now)
+			if err != nil {
+				return sum, err
+			}
+			needYou = append(needYou, h.Kind)
+		}
+		if v := verdictOf(m); v.Met == components.MetYes && !v.Proposed {
+			met = append(met, m.Question)
+		}
+		if m.Status == statusPaused {
+			sum.Paused++
+		}
+	}
+	sum.NeedYou, sum.NeedYouDetail = len(needYou), needYouDetail(needYou)
+	sum.Met = len(met)
+	if len(met) > 0 {
+		sum.MetDetail = met[0]
+	}
+	if len(met) > 1 {
+		sum.MetDetail += fmt.Sprintf(" and %d more", len(met)-1)
+	}
+	if sum.NextCheck, err = nextCheck(set.monitors, now); err != nil {
+		return sum, err
+	}
+	return sum, nil
 }
 
 // nextCheck says when the scheduler will next pick up a routine check.

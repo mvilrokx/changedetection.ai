@@ -3,6 +3,7 @@ package web
 import (
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -115,42 +116,90 @@ func dashboardDoc(t *testing.T, e *testEnv) *html.Node {
 	return parse(t, rec.Body.String())
 }
 
+// rowActions returns the labels of the buttons in n's actions menu, then those of its other buttons and links that act
+// on the monitor.
+func rowActions(n *html.Node) ([]string, []string) {
+	var menu, inline []string
+	for _, b := range elements(n, func(n *html.Node) bool { return n.Data == "button" }) {
+		if inMenu(b) {
+			menu = append(menu, text(b))
+		} else {
+			inline = append(inline, text(b))
+		}
+	}
+	for _, a := range elements(n, func(n *html.Node) bool { return n.Data == "a" && attr(n, "class") == "btn" }) {
+		inline = append(inline, text(a))
+	}
+	return menu, inline
+}
+
+func inMenu(n *html.Node) bool {
+	for p := n.Parent; p != nil; p = p.Parent {
+		if p.Data == "details" && attr(p, "class") == "menu" {
+			return true
+		}
+	}
+	return false
+}
+
 func TestDashboardRowShowsTheMonitor(t *testing.T) {
 	e := newEnv(t)
 	met, notMet, broken, paused := seedDashboard(t, e)
+	review, _ := seedProposalAt(t, e.store, t0, "")
 	doc := dashboardDoc(t, e)
 
 	for _, tt := range []struct {
 		id        int64
+		state     string
 		want      []string
-		buttons   []string
+		menu      []string
+		inline    []string
 		attention string
 		status    string
 	}{
-		{met, []string{
-			"Is the Gold Pro in stock?", "firewalla.com", "In stock, ships in 2 days", "Condition met",
-			"Active", "checked 40 sec ago", "every 30 min",
-		}, []string{"Check now", "Pause", "Delete"}, "false", "active"},
-		{notMet, []string{
-			"Are there parking spots on Saturday?", "example.org", "Sold out", "Not met", "Active",
-			"Notification failed", "checked 3 min ago", "every 2 hours",
-		}, []string{"Check now", "Pause", "Delete"}, "true", "active"},
 		{
-			broken,
-			[]string{"What does the Switch X cost?", "Broken", "Stale", "checked 26 hours ago", "every hour"},
+			met, "Yes",
+			[]string{"Is the Gold Pro in stock?", "firewalla.com", "In stock, ships in 2 days", "Active", "40 sec ago", "every 30 min"},
 			[]string{"Check now", "Pause", "Delete"},
+			nil, "false", "active",
+		},
+		{
+			notMet, "No",
+			[]string{
+				"Are there parking spots on Saturday?", "example.org", "Sold out", "Notification failed", "3 min ago",
+				"every 2 hours",
+			},
+			[]string{"Check now", "Pause", "Delete"},
+			nil, "true", "active",
+		},
+		{
+			broken, "Unknown",
+			[]string{"What does the Switch X cost?", "The app can't read the answer from the page any more.", "Broken", "26 hours ago", "not checking"},
+			[]string{"Check now", "Pause", "Delete"},
+			[]string{"Re-explore"},
 			"true", "broken",
 		},
 		{
-			paused,
-			[]string{"Is the concert on?", "Paused", "checked 5 days ago", "every day"},
-			[]string{"Check now", "Resume", "Delete"},
-			"false", "paused",
+			paused, "Yes",
+			[]string{"Is the concert on?", "Last answer", "Paused", "5 days ago", "not checking"},
+			[]string{"Resume", "Check now", "Delete"},
+			nil, "false", "paused",
+		},
+		{
+			review, "Yes",
+			[]string{"Are there parking spots on Saturday?", "Proposed", "12 spots are free on Saturday", "Waiting for review", "No checks yet"},
+			[]string{"Delete"},
+			[]string{"Review"},
+			"true", "awaiting_confirmation",
 		},
 	} {
 		row := element(doc, "monitor-"+itoa(tt.id))
 		if row == nil {
 			t.Fatalf("no row for monitor %d", tt.id)
+		}
+		state := elements(row, func(n *html.Node) bool { return strings.HasPrefix(attr(n, "class"), "state ") })
+		if len(state) != 1 || text(state[0]) != tt.state {
+			t.Errorf("monitor %d's answer state isn't %q", tt.id, tt.state)
 		}
 		got := text(row)
 		for _, w := range tt.want {
@@ -158,30 +207,68 @@ func TestDashboardRowShowsTheMonitor(t *testing.T) {
 				t.Errorf("monitor %d's row %q lacks %q", tt.id, got, w)
 			}
 		}
-		var buttons []string
-		for _, b := range elements(row, func(n *html.Node) bool { return n.Data == "button" }) {
-			buttons = append(buttons, text(b))
+		menu, inline := rowActions(row)
+		if !slices.Equal(menu, tt.menu) || !slices.Equal(inline, tt.inline) {
+			t.Errorf(
+				"monitor %d: menu %v and inline actions %v, want %v and %v",
+				tt.id,
+				menu,
+				inline,
+				tt.menu,
+				tt.inline,
+			)
 		}
-		if strings.Join(buttons, ",") != strings.Join(tt.buttons, ",") {
-			t.Errorf("monitor %d's buttons = %v, want %v", tt.id, buttons, tt.buttons)
-		}
-		links := elements(row, func(n *html.Node) bool { return attr(n, "href") == "/monitors/"+itoa(tt.id) })
-		if len(links) == 0 {
-			t.Errorf("monitor %d's row doesn't link to /monitors/%d", tt.id, tt.id)
+		links := elements(row, func(n *html.Node) bool { return attr(n, "class") == "q" })
+		if len(links) != 1 || attr(links[0], "href") != "/monitors/"+itoa(tt.id) || text(links[0]) == "" {
+			t.Errorf("monitor %d's question isn't one link to /monitors/%d", tt.id, tt.id)
 		}
 		if a, s := attr(row, "data-attention"), attr(row, "data-status"); a != tt.attention || s != tt.status {
 			t.Errorf("monitor %d: data-attention %q, data-status %q; want %q, %q", tt.id, a, s, tt.attention, tt.status)
 		}
 	}
-	if strings.Contains(text(element(doc, "monitor-"+itoa(paused))), "Pause ") {
-		t.Error("a paused monitor offers Pause")
+}
+
+func TestDashboardRowTalliesItsRecentChecks(t *testing.T) {
+	e := newEnv(t)
+	id := seedActiveAt(t, e.store, t0)
+	row := element(dashboardDoc(t, e), "monitor-"+itoa(id))
+	strip := elements(row, func(n *html.Node) bool { return attr(n, "class") == "ticks" })
+	if len(strip) != 1 {
+		t.Fatal("no tally strip")
+	}
+	if got := len(elements(strip[0], func(n *html.Node) bool { return n.Data == "i" })); got != 24 {
+		t.Errorf("the strip has %d marks, want the last 24 checks", got)
+	}
+	if got, want := attr(
+		strip[0],
+		"aria-label",
+	), "Last 24 checks: 23 with the same answer, 1 met the condition"; got != want {
+		t.Errorf("the strip's label %q, want %q", got, want)
+	}
+}
+
+func TestDashboardMenusCloseOnAClickOutsideOrEscape(t *testing.T) {
+	e := newEnv(t)
+	_, _, _, paused := seedDashboard(t, e)
+	row := element(dashboardDoc(t, e), "monitor-"+itoa(paused))
+	menus := elements(row, func(n *html.Node) bool { return n.Data == "details" })
+	if len(menus) != 1 {
+		t.Fatalf("the row has %d menus, want 1", len(menus))
+	}
+	if attr(menus[0], "data-on:click__outside") == "" ||
+		!strings.Contains(attr(menus[0], "data-on:keydown__window"), "Escape") {
+		t.Error("the menu doesn't close on a click outside and on Escape")
+	}
+	summary := elements(menus[0], func(n *html.Node) bool { return n.Data == "summary" })
+	if len(summary) != 1 || attr(summary[0], "aria-labelledby") != "menu-"+itoa(paused)+" q-"+itoa(paused) {
+		t.Error("the menu's button isn't named after the row's question")
 	}
 }
 
 func TestDashboardButtonsPostTheirActions(t *testing.T) {
 	e := newEnv(t)
-	_, _, _, paused := seedDashboard(t, e)
-	row := element(dashboardDoc(t, e), "monitor-"+itoa(paused))
+	_, _, broken, paused := seedDashboard(t, e)
+	doc := dashboardDoc(t, e)
 	want := map[string]string{
 		"Check now": "@post('/monitors/" + itoa(paused) + "/check')",
 		"Resume":    "@post('/monitors/" + itoa(paused) + "/resume')",
@@ -189,14 +276,19 @@ func TestDashboardButtonsPostTheirActions(t *testing.T) {
 			paused,
 		) + "/delete')",
 	}
-	for _, b := range elements(row, func(n *html.Node) bool { return n.Data == "button" }) {
+	for _, b := range elements(element(doc, "monitor-"+itoa(paused)), func(n *html.Node) bool { return n.Data == "button" }) {
 		if got := attr(b, "data-on:click"); got != want[text(b)] {
 			t.Errorf("%s: data-on:click = %q, want %q", text(b), got, want[text(b)])
 		}
 	}
+	if got := buttons(element(doc, "monitor-"+itoa(broken)))["Re-explore"]; got != "@post('/monitors/"+itoa(
+		broken,
+	)+"/reexplore')" {
+		t.Errorf("Re-explore: data-on:click = %q", got)
+	}
 }
 
-func TestDashboardSummary(t *testing.T) {
+func TestDashboardSummaryPutsWhatNeedsYouFirst(t *testing.T) {
 	e := newEnv(t)
 	seedDashboard(t, e)
 	if _, err := e.ledger.Record(
@@ -212,31 +304,47 @@ func TestDashboardSummary(t *testing.T) {
 		t.Fatal("no summary")
 	}
 	got := text(summary)
-	for _, w := range []string{
-		"4 monitors", "2 active", "1 paused", "1 broken", "2 need attention",
-		"$0.42 of $10.00", "Connected", "in 4 min",
-	} {
-		if !strings.Contains(got, w) {
+	order := []string{
+		"2 need you", "1 is broken and 1 couldn't send a notification",
+		"2 conditions met", "Is the Gold Pro in stock? and 1 more",
+		"Next check in 4 min", "AI spend this month $0.42 of $10.00",
+	}
+	last := -1
+	for _, w := range order {
+		i := strings.Index(got, w)
+		if i < 0 {
 			t.Errorf("summary %q lacks %q", got, w)
+			continue
 		}
+		if i < last {
+			t.Errorf("summary %q has %q out of order: want %q", got, w, order)
+		}
+		last = i
 	}
+	if strings.Contains(got, "Connected") || strings.Contains(got, "browser") {
+		t.Errorf("summary %q shows the browser, which only a banner shows, and only when it's down", got)
+	}
+}
 
-	e.health.SetBrowser(BrowserUnreachable)
-	if got := text(element(dashboardDoc(t, e), "summary")); !strings.Contains(got, "Unreachable") {
-		t.Errorf("summary %q doesn't say the browser is unreachable", got)
-	}
+func TestDashboardSummaryWhenNothingNeedsYou(t *testing.T) {
+	e := newEnv(t)
+	seedMany(t, e, 2)
+	wantText(t, "the summary", element(dashboardDoc(t, e), "summary"), "Nothing needs you", "No condition met yet")
 }
 
 func TestDashboardWithNoMonitorsSaysHowToStart(t *testing.T) {
 	e := newEnv(t)
 	rows := element(dashboardDoc(t, e), "monitor-rows")
-	if got := text(rows); !strings.Contains(got, "No monitors yet") {
-		t.Errorf("an empty dashboard shows %q", got)
+	wantText(t, "an empty dashboard", rows, "No questions yet")
+	if links := elements(rows, func(n *html.Node) bool { return attr(n, "href") == "/monitors/new" }); len(links) != 1 {
+		t.Error("an empty dashboard doesn't link to Ask a question")
 	}
 }
 
 // showExpr is every expression a row's data-show may have: it compares the filter signal with our own values only.
-var showExpr = regexp.MustCompile(`^\$_filter == 'all'( \|\| \$_filter == 'attention')?( \|\| \$_filter == 'paused')?$`)
+var showExpr = regexp.MustCompile(
+	`^\$_filter == 'all'( \|\| \$_filter == 'met')?( \|\| \$_filter == 'attention')?( \|\| \$_filter == 'paused')?$`,
+)
 
 func TestFiltersCompareOnlyOurOwnValues(t *testing.T) {
 	e := newEnv(t)
@@ -244,17 +352,19 @@ func TestFiltersCompareOnlyOurOwnValues(t *testing.T) {
 	doc := dashboardDoc(t, e)
 
 	want := map[int64]string{
-		met:    "$_filter == 'all'",
+		met:    "$_filter == 'all' || $_filter == 'met'",
 		notMet: "$_filter == 'all' || $_filter == 'attention'",
 		broken: "$_filter == 'all' || $_filter == 'attention'",
-		paused: "$_filter == 'all' || $_filter == 'paused'",
+		paused: "$_filter == 'all' || $_filter == 'met' || $_filter == 'paused'",
 	}
 	for id, w := range want {
 		if got := attr(element(doc, "monitor-"+itoa(id)), "data-show"); got != w {
 			t.Errorf("monitor %d: data-show %q, want %q", id, got, w)
 		}
 	}
-	for _, row := range elements(doc, func(n *html.Node) bool { return attr(n, "class") == "monitor" }) {
+	for _, row := range elements(doc, func(n *html.Node) bool {
+		return strings.HasPrefix(attr(n, "id"), "monitor-") && attr(n, "role") == "row"
+	}) {
 		if !showExpr.MatchString(attr(row, "data-show")) {
 			t.Errorf(
 				"row %s: data-show %q isn't one of the filter expressions",
@@ -268,7 +378,8 @@ func TestFiltersCompareOnlyOurOwnValues(t *testing.T) {
 	for _, b := range elements(element(doc, "filters"), func(n *html.Node) bool { return n.Data == "button" }) {
 		filters = append(filters, text(b)+": "+attr(b, "data-on:click"))
 	}
-	wantFilters := "All: $_filter = 'all',Needs attention: $_filter = 'attention',Paused: $_filter = 'paused'"
+	wantFilters := "All 4: $_filter = 'all',Condition met 2: $_filter = 'met',Needs you 2: $_filter = 'attention'," +
+		"Paused 1: $_filter = 'paused'"
 	if strings.Join(filters, ",") != wantFilters {
 		t.Errorf("filters = %q, want %q", strings.Join(filters, ","), wantFilters)
 	}
@@ -316,17 +427,19 @@ func checkElementInert(t *testing.T, where string, n *html.Node, bad ...string) 
 func checkEscaped(t *testing.T, where, page string) {
 	t.Helper()
 	checkNoRawMarkup(t, where, page, "<script>x", "<img src=x")
-	var inText []string
+	found := map[string]bool{}
 	visit(parse(t, page), func(n *html.Node) {
 		if n.Type == html.ElementNode {
 			checkElementInert(t, where, n, "alert(", "<script", "$_filter='x'")
 		}
-		if n.Type == html.TextNode && (strings.Contains(n.Data, xssQuestion) || strings.Contains(n.Data, xssAnswer)) {
-			inText = append(inText, n.Data)
+		for _, v := range []string{xssQuestion, xssAnswer} {
+			if n.Type == html.TextNode && strings.Contains(n.Data, v) {
+				found[v] = true
+			}
 		}
 	})
-	if len(inText) != 2 {
-		t.Errorf("%s: the question and answer are in %d text nodes (%q), want 2", where, len(inText), inText)
+	if !found[xssQuestion] || !found[xssAnswer] {
+		t.Errorf("%s: the question or the answer isn't in any text node", where)
 	}
 }
 
@@ -370,6 +483,28 @@ func TestTimesReadAsWords(t *testing.T) {
 	} {
 		if got := ago(tt.d); got != tt.want {
 			t.Errorf("ago(%s) = %q, want %q", tt.d, got, tt.want)
+		}
+	}
+}
+
+func TestHeaderLinksEveryPageAndAsksAQuestionFromTheDashboard(t *testing.T) {
+	e := newEnv(t)
+	for path, primary := range map[string]bool{"/": true, "/settings": false, "/monitors/new": false} {
+		doc := parse(t, e.do(t, http.MethodGet, path, nil).Body.String())
+		header := elements(doc, func(n *html.Node) bool { return n.Data == "header" && attr(n, "class") == "top" })
+		if len(header) != 1 {
+			t.Fatalf("%s: no header", path)
+		}
+		var links []string
+		for _, a := range elements(header[0], func(n *html.Node) bool { return n.Data == "a" }) {
+			links = append(links, text(a)+" "+attr(a, "href"))
+			if text(a) == "Ask a question" && strings.Contains(attr(a, "class"), "btn-primary") != primary {
+				t.Errorf("%s: Ask a question is primary: %t, want %t", path, !primary, primary)
+			}
+		}
+		want := []string{"Website monitor /", "All questions /", "Settings /settings", "Ask a question /monitors/new"}
+		if !slices.Equal(links, want) {
+			t.Errorf("%s: the header links %q, want %q", path, links, want)
 		}
 	}
 }

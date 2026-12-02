@@ -12,26 +12,29 @@ type Dashboard struct {
 	Rows    []Row
 }
 
+// Summary is the dashboard's head, ranked: what needs the person, then met conditions, then the next check and the
+// spend.
 type Summary struct {
-	Total int
-	// Counts reads like "2 active · 1 paused".
-	Counts    string
-	Attention int
-	// Spend reads like "$0.42 of $10.00"; SpendHigh is set from 80% of the budget.
-	Spend     string
-	SpendHigh bool
-	Browser   string
-	BrowserOK bool
+	Total   int
+	NeedYou int
+	// NeedYouDetail says why, like "1 is broken and 1 is waiting for your review".
+	NeedYouDetail string
+	Met           int
+	// MetDetail names the monitors whose condition is met, like "Is it in stock? and 1 more".
+	MetDetail string
+	Paused    int
 	NextCheck string
+	// Spend and Budget read like "$0.42" and "$10.00"; SpendHigh is set from 80% of the budget.
+	Spend     string
+	Budget    string
+	SpendHigh bool
 }
 
-// Met is the condition-met badge.
-type Met int
-
+// The actions that a row's state asks for, shown beside its menu.
 const (
-	MetUnknown Met = iota
-	MetYes
-	MetNo
+	InlineNone = iota
+	InlineReexplore
+	InlineReview
 )
 
 type Row struct {
@@ -41,24 +44,31 @@ type Row struct {
 	// Answer is the current answer. When it is empty, Placeholder says why.
 	Answer      string
 	Placeholder string
-	Met         Met
-	// Status is the monitor's status as stored; StatusLabel is how it reads.
-	Status       string
-	StatusLabel  string
-	Stale        bool
-	NotifyFailed bool
-	Attention    bool
-	Checked      string
-	Interval     string
-	CanCheck     bool
-	CanPause     bool
-	CanResume    bool
+	Verdict     Verdict
+	// Status is the monitor's status as stored.
+	Status    string
+	Health    Health
+	Attention bool
+	// Checked says when the last check ran, or why there is none. Schedule reads like "every 30 min", or says that
+	// nothing is scheduled.
+	Checked  string
+	Schedule string
+	Tally    Tally
+	Inline   int
+
+	CanCheck, CanPause, CanResume, CanCancel bool
 }
+
+// met says whether the row counts as a met condition: an answer of Yes that the person has confirmed.
+func (r Row) met() bool { return r.Verdict.Met == MetYes && !r.Verdict.Proposed }
 
 // ShowExpr is the row's data-show expression for the filter buttons. It compares the filter signal with our own
 // values only, and is rebuilt when the row changes, so a morphed row re-evaluates it.
 func (r Row) ShowExpr() string {
 	expr := "$_filter == 'all'"
+	if r.met() {
+		expr += " || $_filter == 'met'"
+	}
 	if r.Attention {
 		expr += " || $_filter == 'attention'"
 	}
@@ -76,9 +86,17 @@ func (r Row) deleteExpr() string {
 	return "confirm('Delete this monitor and its history?') && " + r.post("delete")
 }
 
+func (r Row) cancelExpr() string {
+	return "confirm('Stop this exploration?') && " + r.post("cancel")
+}
+
 func (r Row) href() templ.SafeURL { return templ.SafeURL(fmt.Sprintf("/monitors/%d", r.ID)) }
 
 func (r Row) rowID() string { return fmt.Sprintf("monitor-%d", r.ID) }
+
+func (r Row) questionID() string { return fmt.Sprintf("q-%d", r.ID) }
+
+func (r Row) menuID() string { return fmt.Sprintf("menu-%d", r.ID) }
 
 func (r Row) checkedID() string { return fmt.Sprintf("checked-%d", r.ID) }
 
@@ -93,121 +111,269 @@ templ DashboardPage(p Page, d Dashboard) {
 			data-init="@get('/stream/dashboard', {retry: 'always', retryMaxCount: Infinity})"
 		>
 			@SummaryBar(d.Summary)
-			<div class="toolbar">
-				<div id="filters" class="filters" role="group" aria-label="Show">
-					@filterButton("all", "All")
-					@filterButton("attention", "Needs attention")
-					@filterButton("paused", "Paused")
-				</div>
-				<a class="button primary" href="/monitors/new">New monitor</a>
-			</div>
 			@MonitorRows(d.Rows)
 		</div>
 	}
 }
 
-templ filterButton(value, label string) {
-	<button
-		type="button"
-		data-on:click={ fmt.Sprintf("$_filter = '%s'", value) }
-		data-class:active={ fmt.Sprintf("$_filter == '%s'", value) }
-		data-attr:aria-pressed={ fmt.Sprintf("$_filter == '%s' ? 'true' : 'false'", value) }
-	>{ label }</button>
-}
-
+// SummaryBar is the page's head: the title, the ranked summary, the next check and the spend, and the filters with
+// their counts. Its order on the page is its order of importance; the grid puts the small facts beside the title.
 templ SummaryBar(s Summary) {
-	<section id="summary" class="summary" aria-label="Summary">
-		<div class="stat">
-			<span class="stat-value">{ strconv.Itoa(s.Total) } monitors</span>
-			<span class="stat-label">{ s.Counts }</span>
-		</div>
-		<div class="stat">
-			<span class={ "stat-value", templ.KV("attention", s.Attention > 0) }>{ strconv.Itoa(s.Attention) } need attention</span>
-			<span class="stat-label">broken, stale or failed</span>
-		</div>
-		<div class="stat">
-			<span class={ "stat-value", templ.KV("warn", s.SpendHigh) }>{ s.Spend }</span>
-			<span class="stat-label">AI spend this month</span>
-		</div>
-		<div class="stat">
-			<span class={ "stat-value", templ.KV("attention", !s.BrowserOK) }>{ s.Browser }</span>
-			<span class="stat-label">browser</span>
-		</div>
-		<div class="stat">
-			<span class="stat-value">{ s.NextCheck }</span>
-			<span class="stat-label">next check</span>
-		</div>
+	<section id="summary" class="dash-head" aria-label="Summary">
+		<h1>All questions</h1>
+		if s.Total > 0 {
+			<div class="summary">
+				if s.NeedYou > 0 {
+					<button type="button" class="sum sum-need" data-on:click="$_filter = 'attention'">
+						<span class="sum-icon">
+							@icon("warn")
+						</span>
+						<span>
+							<strong>{ countOf(s.NeedYou, "needs you", "need you") }</strong>
+							<span class="sub">{ s.NeedYouDetail }</span>
+						</span>
+						<span class="sum-go">Show</span>
+					</button>
+				} else {
+					<div class="sum sum-calm">
+						<span class="sum-icon">
+							@icon("check")
+						</span>
+						<span>
+							<strong>Nothing needs you</strong>
+							<span class="sub">Every question is being checked as it should be.</span>
+						</span>
+					</div>
+				}
+				if s.Met > 0 {
+					<button type="button" class="sum sum-met" data-on:click="$_filter = 'met'">
+						<span class="sum-icon">
+							@icon("check")
+						</span>
+						<span>
+							<strong>{ countOf(s.Met, "condition met", "conditions met") }</strong>
+							<span class="sub">{ s.MetDetail }</span>
+						</span>
+						<span class="sum-go">Show</span>
+					</button>
+				} else {
+					<div class="sum sum-calm">
+						<span class="sum-icon">
+							@icon("eye")
+						</span>
+						<span>
+							<strong>No condition met yet</strong>
+							<span class="sub">The app notifies you when one is.</span>
+						</span>
+					</div>
+				}
+			</div>
+		}
+		<p class="aside-facts">
+			<span>Next check <b>{ s.NextCheck }</b></span>
+			<span class={ templ.KV("warn", s.SpendHigh) }>
+				if s.SpendHigh {
+					@icon("warn")
+				}
+				AI spend this month <b>{ s.Spend }</b> of { s.Budget }
+			</span>
+		</p>
+		if s.Total > 0 {
+			<div id="filters" class="filters" role="group" aria-label="Show">
+				@filterButton("all", "All", s.Total)
+				@filterButton("met", "Condition met", s.Met)
+				@filterButton("attention", "Needs you", s.NeedYou)
+				@filterButton("paused", "Paused", s.Paused)
+			</div>
+			if s.Met == 0 {
+				@filterEmpty("met", "No condition is met right now.")
+			}
+			if s.NeedYou == 0 {
+				@filterEmpty("attention", "Nothing needs you right now.")
+			}
+			if s.Paused == 0 {
+				@filterEmpty("paused", "No question is paused.")
+			}
+		}
 	</section>
 }
 
+func countOf(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + many
+}
+
+templ filterButton(value, label string, count int) {
+	<button
+		type="button"
+		data-on:click={ fmt.Sprintf("$_filter = '%s'", value) }
+		aria-pressed={ strconv.FormatBool(value == "all") }
+		data-attr:aria-pressed={ fmt.Sprintf("$_filter == '%s' ? 'true' : 'false'", value) }
+	>
+		{ label } <span class="count">{ strconv.Itoa(count) }</span>
+	</button>
+}
+
+templ filterEmpty(value, text string) {
+	<p class="filter-empty" data-show={ fmt.Sprintf("$_filter == '%s'", value) } style="display: none">{ text }</p>
+}
+
 templ MonitorRows(rows []Row) {
-	<ul id="monitor-rows" class="monitors">
-		for _, r := range rows {
-			@MonitorRow(r)
-		}
+	<div id="monitor-rows">
 		if len(rows) == 0 {
-			<li class="empty">No monitors yet. <a href="/monitors/new">Create one</a> with a question and a URL.</li>
+			<section class="card empty-state">
+				<h2>No questions yet</h2>
+				<p>
+					Ask a question about a web page, such as “Is the Firewalla Gold Pro in stock?”. Claude explores the
+					page once and works out how to read the answer. Then the app checks the page on a schedule, without AI,
+					and tells you when the answer changes.
+				</p>
+				<a class="btn btn-primary" href="/monitors/new">
+					@icon("plus")
+					Ask a question
+				</a>
+			</section>
+		} else {
+			<div class="table" role="table" aria-label="Questions">
+				<div class="thead" role="row">
+					<span role="columnheader">Answer</span>
+					<span role="columnheader">Question</span>
+					<span role="columnheader">Monitor</span>
+					<span role="columnheader">Last checked</span>
+					<span role="columnheader"><span class="sr">Actions</span></span>
+				</div>
+				for _, r := range rows {
+					@MonitorRow(r)
+				}
+			</div>
+			<p class="hint table-foot">Click a question to open it. Checks run on a schedule, without AI.</p>
 		}
-	</ul>
+	</div>
 }
 
 templ MonitorRow(r Row) {
-	<li
+	<div
 		id={ r.rowID() }
-		class="monitor"
+		class={ "row", templ.KV("row-met", r.met() && r.Status != "paused"), templ.KV("row-quiet", r.Status == "paused") }
+		role="row"
 		data-status={ r.Status }
 		data-attention={ strconv.FormatBool(r.Attention) }
 		data-show={ r.ShowExpr() }
 	>
-		<div>
-			<a class="m-question" href={ r.href() }>{ r.Question }</a>
-			<span class="m-site">{ r.Site }</span>
-		</div>
-		<div class="m-answer">
-			<div class="badges">
-				switch r.Met {
-					case MetYes:
-						<span class="badge met">Condition met</span>
-					case MetNo:
-						<span class="badge">Not met</span>
-				}
-			</div>
-			if r.Answer != "" {
-				<p>{ r.Answer }</p>
-			} else {
-				<p class="placeholder">{ r.Placeholder }</p>
+		<div class="c-state" role="cell">
+			@VerdictPill(r.Verdict)
+			if r.Verdict.Note != "" {
+				<span class="state-note">{ r.Verdict.Note }</span>
 			}
 		</div>
-		<div class="m-meta">
-			<div class="badges">
-				<span class={ "badge", "status-" + r.Status }>{ r.StatusLabel }</span>
-				if r.Stale {
-					<span class="badge stale">Stale</span>
+		<div class="c-q" role="cell">
+			<a class="q" id={ r.questionID() } href={ r.href() }>{ r.Question }</a>
+			<p class="line2">
+				<span class="site">{ r.Site }</span>
+				if r.Answer != "" {
+					<span class="ans">{ r.Answer }</span>
+				} else {
+					<span class="ans placeholder">{ r.Placeholder }</span>
 				}
-				if r.NotifyFailed {
-					<span class="badge failed">Notification failed</span>
-				}
-			</div>
+			</p>
+		</div>
+		<div class="c-health" role="cell">
+			@HealthLabel(r.Health)
+			if r.Health.Detail != "" {
+				<span class="sub">{ r.Health.Detail }</span>
+			}
+		</div>
+		<div class="c-when" role="cell">
 			@Checked(r)
-			<span>{ r.Interval }</span>
+			if r.Schedule != "" {
+				<span class="sub">{ r.Schedule }</span>
+			}
+			@tallyStrip(r.Tally)
 		</div>
-		<div class="m-actions">
-			if r.CanCheck {
-				<button type="button" data-on:click={ r.post("check") }>Check now</button>
+		<div class="c-actions actions" role="cell">
+			switch r.Inline {
+				case InlineReexplore:
+					<button type="button" class="btn" data-on:click={ r.post("reexplore") }>Re-explore</button>
+				case InlineReview:
+					<a class="btn" href={ r.href() }>Review</a>
 			}
-			if r.CanPause {
-				<button type="button" data-on:click={ r.post("pause") }>Pause</button>
-			}
-			if r.CanResume {
-				<button type="button" data-on:click={ r.post("resume") }>Resume</button>
-			}
-			<button type="button" class="danger" data-on:click={ r.deleteExpr() }>Delete</button>
-			<a class="button" href={ r.href() }>Open</a>
+			@rowMenu(r)
 		</div>
-	</li>
+	</div>
 }
 
-// Checked is patched on its own every 15 s, so "checked 40s ago" keeps up.
+// rowMenu holds the row's actions. Its button is named "Actions for" and the question, through their ids, so that no
+// attribute holds page-derived text.
+templ rowMenu(r Row) {
+	@Menu() {
+		<summary class="btn btn-icon" aria-labelledby={ r.menuID() + " " + r.questionID() }>
+			<span id={ r.menuID() } class="sr">Actions for</span>
+			@icon("dots")
+		</summary>
+		<div class="menu-list">
+			if r.CanResume {
+				@menuItem("play", "Resume", r.post("resume"), false)
+			}
+			if r.CanCheck {
+				@menuItem("refresh", "Check now", r.post("check"), false)
+			}
+			if r.CanPause {
+				@menuItem("pause", "Pause", r.post("pause"), false)
+			}
+			if r.CanCancel {
+				@menuItem("x", "Cancel exploring", r.cancelExpr(), false)
+			}
+			if r.CanResume || r.CanCheck || r.CanPause || r.CanCancel {
+				<hr/>
+			}
+			@menuItem("trash", "Delete", r.deleteExpr(), true)
+		</div>
+	}
+}
+
+// Menu is a native disclosure. Datastar closes it on a click outside it, on Escape, and once one of its items is
+// chosen.
+templ Menu() {
+	<details
+		class="menu"
+		data-on:click__outside="el.open = false"
+		data-on:keydown__window="el.open && evt.key == 'Escape' && (el.open = false, el.querySelector('summary').focus())"
+		data-on:click="evt.target.closest('.menu-list button') && (el.open = false)"
+	>
+		{ children... }
+	</details>
+}
+
+templ menuItem(iconName, label, expr string, danger bool) {
+	<button type="button" class={ templ.KV("danger", danger) } data-on:click={ expr }>
+		@icon(iconName)
+		{ label }
+	</button>
+}
+
+// tallyStrip shows the row's recent checks as marks: the same answer, a changed answer, a met condition, a failure.
+templ tallyStrip(t Tally) {
+	if len(t.Marks) > 0 {
+		<span class="ticks" role="img" aria-label={ t.Label }>
+			for _, m := range t.Marks {
+				switch m {
+					case MarkChanged:
+						<i class="t-changed"></i>
+					case MarkMet:
+						<i class="t-met"></i>
+					case MarkFailed:
+						<i class="t-failed"></i>
+					default:
+						<i></i>
+				}
+			}
+		</span>
+	}
+}
+
+// Checked is patched on its own every 15 s, so "40 sec ago" keeps up.
 templ Checked(r Row) {
-	<span id={ r.checkedID() }>{ r.Checked }</span>
+	<span id={ r.checkedID() } class="when">{ r.Checked }</span>
 }

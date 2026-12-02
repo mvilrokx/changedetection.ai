@@ -209,8 +209,6 @@ button, input, textarea, select { font: inherit; color: inherit; }
 .field { display: grid; gap: 6px; padding: 14px 16px; }
 .field + .field { border-top: 1px solid var(--border); }
 .field > label, .field .legend { font-weight: 500; font-size: 13px; padding: 0; }
-fieldset.field { margin: 0; border: 0; border-top: 1px solid var(--border); min-width: 0; }
-fieldset.field:first-child { border-top: 0; }
 .input {
   width: 100%; padding: 7px 10px; border: 1px solid var(--border-strong); border-radius: 7px;
   background: var(--surface); resize: vertical; line-height: 1.45;
@@ -225,7 +223,7 @@ fieldset.field:first-child { border-top: 0; }
   display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px;
   border-top: 1px solid var(--border); background: var(--hover); border-radius: 0 0 10px 10px;
 }
-.form-foot .btn:only-child { margin-left: auto; }
+.form-foot > .btn:last-child { margin-left: auto; }
 .foot-actions { display: flex; gap: 8px; margin-left: auto; }
 .foot-note { display: grid; gap: 2px; min-width: 0; }
 .form-message { font-size: 13px; font-weight: 500; color: var(--red); overflow-wrap: anywhere; }
@@ -333,7 +331,8 @@ a.url:hover { color: var(--accent); }
 .single { max-width: 760px; padding-bottom: 48px; }
 
 .verdict { display: flex; align-items: center; gap: 12px; }
-.verdict .state { height: 30px; padding: 0 14px 0 9px; font-size: 15px; gap: 6px; flex: none; }
+.verdict-state { display: grid; justify-items: start; flex: none; }
+.verdict .state { height: 30px; padding: 0 14px 0 9px; font-size: 15px; gap: 6px; }
 .verdict-text { min-width: 0; }
 .verdict-text strong { display: block; font-weight: 600; }
 .verdict .health { margin-left: auto; }
@@ -425,6 +424,7 @@ a.url:hover { color: var(--accent); }
 .notify-tests li { padding: 12px 16px; }
 .notify-tests li + li { border-top: 1px solid var(--border); }
 .notify-tests .placeholder { color: var(--muted); }
+.notify-tests:empty { display: none; }
 .test-form { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .test-form code { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--ink-2); }
 .notify-tests .form-message { margin-top: 4px; }
