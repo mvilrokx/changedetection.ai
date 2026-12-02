@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -101,6 +102,18 @@ func TestWithoutAKeyEveryModelCallIsRefused(t *testing.T) {
 	if errors.Is(err, spend.ErrBudgetExhausted) {
 		t.Error("a missing key is reported as a used-up budget, which would send budget notifications")
 	}
+}
+
+// TestMain points the app's release check at a stand-in for GitHub, so that no test reaches the internet.
+func TestMain(m *testing.M) {
+	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", "https://github.com/owner/repo/releases/tag/v0.0.1")
+		w.WriteHeader(http.StatusFound)
+	}))
+	releaseURL = github.URL
+	code := m.Run()
+	github.Close()
+	os.Exit(code)
 }
 
 func testLogger(t *testing.T) *slog.Logger {

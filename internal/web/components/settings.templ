@@ -13,6 +13,9 @@ type SettingsView struct {
 	Budget    string
 	Spent     string
 	APIKeySet bool
+	// Version is this build's, such as v0.2.2, or "dev". Newer is a newer release's tag, or empty, and NewerURL is its
+	// page on GitHub.
+	Version, Newer, NewerURL string
 }
 
 // TestTarget is a saved default URL that Send test can reach. Label is the URL with its secrets redacted.
@@ -104,6 +107,26 @@ templ SettingsPage(p Page, v SettingsView) {
 					@themeChoice("light", "Light", p.Theme == "light")
 					@themeChoice("dark", "Dark", p.Theme == "dark")
 					<p id="theme-hint" class="hint">System follows your device’s setting. Your choice is saved in this browser only.</p>
+				</div>
+			</section>
+			<section class="card" aria-labelledby="version-title">
+				<div class="card-head"><h2 id="version-title">Version</h2></div>
+				<div id="version" class="card-body version">
+					if v.Version == "dev" {
+						<p>This is a development build.</p>
+					} else {
+						<p>This is version { v.Version }.</p>
+					}
+					if v.Newer != "" {
+						<p>
+							Version { v.Newer } is available.
+							<a class="text-link" href={ templ.URL(v.NewerURL) } target="_blank" rel="noreferrer">See what’s new</a>
+						</p>
+						<p class="hint">
+							On Proxmox, run <code>pct exec &lt;number&gt; -- update</code> in the Proxmox shell, with your container’s
+							number. With Docker Compose, run <code>git pull</code>, then <code>make up</code>.
+						</p>
+					}
 				</div>
 			</section>
 		</div>

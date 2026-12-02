@@ -190,6 +190,13 @@ func (f *fakeSender) Send(url string, _ notify.Message) error {
 	return f.err
 }
 
+// fakeRelease is the build's version and the newer release, if any.
+type fakeRelease struct{ version, newer string }
+
+func (f *fakeRelease) Version() string { return f.version }
+
+func (f *fakeRelease) Newer() string { return f.newer }
+
 func (f *fakeSender) sent() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -207,7 +214,8 @@ type testEnv struct {
 	ledger      *spend.Ledger
 	screenshots string
 	// sender is behind the real notifier that sends the settings page's tests.
-	sender *fakeSender
+	sender  *fakeSender
+	release *fakeRelease
 }
 
 func newEnv(t *testing.T) *testEnv {
@@ -228,14 +236,15 @@ func newEnv(t *testing.T) *testEnv {
 		t.Fatal(err)
 	}
 	sender := &fakeSender{}
+	release := &fakeRelease{version: "v0.2.2"}
 	notifier := notify.New(st, bus.Bus, sender, spend.NewGate(ledger, clock.Now), ledger, clock, "")
 	s := New(Options{
 		PublicPort: 9999, Store: st.Q(), Spend: ledger, Actions: actions, Bus: bus, Health: health, Clock: clock,
-		ScreenshotDir: screenshots, Notifier: notifier, Logger: testLogger(t),
+		ScreenshotDir: screenshots, Notifier: notifier, Logger: testLogger(t), Release: release,
 	})
 	return &testEnv{
 		server: s, handler: s.Handler(), store: st, actions: actions, clock: clock, bus: bus, health: health,
-		ledger: ledger, screenshots: screenshots, sender: sender,
+		ledger: ledger, screenshots: screenshots, sender: sender, release: release,
 	}
 }
 

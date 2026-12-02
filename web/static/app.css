@@ -458,6 +458,8 @@ a.url:hover { color: var(--accent); }
 .key-status { display: flex; align-items: center; gap: 12px; }
 .key-status .state { flex: none; }
 .key-status p { max-width: 60ch; }
+.version { display: grid; gap: 8px; }
+.version .hint { max-width: 72ch; }
 
 /* Narrow screens: one column, and the table becomes stacked rows. */
 

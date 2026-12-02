@@ -75,9 +75,14 @@ acceptance:
 		-e GOPROXY=off -e GOTOOLCHAIN=local -e GOFLAGS=-p=1 \
 		golang:1.27 go test -tags live -run TestLiveAcceptance -v -count=1 -timeout 25m ./internal/acceptance/
 
+# The release this checkout is, as git describe names it, such as v0.2.3 or v0.2.3-4-gabc1234. The app shows it in
+# Settings and compares it with the newest release.
+VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+VERSION_LDFLAGS = -ldflags "-X changedetection/internal/release.Version=$(VERSION)"
+
 # Compose looks for .env next to compose.yaml, so name the root one for PORT and PROXY_DENY_CIDRS.
 up:
-	docker compose --env-file .env -f deploy/compose.yaml up -d --build
+	VERSION=$(VERSION) docker compose --env-file .env -f deploy/compose.yaml up -d --build
 
 down:
 	docker compose --env-file .env -f deploy/compose.yaml down
@@ -89,11 +94,12 @@ LXC_DIR = out/lxc/$(ARCH)/website-monitor
 .PHONY: lxc-release
 lxc-release:
 	rm -rf $(LXC_DIR) && mkdir -p $(LXC_DIR)/bin
-	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -trimpath -o $(LXC_DIR)/bin/website-monitor ./cmd/app
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -trimpath $(VERSION_LDFLAGS) -o $(LXC_DIR)/bin/website-monitor \
+		./cmd/app
 	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -trimpath -o $(LXC_DIR)/bin/website-monitor-proxy ./cmd/proxy
 	cp -R deploy/lxc/. $(LXC_DIR)/
 	cp deploy/browser/policies.json $(LXC_DIR)/chromium-policies.json
-	git describe --tags --always --dirty > $(LXC_DIR)/VERSION
+	echo $(VERSION) > $(LXC_DIR)/VERSION
 	tar -czf out/website-monitor_linux_$(ARCH).tar.gz -C out/lxc/$(ARCH) website-monitor
 
 # Quality checks. make tools installs the pinned linters and scanners into bin/ (see scripts/install-tools.sh), syncs

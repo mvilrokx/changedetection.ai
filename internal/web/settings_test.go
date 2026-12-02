@@ -197,3 +197,47 @@ func TestSettingsPageSaysWhetherTheAPIKeyIsSetButNeverShowsIt(t *testing.T) {
 		"In an LXC, add it to /etc/website-monitor/website-monitor.env and run systemctl restart website-monitor",
 	)
 }
+
+func TestSettingsPageShowsTheVersionAndANewerRelease(t *testing.T) {
+	for _, c := range []struct {
+		version, newer string
+		want, notWant  []string
+	}{
+		{"v0.2.2", "", []string{"This is version v0.2.2."}, []string{"is available"}},
+		{"dev", "", []string{"This is a development build."}, []string{"is available"}},
+		{"v0.2.2", "v0.2.3", []string{
+			"Version v0.2.3 is available.", "pct exec <number> -- update", "git pull", "make up",
+		}, nil},
+	} {
+		e := newEnv(t)
+		e.release.version, e.release.newer = c.version, c.newer
+		doc := settingsDoc(t, e)
+		card := element(doc, "version")
+		if card == nil {
+			t.Fatal("the settings page has no version")
+		}
+		got := text(card)
+		for _, w := range c.want {
+			if !strings.Contains(got, w) {
+				t.Errorf("version %q, newer %q: the card says %q, want %q in it", c.version, c.newer, got, w)
+			}
+		}
+		for _, w := range c.notWant {
+			if strings.Contains(got, w) {
+				t.Errorf("version %q, newer %q: the card says %q, want no %q", c.version, c.newer, got, w)
+			}
+		}
+		links := elements(card, func(n *html.Node) bool { return n.Data == "a" })
+		wantLinks := 0
+		if c.newer != "" {
+			wantLinks = 1
+		}
+		if len(links) != wantLinks {
+			t.Fatalf("version %q, newer %q: %d links, want %d", c.version, c.newer, len(links), wantLinks)
+		}
+		if c.newer != "" &&
+			attr(links[0], "href") != "https://github.com/mvilrokx/changedetection.ai/releases/tag/v0.2.3" {
+			t.Errorf("the newer release links to %q, want its page on GitHub", attr(links[0], "href"))
+		}
+	}
+}

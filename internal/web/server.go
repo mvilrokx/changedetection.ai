@@ -73,6 +73,12 @@ type Bus interface {
 	Subscribe() (<-chan events.Event, func())
 }
 
+// Release is the build's version, and the newest release when it's newer. *release.Checker is the real one.
+type Release interface {
+	Version() string
+	Newer() string
+}
+
 type Clock interface {
 	Now() time.Time
 	// NewTicker returns a channel that receives a tick every d, and a func that stops it.
@@ -93,6 +99,7 @@ type Options struct {
 	// ScreenshotDir is the only directory screenshots are served from.
 	ScreenshotDir string
 	Notifier      Notifier
+	Release       Release
 	Logger        *slog.Logger
 }
 
@@ -107,6 +114,7 @@ type Server struct {
 	clock         Clock
 	screenshotDir string
 	notifier      Notifier
+	release       Release
 	log           *slog.Logger
 }
 
@@ -122,6 +130,7 @@ func New(o Options) *Server {
 		clock:         o.Clock,
 		screenshotDir: o.ScreenshotDir,
 		notifier:      o.Notifier,
+		release:       o.Release,
 		log:           o.Logger,
 	}
 }

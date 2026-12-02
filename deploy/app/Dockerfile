@@ -7,7 +7,9 @@ COPY internal ./internal
 COPY web ./web
 # Distroless has no shell to create /data with, so it's made here. A new named volume takes that directory's owner, so
 # the nonroot user can write the database there.
-RUN CGO_ENABLED=0 go build -trimpath -o /app ./cmd/app \
+# The release, from make up. The app shows it in Settings and compares it with the newest release.
+ARG VERSION=dev
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-X changedetection/internal/release.Version=${VERSION}" -o /app ./cmd/app \
  && mkdir /data
 
 FROM gcr.io/distroless/static-debian13:nonroot
