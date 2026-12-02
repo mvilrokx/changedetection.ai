@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 620" width="960" height="620" role="img" aria-labelledby="title desc">
+  <!-- architecture.svg with dark colors, for GitHub's dark theme: only the <style> block differs. make lint-docs checks that. -->
+  <title id="title">How the website monitor's parts connect</title>
+  <desc id="desc">Your web browser uses the app. The app is the only part with secrets. It asks the Claude API to explore pages and judge changes, sends notifications, and drives Chromium over DevTools. Chromium sits in a sandbox network with no route out: its only way out is a proxy that allows ports 80 and 443 to public addresses. The app drops connections from the sandbox, and the proxy refuses private addresses.</desc>
+  <style>
+    .box { fill: #151b23; stroke: #3d444d; stroke-width: 1.5; }
+    .hub { fill: #151b23; stroke: #656c76; stroke-width: 1.5; }
+    .ai { fill: #1d1e3a; stroke: #a5abff; stroke-width: 1.5; }
+    .chip { fill: #0d1117; stroke: #3d444d; stroke-width: 1.2; }
+    .chip-ai { fill: #0d1117; stroke: #a5abff; stroke-width: 1.2; }
+    .zone { fill: #1f1809; stroke: #f5b544; stroke-width: 1.5; stroke-dasharray: 7 5; }
+    .title { font: 600 15px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #f0f6fc; }
+    .text { font: 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #e6edf3; }
+    .muted { font: 12px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #9198a1; }
+    .chip-text { font: 500 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #e6edf3; }
+    .label { font: 12px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #b7bdc8; }
+    .label-ai { font: 12px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #a5abff; }
+    .zone-label { font: 600 12px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #f5b544; }
+    .refused-label { font: 12px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #ff8a80; }
+    .flow { fill: none; stroke: #9198a1; stroke-width: 1.6; }
+    .flow-ai { fill: none; stroke: #a5abff; stroke-width: 1.6; }
+    .refused { fill: none; stroke: #ff8a80; stroke-width: 1.6; stroke-dasharray: 4 4; }
+    .cross { fill: none; stroke: #ff8a80; stroke-width: 2.2; stroke-linecap: round; }
+    .head { fill: #9198a1; }
+    .head-ai { fill: #a5abff; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path class="head" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+    <marker id="arrow-ai" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path class="head-ai" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <!-- You -->
+  <rect class="box" x="24" y="40" width="160" height="96" rx="10"/>
+  <text class="title" x="44" y="70">You</text>
+  <text class="text" x="44" y="94">web browser</text>
+  <text class="text" x="44" y="114">phone, for alerts</text>
+
+  <!-- Notifications -->
+  <rect class="box" x="24" y="196" width="160" height="96" rx="10"/>
+  <text class="title" x="44" y="226">Notifications</text>
+  <text class="text" x="44" y="250">ntfy, email, Slack</text>
+  <text class="muted" x="44" y="270">through shoutrrr</text>
+
+  <!-- App -->
+  <rect class="hub" x="280" y="24" width="280" height="300" rx="12"/>
+  <text class="title" x="300" y="54">App</text>
+  <text class="muted" x="300" y="74">the only part with secrets</text>
+  <rect class="chip" x="300" y="92" width="115" height="32" rx="7"/>
+  <text class="chip-text" x="357.5" y="113" text-anchor="middle">Web UI</text>
+  <rect class="chip" x="425" y="92" width="115" height="32" rx="7"/>
+  <text class="chip-text" x="482.5" y="113" text-anchor="middle">Scheduler</text>
+  <rect class="chip-ai" x="300" y="132" width="115" height="32" rx="7"/>
+  <text class="chip-text" x="357.5" y="153" text-anchor="middle">Explorer</text>
+  <rect class="chip-ai" x="425" y="132" width="115" height="32" rx="7"/>
+  <text class="chip-text" x="482.5" y="153" text-anchor="middle">Judge</text>
+  <rect class="chip" x="300" y="172" width="115" height="32" rx="7"/>
+  <text class="chip-text" x="357.5" y="193" text-anchor="middle">Notifier</text>
+  <rect class="chip" x="425" y="172" width="115" height="32" rx="7"/>
+  <text class="chip-text" x="482.5" y="193" text-anchor="middle">Budget gate</text>
+  <path class="chip" d="M300,228 v60 a120,8 0 0 0 240,0 v-60"/>
+  <ellipse class="chip" cx="420" cy="228" rx="120" ry="8"/>
+  <text class="text" x="420" y="268" text-anchor="middle">monitor.db and screenshots</text>
+
+  <!-- Claude API -->
+  <rect class="ai" x="736" y="40" width="200" height="96" rx="10"/>
+  <text class="title" x="756" y="70">Claude API</text>
+  <text class="text" x="756" y="94">Opus 5.5 explores once</text>
+  <text class="text" x="756" y="114">Haiku 5.5 judges changes</text>
+
+  <!-- You and the app -->
+  <line class="flow" x1="186" y1="80" x2="278" y2="80" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <text class="label" x="232" y="70" text-anchor="middle">UI over HTTP</text>
+  <text class="label" x="232" y="98" text-anchor="middle">live updates</text>
+
+  <!-- The app and Claude -->
+  <line class="flow-ai" x1="560" y1="74" x2="734" y2="74" marker-end="url(#arrow-ai)"/>
+  <text class="label-ai" x="648" y="64" text-anchor="middle">page text and screenshots</text>
+  <line class="flow-ai" x1="736" y1="104" x2="562" y2="104" marker-end="url(#arrow-ai)"/>
+  <text class="label-ai" x="648" y="122" text-anchor="middle">browser actions, verdicts</text>
+
+  <!-- Notifications -->
+  <line class="flow" x1="280" y1="244" x2="186" y2="244" marker-end="url(#arrow)"/>
+  <text class="label" x="232" y="234" text-anchor="middle">sends alerts</text>
+  <line class="flow" x1="104" y1="196" x2="104" y2="138" marker-end="url(#arrow)"/>
+  <text class="label" x="114" y="171">to your phone</text>
+
+  <!-- Sandbox network -->
+  <rect class="zone" x="250" y="392" width="380" height="168" rx="14"/>
+  <text class="zone-label" x="266" y="550">Sandbox network, no route out</text>
+
+  <rect class="box" x="276" y="440" width="170" height="92" rx="10"/>
+  <text class="title" x="296" y="468">Chromium</text>
+  <text class="text" x="296" y="490">loads the pages</text>
+  <text class="muted" x="296" y="510">its own sandbox on</text>
+
+  <!-- The app drives Chromium; Chromium can't reach the app -->
+  <line class="flow" x1="400" y1="324" x2="400" y2="438" marker-end="url(#arrow)"/>
+  <text class="label" x="412" y="354">drives it over DevTools</text>
+  <text class="muted" x="412" y="372">explorer actions, recipe runs</text>
+  <line class="refused" x1="320" y1="438" x2="320" y2="346"/>
+  <path class="cross" d="M314,332 l12,12 M326,332 l-12,12"/>
+  <text class="refused-label" x="308" y="372" text-anchor="end">dropped by the app</text>
+
+  <!-- Proxy, on the sandbox's edge -->
+  <line class="flow" x1="446" y1="486" x2="538" y2="486" marker-end="url(#arrow)"/>
+  <text class="label" x="493" y="476" text-anchor="middle">every request</text>
+  <rect class="box" x="540" y="448" width="180" height="76" rx="10"/>
+  <text class="title" x="556" y="474">Proxy</text>
+  <text class="text" x="556" y="494">ports 80 and 443,</text>
+  <text class="text" x="556" y="512">public addresses only</text>
+
+  <line class="refused" x1="680" y1="524" x2="680" y2="570"/>
+  <path class="cross" d="M674,572 l12,12 M686,572 l-12,12"/>
+  <text class="refused-label" x="696" y="583">refused: your network, the app,</text>
+  <text class="refused-label" x="696" y="601">cloud metadata services</text>
+
+  <!-- Websites -->
+  <line class="flow" x1="720" y1="486" x2="784" y2="486" marker-end="url(#arrow)"/>
+  <text class="label" x="752" y="476" text-anchor="middle">if allowed</text>
+  <rect class="box" x="786" y="448" width="150" height="76" rx="10"/>
+  <text class="title" x="802" y="474">Websites</text>
+  <text class="text" x="802" y="496">pages you watch</text>
+</svg>

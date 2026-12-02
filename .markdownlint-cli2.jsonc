@@ -8,7 +8,9 @@
     "MD003": { "style": "atx" },
     "MD004": { "style": "dash" },
     "MD029": { "style": "ordered" },
-    "MD035": { "style": "---" }
+    "MD035": { "style": "---" },
+    // The README's diagram uses <picture>, so GitHub can show the version that matches its light or dark theme.
+    "MD033": { "allowed_elements": ["picture", "source", "img"] }
   },
   "globs": ["**/*.md"],
   "gitignore": true
