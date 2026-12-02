@@ -14,3 +14,6 @@ testpages/e2e-product.live.html
 !/.vale/styles/config/
 !/.vale/styles/STE/
 /.vale/styles/config/grammars/
+
+# Screenshots and page snapshots from the Playwright browser tool.
+.playwright-mcp/
