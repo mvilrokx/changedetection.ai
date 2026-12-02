@@ -151,13 +151,16 @@ lint-shell:
 lint-ts:
 	cd e2e && node_modules/.bin/tsc --noEmit && node_modules/.bin/eslint .
 
-# The dark diagram is the light one with other colors, so lint-docs checks that nothing else differs.
+# Each dark diagram is its light one with other colors, so lint-docs checks that nothing else differs.
 lint-docs:
 	e2e/node_modules/.bin/markdownlint-cli2
 	bin/typos
-	@test "$$(sed '/<style>/,/<\/style>/d;/lint-docs checks that/d' docs/architecture.svg)" = \
-		"$$(sed '/<style>/,/<\/style>/d;/lint-docs checks that/d' docs/architecture-dark.svg)" \
-		|| { echo "docs/architecture-dark.svg must match docs/architecture.svg except for its <style> block."; exit 1; }
+	@for dark in docs/*-dark.svg; do \
+		light=$${dark%-dark.svg}.svg; \
+		test "$$(sed '/<style>/,/<\/style>/d;/lint-docs checks that/d' "$$light")" = \
+			"$$(sed '/<style>/,/<\/style>/d;/lint-docs checks that/d' "$$dark")" \
+			|| { echo "$$dark must match $$light except for its <style> block."; exit 1; }; \
+	done
 
 # Plain English in the docs and the Go comments, by the rules in .vale.ini. Errors fail the check; warnings only print.
 # --no-global keeps a personal Vale config out of it.
