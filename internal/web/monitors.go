@@ -15,7 +15,7 @@ import (
 )
 
 func (s *Server) newMonitor(w http.ResponseWriter, r *http.Request) {
-	p, err := s.page(r.Context(), "Ask a question", components.NavNewMonitor)
+	p, err := s.page(r, "Ask a question", components.NavNewMonitor)
 	if err != nil {
 		s.pageError(w, r, "The page", err)
 		return
@@ -38,7 +38,7 @@ func (s *Server) monitorPage(w http.ResponseWriter, r *http.Request) {
 		s.pageError(w, r, "The monitor", err)
 		return
 	}
-	p, err := s.page(r.Context(), v.Header.Question, components.NavNone)
+	p, err := s.page(r, v.Header.Question, components.NavNone)
 	if err != nil {
 		s.pageError(w, r, "The monitor", err)
 		return

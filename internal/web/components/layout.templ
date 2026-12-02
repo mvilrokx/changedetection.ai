@@ -7,7 +7,13 @@ type Page struct {
 	Title   string
 	Nav     NavItem
 	Banners []Banner
+	// Theme is "light" or "dark" when the person picked one on the settings page. Empty follows the device's setting.
+	Theme string
 }
+
+// ThemeCookie holds the theme picked on the settings page. The page sets it, and the server reads it to render the
+// next pages in that theme.
+const ThemeCookie = "theme"
 
 type NavItem int
 
@@ -37,7 +43,13 @@ const toastExpr = `$_toast = evt.detail.type == 'error'` +
 templ Layout(p Page) {
 	<!DOCTYPE html>
 	// Datastar reads the nonce, removes the attribute, and tags the scripts it compiles with it.
-	<html lang="en" data-nonce={ templ.GetNonce(ctx) }>
+	<html
+		lang="en"
+		data-nonce={ templ.GetNonce(ctx) }
+		if p.Theme != "" {
+			data-theme={ p.Theme }
+		}
+	>
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>

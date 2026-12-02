@@ -27,8 +27,11 @@
   --shadow: 0 8px 24px rgb(24 24 27 / 0.12), 0 1px 2px rgb(24 24 27 / 0.08);
 }
 
+/* The theme picked in Settings is data-theme on <html>, and it overrides the device's setting. */
+:root[data-theme="light"] { color-scheme: light; }
+
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #0d0e10; --surface: #151619; --subtle: #1f2024; --hover: #1a1b1f;
     --border: #27282d; --border-strong: #45464e;
     --ink: #ededef; --ink-2: #d0d0d6; --muted: #a1a1aa;
@@ -39,6 +42,20 @@
     --tick: #45464e;
     --shadow: 0 8px 24px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 255 255 / 0.04);
   }
+}
+
+/* Dark picked on a light device. These are the dark colors above, which this block must keep in step with. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0d0e10; --surface: #151619; --subtle: #1f2024; --hover: #1a1b1f;
+  --border: #27282d; --border-strong: #45464e;
+  --ink: #ededef; --ink-2: #d0d0d6; --muted: #a1a1aa;
+  --accent: #a5abff; --accent-hover: #bdc1ff; --on-accent: #14153a; --accent-soft: #1d1e3a;
+  --green: #4ade80; --green-solid: #3dd68c; --on-green: #052911; --green-soft: #11221a;
+  --amber: #f5b544; --amber-soft: #241b0c; --amber-border: #4d3a14;
+  --red: #ff8a80; --red-soft: #2a1513; --red-border: #5c2622;
+  --tick: #45464e;
+  --shadow: 0 8px 24px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(255 255 255 / 0.04);
 }
 
 * { box-sizing: border-box; }

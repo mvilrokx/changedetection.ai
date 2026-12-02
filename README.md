@@ -9,6 +9,30 @@ and writes a recipe. Scheduled checks then run the recipe without a model. When 
 notification. It runs with Docker Compose on `localhost:9999`, or in a container on Proxmox: see
 [On Proxmox](#on-proxmox).
 
+## How it works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.svg">
+  <img src="docs/architecture.svg" width="960"
+    alt="Diagram of the parts. Your web browser uses the app, which holds the secrets. The app asks the Claude API
+    to explore pages and judge changes, sends notifications, and drives Chromium. Chromium sits in a sandbox network
+    and reaches websites only through a proxy. The app drops connections from the sandbox, and the proxy refuses
+    private addresses.">
+</picture>
+
+1. You ask a question in the UI. The explorer sends it to Claude Opus 5.5.
+2. Claude picks browser actions, such as a click. The app carries out each action in Chromium and sends back the page
+   text and a screenshot. At the end, Claude reports a recipe: the page to load and a short script that reads the
+   answer.
+3. The scheduler runs the recipe in Chromium, without AI. After two failed runs, Claude explores the page again and
+   repairs the recipe.
+4. When the text that the recipe reads changes, a second run confirms it. Then the judge asks Claude Haiku 5.5 what
+   the change means.
+5. When the answer changes in the way you asked about, the notifier sends you an alert.
+
+Every call to Claude passes the budget gate first. With Docker Compose, the app, Chromium and the proxy are three
+containers. On Proxmox, they're three services in one container, and Linux users and a firewall rule make the walls.
+
 ## Requirements
 
 - Docker 28 or newer, with Compose: Docker Desktop on Mac or Windows, Docker Engine on Linux. The browser's network

@@ -15,7 +15,7 @@ import (
 )
 
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
-	p, err := s.page(r.Context(), "All questions", components.NavDashboard)
+	p, err := s.page(r, "All questions", components.NavDashboard)
 	if err != nil {
 		s.pageError(w, r, "The dashboard", err)
 		return
@@ -34,9 +34,19 @@ func (s *Server) pageError(w http.ResponseWriter, r *http.Request, what string, 
 	http.Error(w, what+" couldn't be loaded. The app's log has the details.", http.StatusInternalServerError)
 }
 
-func (s *Server) page(ctx context.Context, title string, nav components.NavItem) (components.Page, error) {
-	banners, err := s.banners(ctx)
-	return components.Page{Title: title, Nav: nav, Banners: banners}, err
+func (s *Server) page(r *http.Request, title string, nav components.NavItem) (components.Page, error) {
+	banners, err := s.banners(r.Context())
+	return components.Page{Title: title, Nav: nav, Banners: banners, Theme: theme(r)}, err
+}
+
+// theme is the theme the person picked, from its cookie: "light", "dark", or empty for the device's setting. The
+// browser sends the cookie, so any other value counts as no choice.
+func theme(r *http.Request) string {
+	c, err := r.Cookie(components.ThemeCookie)
+	if err != nil || (c.Value != "light" && c.Value != "dark") {
+		return ""
+	}
+	return c.Value
 }
 
 // budgetWarnShare is the share of the monthly budget from which a banner warns about the spend.
