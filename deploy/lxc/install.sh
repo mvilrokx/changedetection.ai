@@ -114,5 +114,8 @@ if ! "${lib}/check-isolation.sh"; then
 fi
 ok "The browser is walled in"
 
+# Last, so that update finds no version after a failed install, and installs in full again.
+install -m 0644 "${here}/VERSION" "${lib}/VERSION"
+
 addresses=$(hostname -I)
 ok "The website monitor ${version} runs at http://${addresses%% *}:9999"

@@ -123,7 +123,8 @@ The UI has no login, so anyone on your local network can use it.
 - **A new address:** if the container's address changes, the UI answers "This app answers only to …". Add the new
   address to `UI_HOSTS`, or give the container a fixed address, for example with a reservation in your router.
 - **Updates:** in the Proxmox shell, run `pct exec 102 -- update`, with your container's number in place of 102. It
-  installs the newest release and Chromium's security fixes, and keeps your settings and data.
+  installs the newest release and keeps your settings and data. If you already have the newest release, it only
+  installs Chromium's security fixes, and restarts just the browser for them.
 - **Data:** the database and screenshots are in `/var/lib/website-monitor`. A Proxmox backup of the container
   includes them.
 - **Logs:** `journalctl -u website-monitor`, and `-u website-monitor-browser` or `-u website-monitor-proxy` for the
