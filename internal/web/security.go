@@ -1,11 +1,11 @@
 package web
 
 import (
-	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
 )
 
@@ -40,14 +40,20 @@ func (l *filterListener) Accept() (net.Conn, error) {
 
 // hostCheck refuses requests for any Host but the app's own. That way, a web page can't reach the app through a DNS
 // name that it rebinds to 127.0.0.1.
-func hostCheck(publicPort int, next http.Handler) http.Handler {
-	allowed := map[string]bool{
-		fmt.Sprintf("localhost:%d", publicPort): true,
-		fmt.Sprintf("127.0.0.1:%d", publicPort): true,
+func hostCheck(publicPort int, uiHosts []string, next http.Handler) http.Handler {
+	port := strconv.Itoa(publicPort)
+	var names []string
+	allowed := map[string]bool{}
+	for _, h := range append([]string{"localhost", "127.0.0.1"}, uiHosts...) {
+		name := net.JoinHostPort(h, port)
+		names = append(names, name)
+		allowed[name] = true
 	}
+	refusal := "This app answers only to " + strings.Join(names, ", ") +
+		". To open it at another address, add that address to UI_HOSTS and restart the app."
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !allowed[strings.ToLower(r.Host)] {
-			http.Error(w, "This app answers only to localhost and 127.0.0.1 on its own port.", http.StatusForbidden)
+			http.Error(w, refusal, http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r)

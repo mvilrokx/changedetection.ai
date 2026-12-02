@@ -100,8 +100,17 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 		svc.AllowCIDRs(cfg.MonitorAllowCIDRs)
 	}
 	ui := web.New(web.Options{
-		PublicPort: cfg.PublicPort, Store: st.Q(), Spend: ledger, Actions: svc, Bus: bus, Health: health, Clock: clock,
-		ScreenshotDir: screenshots, Notifier: notifier, Logger: logger,
+		PublicPort:    cfg.PublicPort,
+		UIHosts:       cfg.UIHosts,
+		Store:         st.Q(),
+		Spend:         ledger,
+		Actions:       svc,
+		Bus:           bus,
+		Health:        health,
+		Clock:         clock,
+		ScreenshotDir: screenshots,
+		Notifier:      notifier,
+		Logger:        logger,
 	})
 
 	var lc net.ListenConfig

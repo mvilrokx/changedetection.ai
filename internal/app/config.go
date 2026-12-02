@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"regexp"
 	"strconv"
+	"strings"
 
 	"changedetection/internal/proxy"
 )
@@ -26,7 +28,13 @@ type Config struct {
 	// MonitorAllowCIDRs (MONITOR_ALLOW_CIDRS) lets new monitors watch hosts in these private ranges. Only the
 	// end-to-end test sets it, like the proxy's PROXY_ALLOW_CIDRS, so a monitor can watch its test page.
 	MonitorAllowCIDRs []netip.Prefix
+	// UIHosts (UI_HOSTS) are more names or addresses that the UI answers to on PublicPort. An LXC install sets the
+	// container's own. localhost and 127.0.0.1 always work.
+	UIHosts []string
 }
+
+// hostName is a DNS name: dot-separated labels of letters, digits and inner hyphens.
+var hostName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$`)
 
 // ConfigFromEnv reads the Config from environment variables through getenv, such as [os.Getenv].
 func ConfigFromEnv(getenv func(string) string) (Config, error) {
@@ -58,7 +66,25 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if cfg.MonitorAllowCIDRs, err = proxy.ParseCIDRs(allow); err != nil {
 		return Config{}, fmt.Errorf("MONITOR_ALLOW_CIDRS %q: %w", allow, err)
 	}
+	if cfg.UIHosts, err = uiHosts(getenv("UI_HOSTS")); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
+}
+
+func uiHosts(list string) ([]string, error) {
+	var hosts []string
+	for h := range strings.SplitSeq(list, ",") {
+		h = strings.ToLower(strings.TrimSpace(h))
+		if h == "" {
+			continue
+		}
+		if _, err := netip.ParseAddr(h); err != nil && !hostName.MatchString(h) {
+			return nil, fmt.Errorf("UI_HOSTS %q: want a host name or an IP address, without a port or brackets", h)
+		}
+		hosts = append(hosts, h)
+	}
+	return hosts, nil
 }
 
 func port(getenv func(string) string, key, fallback string) (int, error) {

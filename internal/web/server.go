@@ -82,12 +82,14 @@ type Clock interface {
 type Options struct {
 	// PublicPort is the port the person's browser uses, which the Host header carries.
 	PublicPort int
-	Store      Store
-	Spend      Spender
-	Actions    Actions
-	Bus        Bus
-	Health     *Health
-	Clock      Clock
+	// UIHosts are more names or addresses the UI answers to on PublicPort, besides localhost and 127.0.0.1.
+	UIHosts []string
+	Store   Store
+	Spend   Spender
+	Actions Actions
+	Bus     Bus
+	Health  *Health
+	Clock   Clock
 	// ScreenshotDir is the only directory screenshots are served from.
 	ScreenshotDir string
 	Notifier      Notifier
@@ -96,6 +98,7 @@ type Options struct {
 
 type Server struct {
 	publicPort    int
+	uiHosts       []string
 	store         Store
 	spend         Spender
 	actions       Actions
@@ -109,8 +112,17 @@ type Server struct {
 
 func New(o Options) *Server {
 	return &Server{
-		publicPort: o.PublicPort, store: o.Store, spend: o.Spend, actions: o.Actions, bus: o.Bus, health: o.Health,
-		clock: o.Clock, screenshotDir: o.ScreenshotDir, notifier: o.Notifier, log: o.Logger,
+		publicPort:    o.PublicPort,
+		uiHosts:       o.UIHosts,
+		store:         o.Store,
+		spend:         o.Spend,
+		actions:       o.Actions,
+		bus:           o.Bus,
+		health:        o.Health,
+		clock:         o.Clock,
+		screenshotDir: o.ScreenshotDir,
+		notifier:      o.Notifier,
+		log:           o.Logger,
 	}
 }
 
@@ -147,7 +159,11 @@ func (s *Server) Handler() http.Handler {
 
 	// CrossOriginProtection lets safe methods through and checks the rest.
 	return securityHeaders(
-		hostCheck(s.publicPort, http.NewCrossOriginProtection().Handler(http.MaxBytesHandler(mux, maxBodyBytes))),
+		hostCheck(
+			s.publicPort,
+			s.uiHosts,
+			http.NewCrossOriginProtection().Handler(http.MaxBytesHandler(mux, maxBodyBytes)),
+		),
 	)
 }
 
