@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"changedetection/internal/notify"
+	"changedetection/internal/release"
 	"changedetection/internal/store/db"
 	"changedetection/internal/web/components"
 
@@ -31,12 +32,19 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		s.pageError(w, r, "The settings", err)
 		return
 	}
+	newer, newerURL := s.release.Newer(), ""
+	if newer != "" {
+		newerURL = "https://github.com/" + release.Repo + "/releases/tag/" + newer
+	}
 	s.render(w, r, components.SettingsPage(p, components.SettingsView{
 		DefaultURLs: settings.DefaultNotifyUrls,
 		Targets:     testTargets(notify.SplitURLs(settings.DefaultNotifyUrls)),
 		Budget:      strconv.FormatFloat(settings.MonthlyBudgetUsd, 'f', 2, 64),
 		Spent:       money(spent),
 		APIKeySet:   s.health.AIEnabled(),
+		Version:     s.release.Version(),
+		Newer:       newer,
+		NewerURL:    newerURL,
 	}))
 }
 

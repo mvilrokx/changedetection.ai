@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -101,6 +102,18 @@ func TestWithoutAKeyEveryModelCallIsRefused(t *testing.T) {
 	if errors.Is(err, spend.ErrBudgetExhausted) {
 		t.Error("a missing key is reported as a used-up budget, which would send budget notifications")
 	}
+}
+
+// TestMain points the app's release check at a stand-in for GitHub, so that no test reaches the internet.
+func TestMain(m *testing.M) {
+	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", "https://github.com/owner/repo/releases/tag/v0.0.1")
+		w.WriteHeader(http.StatusFound)
+	}))
+	releaseURL = github.URL
+	code := m.Run()
+	github.Close()
+	os.Exit(code)
 }
 
 func testLogger(t *testing.T) *slog.Logger {
@@ -205,5 +218,21 @@ func TestRunFailsOnADatabaseItCantMigrate(t *testing.T) {
 	}, testLogger(t))
 	if err == nil || !strings.Contains(err.Error(), "migrat") {
 		t.Errorf("Run on a file that isn't a database = %v, want an error about the migration", err)
+	}
+}
+
+func TestAlertsLinkToTheFirstUIHost(t *testing.T) {
+	for _, c := range []struct {
+		hosts []string
+		want  string
+	}{
+		{[]string{"192.168.1.50", "website-monitor"}, "http://192.168.1.50:8080"},
+		{[]string{"fd00::5"}, "http://[fd00::5]:8080"},
+		// Without UI_HOSTS, the UI answers only on this machine.
+		{nil, "http://localhost:8080"},
+	} {
+		if got := appURL(Config{PublicPort: 8080, UIHosts: c.hosts}); got != c.want {
+			t.Errorf("appURL with UI_HOSTS %v = %q, want %q", c.hosts, got, c.want)
+		}
 	}
 }

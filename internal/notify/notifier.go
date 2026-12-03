@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -40,6 +41,8 @@ type Notifier struct {
 	gate   *spend.Gate
 	ledger *spend.Ledger
 	clock  Clock
+	// appURL is where the UI answers, such as http://192.168.1.50:9999. A monitor's notification links to it.
+	appURL string
 
 	// deliverMu stops a slow DeliverDue and the next one from both sending the same notification.
 	deliverMu sync.Mutex
@@ -52,8 +55,9 @@ func New(
 	gate *spend.Gate,
 	ledger *spend.Ledger,
 	clock Clock,
+	appURL string,
 ) *Notifier {
-	return &Notifier{store: st, bus: bus, sender: sender, gate: gate, ledger: ledger, clock: clock}
+	return &Notifier{store: st, bus: bus, sender: sender, gate: gate, ledger: ledger, clock: clock, appURL: appURL}
 }
 
 // DeliverDue sends every pending notification that is due and records the outcome on it. A failed delivery is
@@ -76,11 +80,11 @@ func (n *Notifier) DeliverDue(ctx context.Context) error {
 		return fmt.Errorf("notify: read the default notification URLs: %w", err)
 	}
 	for _, row := range due {
-		targets, err := n.targets(ctx, row, settings.DefaultNotifyUrls)
+		targets, msg, err := n.prepare(ctx, row, settings.DefaultNotifyUrls)
 		if err != nil {
 			return err
 		}
-		if err := q.UpdateNotificationDelivery(ctx, n.deliver(row, targets, now)); err != nil {
+		if err := q.UpdateNotificationDelivery(ctx, n.deliver(row, targets, msg, now)); err != nil {
 			return fmt.Errorf("notify: record the delivery of notification %d: %w", row.ID, err)
 		}
 		n.bus.Publish(events.Event{Kind: events.KindNotificationChanged, MonitorID: row.MonitorID.Int64, At: now})
@@ -88,25 +92,37 @@ func (n *Notifier) DeliverDue(ctx context.Context) error {
 	return nil
 }
 
-// targets are the monitor's override URLs when it has them, and the defaults otherwise. A budget notification
-// belongs to no monitor, so it always goes to the defaults.
-func (n *Notifier) targets(ctx context.Context, row db.Notification, defaults string) ([]string, error) {
+// prepare returns where row goes and what it says. The targets are the monitor's override URLs when it has them, and
+// the defaults otherwise. A monitor's notification links to its page and to the monitor in the app. A budget
+// notification belongs to no monitor, so it goes to the defaults and links to nothing.
+func (n *Notifier) prepare(ctx context.Context, row db.Notification, defaults string) ([]string, Message, error) {
+	msg := Message{Title: row.Title, Body: row.Message}
 	if !row.MonitorID.Valid {
-		return SplitURLs(defaults), nil
+		return SplitURLs(defaults), msg, nil
 	}
 	m, err := n.store.Q().GetMonitor(ctx, row.MonitorID.Int64)
 	if err != nil {
-		return nil, fmt.Errorf("notify: read monitor %d for notification %d: %w", row.MonitorID.Int64, row.ID, err)
+		return nil, Message{}, fmt.Errorf("notify: read monitor %d for notification %d: %w",
+			row.MonitorID.Int64, row.ID, err)
+	}
+	msg.Page = m.StartUrl
+	if n.appURL != "" {
+		msg.App = n.appURL + "/monitors/" + strconv.FormatInt(m.ID, 10)
 	}
 	if m.NotifyOverrideUrls.Valid {
-		return SplitURLs(m.NotifyOverrideUrls.String), nil
+		return SplitURLs(m.NotifyOverrideUrls.String), msg, nil
 	}
-	return SplitURLs(defaults), nil
+	return SplitURLs(defaults), msg, nil
 }
 
 // deliver sends row to every target and returns the row's new delivery state. A failure on any target retries the
 // whole notification, since the store keeps one state per notification.
-func (n *Notifier) deliver(row db.Notification, targets []string, now time.Time) db.UpdateNotificationDeliveryParams {
+func (n *Notifier) deliver(
+	row db.Notification,
+	targets []string,
+	msg Message,
+	now time.Time,
+) db.UpdateNotificationDeliveryParams {
 	next := db.UpdateNotificationDeliveryParams{ID: row.ID, Attempts: row.Attempts}
 	if len(targets) == 0 {
 		next.Status = "failed"
@@ -116,7 +132,7 @@ func (n *Notifier) deliver(row db.Notification, targets []string, now time.Time)
 
 	var errs []error
 	for _, url := range targets {
-		if err := n.sender.Send(url, row.Title, row.Message); err != nil {
+		if err := n.sender.Send(url, msg); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", url, err))
 		}
 	}
@@ -137,7 +153,7 @@ func (n *Notifier) deliver(row db.Notification, targets []string, now time.Time)
 
 // SendTest sends one test message to url, with no row and no retry, and returns the redacted error.
 func (n *Notifier) SendTest(_ context.Context, url string) error {
-	if err := n.sender.Send(url, testTitle, testMessage); err != nil {
+	if err := n.sender.Send(url, Message{Title: testTitle, Body: testMessage}); err != nil {
 		return errors.New(Redact(err.Error(), []string{url}))
 	}
 	return nil

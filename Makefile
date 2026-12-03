@@ -75,9 +75,14 @@ acceptance:
 		-e GOPROXY=off -e GOTOOLCHAIN=local -e GOFLAGS=-p=1 \
 		golang:1.27 go test -tags live -run TestLiveAcceptance -v -count=1 -timeout 25m ./internal/acceptance/
 
+# The release this checkout is, as git describe names it, such as v0.2.3 or v0.2.3-4-gabc1234. The app shows it in
+# Settings and compares it with the newest release.
+VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+VERSION_LDFLAGS = -ldflags "-X changedetection/internal/release.Version=$(VERSION)"
+
 # Compose looks for .env next to compose.yaml, so name the root one for PORT and PROXY_DENY_CIDRS.
 up:
-	docker compose --env-file .env -f deploy/compose.yaml up -d --build
+	VERSION=$(VERSION) docker compose --env-file .env -f deploy/compose.yaml up -d --build
 
 down:
 	docker compose --env-file .env -f deploy/compose.yaml down
@@ -89,11 +94,12 @@ LXC_DIR = out/lxc/$(ARCH)/website-monitor
 .PHONY: lxc-release
 lxc-release:
 	rm -rf $(LXC_DIR) && mkdir -p $(LXC_DIR)/bin
-	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -trimpath -o $(LXC_DIR)/bin/website-monitor ./cmd/app
+	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -trimpath $(VERSION_LDFLAGS) -o $(LXC_DIR)/bin/website-monitor \
+		./cmd/app
 	CGO_ENABLED=0 GOOS=linux GOARCH=$(ARCH) go build -trimpath -o $(LXC_DIR)/bin/website-monitor-proxy ./cmd/proxy
 	cp -R deploy/lxc/. $(LXC_DIR)/
 	cp deploy/browser/policies.json $(LXC_DIR)/chromium-policies.json
-	git describe --tags --always --dirty > $(LXC_DIR)/VERSION
+	echo $(VERSION) > $(LXC_DIR)/VERSION
 	tar -czf out/website-monitor_linux_$(ARCH).tar.gz -C out/lxc/$(ARCH) website-monitor
 
 # Quality checks. make tools installs the pinned linters and scanners into bin/ (see scripts/install-tools.sh), syncs
@@ -145,13 +151,16 @@ lint-shell:
 lint-ts:
 	cd e2e && node_modules/.bin/tsc --noEmit && node_modules/.bin/eslint .
 
-# The dark diagram is the light one with other colors, so lint-docs checks that nothing else differs.
+# Each dark diagram is its light one with other colors, so lint-docs checks that nothing else differs.
 lint-docs:
 	e2e/node_modules/.bin/markdownlint-cli2
 	bin/typos
-	@test "$$(sed '/<style>/,/<\/style>/d;/lint-docs checks that/d' docs/architecture.svg)" = \
-		"$$(sed '/<style>/,/<\/style>/d;/lint-docs checks that/d' docs/architecture-dark.svg)" \
-		|| { echo "docs/architecture-dark.svg must match docs/architecture.svg except for its <style> block."; exit 1; }
+	@for dark in docs/*-dark.svg; do \
+		light=$${dark%-dark.svg}.svg; \
+		test "$$(sed '/<style>/,/<\/style>/d;/lint-docs checks that/d' "$$light")" = \
+			"$$(sed '/<style>/,/<\/style>/d;/lint-docs checks that/d' "$$dark")" \
+			|| { echo "$$dark must match $$light except for its <style> block."; exit 1; }; \
+	done
 
 # Plain English in the docs and the Go comments, by the rules in .vale.ini. Errors fail the check; warnings only print.
 # --no-global keeps a personal Vale config out of it.

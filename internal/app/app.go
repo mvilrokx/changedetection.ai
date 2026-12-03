@@ -20,6 +20,7 @@ import (
 	"changedetection/internal/judge"
 	"changedetection/internal/monitor"
 	"changedetection/internal/notify"
+	"changedetection/internal/release"
 	"changedetection/internal/scheduler"
 	"changedetection/internal/spend"
 	"changedetection/internal/store"
@@ -30,7 +31,8 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// How often to deliver due notifications, and how the browser is watched. Tests shorten the browser's.
+// How often to deliver due notifications, how the browser is watched, and where to ask for the newest release. Tests
+// shorten the browser's, and ask a stand-in for GitHub.
 var (
 	deliverEvery = 15 * time.Second
 	// browserWait is how long one try to connect may take.
@@ -38,6 +40,9 @@ var (
 	// browserRetry is the pause after a failed try to connect, and browserRecheck the pause after a good one.
 	browserRetry   = 5 * time.Second
 	browserRecheck = 30 * time.Second
+	// releaseCheckEvery is how often to ask GitHub whether a newer release exists.
+	releaseCheckEvery = 24 * time.Hour
+	releaseURL        = release.LatestURL
 )
 
 // Run runs the app until ctx is done, then shuts it down and returns nil. It returns an error if the database can't
@@ -88,7 +93,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 		Out:           lineLogger{log: logger},
 		Now:           time.Now,
 	})
-	notifier := notify.New(st, bus, notify.ShoutrrrSender{}, budget, ledger, clock)
+	notifier := notify.New(st, bus, notify.ShoutrrrSender{}, budget, ledger, clock, appURL(cfg))
 	sched := scheduler.New(br, st.Q(), notifier, clock, logger)
 	runner := monitor.BrowserRunner{Browser: br, Logger: logger}
 	svc := monitor.New(st, bus, runner, judge.New(client, aiGate, ledger), explorer, sched,
@@ -99,6 +104,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 			"cidrs", cfg.MonitorAllowCIDRs)
 		svc.AllowCIDRs(cfg.MonitorAllowCIDRs)
 	}
+	releases := release.NewChecker(releaseURL, logger)
 	ui := web.New(web.Options{
 		PublicPort:    cfg.PublicPort,
 		UIHosts:       cfg.UIHosts,
@@ -110,6 +116,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 		Clock:         clock,
 		ScreenshotDir: screenshots,
 		Notifier:      notifier,
+		Release:       releases,
 		Logger:        logger,
 	})
 
@@ -118,8 +125,8 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("app: listen for the UI: %w", err)
 	}
-	logger.InfoContext(ctx, "app: started", "port", cfg.Port, "public_port", cfg.PublicPort, "data_dir", cfg.DataDir,
-		"browser", cfg.BrowserCDP, "ai", health.AIEnabled())
+	logger.InfoContext(ctx, "app: started", "version", release.Version, "port", cfg.Port,
+		"public_port", cfg.PublicPort, "data_dir", cfg.DataDir, "browser", cfg.BrowserCDP, "ai", health.AIEnabled())
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {
@@ -128,6 +135,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	g.Go(func() error { return sched.Run(ctx, svc) })
 	g.Go(func() error { return deliver(ctx, notifier, logger) })
 	g.Go(func() error { watchBrowser(ctx, br, health, cfg.BrowserCDP, logger); return nil })
+	g.Go(func() error { releases.Run(ctx, releaseCheckEvery); return nil })
 	err = g.Wait()
 	logger.InfoContext(ctx, "app: stopped")
 	return err

@@ -1,0 +1,155 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 740" width="1040" height="740" role="img" aria-labelledby="title desc">
+  <!-- security.svg with dark colors, for GitHub's dark theme: only the <style> block differs. make lint-docs checks that. -->
+  <title id="title">The walls around a hostile page</title>
+  <desc id="desc">A hostile page runs inside Chromium's sandbox, inside the browser's container or user, inside a sandbox network with no route out. Its only way out is the proxy, which lets it reach public websites on ports 80 and 443 and refuses private addresses such as your router, other devices and cloud metadata services. The app drops every connection from the sandbox network. Chromium's sandbox, and then the container's limits, keep the page from your machine.</desc>
+  <style>
+    .card { fill: #151b23; stroke: #30363d; stroke-width: 1.2; }
+    .shadow { flood-color: #000000; flood-opacity: 0.45; }
+    .wall-browser { fill: #151b23; stroke: #656c76; stroke-width: 1.5; }
+    .wall-chromium { fill: #0d1117; stroke: #656c76; stroke-width: 1.5; stroke-dasharray: 3 4; }
+    .title { font: 600 16px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #f0f6fc; }
+    .wall-title { font: 600 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #f0f6fc; }
+    .text { font: 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #e6edf3; }
+    .small { font: 12.5px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #9198a1; }
+    .badge-neutral { fill: #262c36; }
+    .badge-app { fill: #1e1b4b; }
+    .badge-danger { fill: #3b0d0d; }
+    .badge-page { fill: #042f2e; }
+    .icon { fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .icon-neutral { stroke: #e6edf3; }
+    .icon-app { stroke: #a5b4fc; }
+    .icon-danger { stroke: #f87171; }
+    .icon-page { stroke: #2dd4bf; }
+    .zone-fill { fill: #1a1406; }
+    .hatch-line { stroke: #3b2c0c; stroke-width: 1.2; }
+    .zone-border { fill: none; stroke: #f59e0b; stroke-width: 1.5; stroke-dasharray: 8 5; }
+    .zone-label { font: 600 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #fbbf24; }
+    .zone-note { font: 12.5px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #fbbf24; }
+    .zone-halo { paint-order: stroke; stroke: #1a1406; stroke-width: 5px; stroke-linejoin: round; }
+    .label { font: 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; paint-order: stroke; stroke: #0d1117; stroke-width: 5px; stroke-linejoin: round; }
+    .label-on-wall { stroke: #151b23; }
+    .label-page { fill: #2dd4bf; font-weight: 600; }
+    .label-refused { fill: #f87171; font-weight: 600; }
+    .flow-page { fill: none; stroke: #2dd4bf; stroke-width: 2; }
+    .flow-refused { fill: none; stroke: #f87171; stroke-width: 2; stroke-dasharray: 5 5; }
+    .cross { fill: none; stroke: #f87171; stroke-width: 2.6; stroke-linecap: round; }
+    .head-page { fill: #2dd4bf; }
+    .legend { font: 13px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #9198a1; }
+  </style>
+  <defs>
+    <pattern id="hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <line class="hatch-line" x1="0" y1="0" x2="0" y2="10"/>
+    </pattern>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="140%">
+      <feDropShadow class="shadow" dx="0" dy="3" stdDeviation="4"/>
+    </filter>
+    <marker id="arrow-page" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path class="head-page" d="M0,1 L9,5 L0,9 z"/>
+    </marker>
+  </defs>
+
+  <!-- The app, which the page can't reach -->
+  <rect class="card" x="270" y="24" width="260" height="80" rx="14" filter="url(#shadow)"/>
+  <circle class="badge-app" cx="298" cy="52" r="16"/>
+  <g class="icon icon-app" transform="translate(298 52)">
+    <path d="M0,-7.5 l8,4 l-8,4 l-8,-4 z"/>
+    <path d="M-8,0.5 l8,4 l8,-4 M-8,4.5 l8,4 l8,-4"/>
+  </g>
+  <text class="title" x="324" y="57">App</text>
+  <text class="small" x="290" y="86">the UI, your API key and your data</text>
+
+  <!-- Wall 3: the sandbox network -->
+  <rect class="zone-fill" x="60" y="150" width="600" height="480" rx="18"/>
+  <rect x="60" y="150" width="600" height="480" rx="18" fill="url(#hatch)"/>
+  <rect class="zone-border" x="60" y="150" width="600" height="480" rx="18"/>
+  <text class="zone-label zone-halo" x="80" y="178">Sandbox network</text>
+  <text class="zone-note zone-halo" x="80" y="196">no way out but the proxy</text>
+
+  <!-- Wall 2: the browser's container, or its user on Proxmox -->
+  <rect class="wall-browser" x="100" y="214" width="460" height="376" rx="16" filter="url(#shadow)"/>
+  <text class="wall-title" x="120" y="242">Browser container</text>
+  <text class="small" x="120" y="260">non-root, read-only, system calls filtered</text>
+
+  <!-- Wall 1: Chromium's own sandbox -->
+  <rect class="wall-chromium" x="140" y="284" width="380" height="236" rx="14"/>
+  <text class="wall-title" x="160" y="310">Chromium’s sandbox</text>
+
+  <!-- The hostile page -->
+  <rect class="card" x="190" y="336" width="280" height="110" rx="14" filter="url(#shadow)"/>
+  <circle class="badge-danger" cx="218" cy="366" r="16"/>
+  <g class="icon icon-danger" transform="translate(218 366)">
+    <path d="M0,-8 l8.5,15 h-17 z"/>
+    <path d="M0,-2 v4.5 M0,5.2 v0.3"/>
+  </g>
+  <text class="title" x="244" y="371">A hostile page</text>
+  <text class="text" x="206" y="402">runs code you don’t control,</text>
+  <text class="text" x="206" y="422">and may take over Chromium</text>
+
+  <!-- To the app: dropped -->
+  <path class="flow-refused" d="M420,336 V118"/>
+  <path class="cross" d="M413,108 l14,14 M427,108 l-14,14"/>
+  <text class="label label-refused" x="438" y="128">dropped by the app</text>
+
+  <!-- Out to your machine: held -->
+  <path class="flow-refused" d="M260,446 V512"/>
+  <path class="cross" d="M253,513 l14,14 M267,513 l-14,14"/>
+  <text class="label label-refused label-on-wall" x="278" y="552">held by Chromium’s sandbox,</text>
+  <text class="label label-refused label-on-wall" x="278" y="570">then by the container’s limits</text>
+
+  <!-- Your machine -->
+  <rect class="card" x="150" y="654" width="240" height="64" rx="14" filter="url(#shadow)"/>
+  <circle class="badge-neutral" cx="178" cy="686" r="16"/>
+  <g class="icon icon-neutral" transform="translate(178 686)">
+    <rect x="-7.5" y="-8" width="15" height="7" rx="1.5"/>
+    <rect x="-7.5" y="1" width="15" height="7" rx="1.5"/>
+    <path d="M-4,-4.5 h0.2 M-4,4.5 h0.2"/>
+  </g>
+  <text class="title" x="204" y="682">Your machine</text>
+  <text class="small" x="204" y="702">and its other containers</text>
+
+  <!-- The proxy, on the sandbox network's edge -->
+  <path class="flow-page" d="M470,391 H583" marker-end="url(#arrow-page)"/>
+  <text class="label label-page" x="527" y="381" text-anchor="middle">every request</text>
+  <rect class="card" x="585" y="346" width="160" height="90" rx="14" filter="url(#shadow)"/>
+  <circle class="badge-page" cx="613" cy="374" r="16"/>
+  <g class="icon icon-page" transform="translate(613 374)">
+    <path d="M0,-8 l6.5,2.8 v4.2 c0,4 -2.8,6.8 -6.5,8.8 c-3.7,-2 -6.5,-4.8 -6.5,-8.8 v-4.2 z"/>
+    <path d="M-2.8,0 l2,2 l3.8,-3.8"/>
+  </g>
+  <text class="title" x="639" y="379">Proxy</text>
+  <text class="small" x="601" y="414">checks each address</text>
+
+  <!-- Public websites: allowed -->
+  <path class="flow-page" d="M745,372 H778 V262 H813" marker-end="url(#arrow-page)"/>
+  <text class="label label-page" x="790" y="322">ports 80 and 443</text>
+  <rect class="card" x="820" y="220" width="200" height="84" rx="14" filter="url(#shadow)"/>
+  <circle class="badge-page" cx="848" cy="248" r="16"/>
+  <g class="icon icon-page" transform="translate(848 248)">
+    <circle r="7.5"/>
+    <path d="M-7.5,0 h15 M0,-7.5 c3.2,3 3.2,12 0,15 c-3.2,-3 -3.2,-12 0,-15"/>
+  </g>
+  <text class="title" x="874" y="253">Public sites</text>
+  <text class="small" x="836" y="286">the pages you watch</text>
+
+  <!-- Private addresses: refused -->
+  <path class="flow-refused" d="M745,412 H778 V500 H794"/>
+  <path class="cross" d="M796,493 l14,14 M810,493 l-14,14"/>
+  <text class="label label-refused" x="770" y="462" text-anchor="end">refused</text>
+  <rect class="card" x="820" y="446" width="200" height="108" rx="14" filter="url(#shadow)"/>
+  <circle class="badge-neutral" cx="848" cy="474" r="16"/>
+  <g class="icon icon-neutral" transform="translate(848 474)">
+    <path d="M-8,1 l8,-7 l8,7 M-5.5,-1 v8 h11 v-8"/>
+  </g>
+  <text class="title" x="874" y="479">Your network</text>
+  <text class="small" x="836" y="508">your router, NAS and</text>
+  <text class="small" x="836" y="525">other devices, the app,</text>
+  <text class="small" x="836" y="542">cloud metadata services</text>
+
+  <!-- Legend -->
+  <g transform="translate(700 694)">
+    <path class="flow-page" d="M0,0 H26"/>
+    <text class="legend" x="34" y="4.5">allowed</text>
+    <path class="flow-refused" d="M120,0 H146"/>
+    <text class="legend" x="154" y="4.5">stopped</text>
+  </g>
+</svg>

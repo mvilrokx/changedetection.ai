@@ -5,6 +5,8 @@ services:
     build:
       context: ..
       dockerfile: deploy/app/Dockerfile
+      args:
+        VERSION: ${VERSION:-dev}
     # Localhost only: the UI has no login, so nothing else on the network may reach it.
     ports:
       - "127.0.0.1:${PORT:-9999}:9999"
