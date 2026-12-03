@@ -39,11 +39,25 @@ func (ShoutrrrSender) Send(url string, msg Message) error {
 		if msg.Page != "" {
 			params["click"] = msg.Page
 		}
-		if msg.App != "" {
-			params["actions"] = "view, Open in the app, " + msg.App
+		if actions := ntfyActions(msg); actions != "" {
+			params["actions"] = actions
 		}
 	}
 	return errors.Join(sender.Send(msg.Body, &params)...)
+}
+
+// ntfyActions are the alert's buttons, in ntfy's short form: the watched page first, then the monitor in the app. Not
+// every ntfy app opens the page when the alert is tapped, so the page gets a button too. The short form separates
+// fields with commas and buttons with semicolons, so a page address with either gets no button; a tap still opens it.
+func ntfyActions(msg Message) string {
+	var buttons []string
+	if msg.Page != "" && !strings.ContainsAny(msg.Page, ",;") {
+		buttons = append(buttons, "view, Open the page, "+msg.Page)
+	}
+	if msg.App != "" {
+		buttons = append(buttons, "view, Open in the app, "+msg.App)
+	}
+	return strings.Join(buttons, "; ")
 }
 
 // ValidateURL reports whether shoutrrr can build a sender for url, without sending anything. Its error is redacted,
