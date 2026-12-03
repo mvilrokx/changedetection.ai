@@ -35,12 +35,13 @@ func (q *Queries) CountRepairFailure(ctx context.Context, id int64) (int64, erro
 }
 
 const createMonitor = `-- name: CreateMonitor :one
-INSERT INTO monitors (question, start_url, site, created_at)
-VALUES (?, ?, ?, ?)
-RETURNING id, question, start_url, site, condition, interval_minutes, notify_rule, status, stale, muted, notify_override_urls, current_recipe_id, last_extract, last_answer, last_condition_met, consecutive_failures, last_success_at, next_check_at, last_crosscheck_at, last_unjudged_extract_hash, created_at, consecutive_repair_failures, active_since, interval_reason, check_requested, resume_status
+INSERT INTO monitors (owner_id, question, start_url, site, created_at)
+VALUES (?, ?, ?, ?, ?)
+RETURNING id, question, start_url, site, condition, interval_minutes, notify_rule, status, stale, muted, notify_override_urls, current_recipe_id, last_extract, last_answer, last_condition_met, consecutive_failures, last_success_at, next_check_at, last_crosscheck_at, last_unjudged_extract_hash, created_at, consecutive_repair_failures, active_since, interval_reason, check_requested, resume_status, owner_id
 `
 
 type CreateMonitorParams struct {
+	OwnerID   int64
 	Question  string
 	StartUrl  string
 	Site      string
@@ -49,6 +50,7 @@ type CreateMonitorParams struct {
 
 func (q *Queries) CreateMonitor(ctx context.Context, arg CreateMonitorParams) (Monitor, error) {
 	row := q.db.QueryRowContext(ctx, createMonitor,
+		arg.OwnerID,
 		arg.Question,
 		arg.StartUrl,
 		arg.Site,
@@ -82,6 +84,7 @@ func (q *Queries) CreateMonitor(ctx context.Context, arg CreateMonitorParams) (M
 		&i.IntervalReason,
 		&i.CheckRequested,
 		&i.ResumeStatus,
+		&i.OwnerID,
 	)
 	return i, err
 }
@@ -115,7 +118,7 @@ func (q *Queries) FailInterruptedExplorations(ctx context.Context) error {
 }
 
 const getMonitor = `-- name: GetMonitor :one
-SELECT id, question, start_url, site, condition, interval_minutes, notify_rule, status, stale, muted, notify_override_urls, current_recipe_id, last_extract, last_answer, last_condition_met, consecutive_failures, last_success_at, next_check_at, last_crosscheck_at, last_unjudged_extract_hash, created_at, consecutive_repair_failures, active_since, interval_reason, check_requested, resume_status FROM monitors WHERE id = ?
+SELECT id, question, start_url, site, condition, interval_minutes, notify_rule, status, stale, muted, notify_override_urls, current_recipe_id, last_extract, last_answer, last_condition_met, consecutive_failures, last_success_at, next_check_at, last_crosscheck_at, last_unjudged_extract_hash, created_at, consecutive_repair_failures, active_since, interval_reason, check_requested, resume_status, owner_id FROM monitors WHERE id = ?
 `
 
 func (q *Queries) GetMonitor(ctx context.Context, id int64) (Monitor, error) {
@@ -148,12 +151,58 @@ func (q *Queries) GetMonitor(ctx context.Context, id int64) (Monitor, error) {
 		&i.IntervalReason,
 		&i.CheckRequested,
 		&i.ResumeStatus,
+		&i.OwnerID,
+	)
+	return i, err
+}
+
+const getOwnedMonitor = `-- name: GetOwnedMonitor :one
+SELECT id, question, start_url, site, condition, interval_minutes, notify_rule, status, stale, muted, notify_override_urls, current_recipe_id, last_extract, last_answer, last_condition_met, consecutive_failures, last_success_at, next_check_at, last_crosscheck_at, last_unjudged_extract_hash, created_at, consecutive_repair_failures, active_since, interval_reason, check_requested, resume_status, owner_id FROM monitors WHERE id = ? AND owner_id = ?
+`
+
+type GetOwnedMonitorParams struct {
+	ID      int64
+	OwnerID int64
+}
+
+// The UI reads monitors only through the Owned queries, so a person can't see or change someone else's.
+func (q *Queries) GetOwnedMonitor(ctx context.Context, arg GetOwnedMonitorParams) (Monitor, error) {
+	row := q.db.QueryRowContext(ctx, getOwnedMonitor, arg.ID, arg.OwnerID)
+	var i Monitor
+	err := row.Scan(
+		&i.ID,
+		&i.Question,
+		&i.StartUrl,
+		&i.Site,
+		&i.Condition,
+		&i.IntervalMinutes,
+		&i.NotifyRule,
+		&i.Status,
+		&i.Stale,
+		&i.Muted,
+		&i.NotifyOverrideUrls,
+		&i.CurrentRecipeID,
+		&i.LastExtract,
+		&i.LastAnswer,
+		&i.LastConditionMet,
+		&i.ConsecutiveFailures,
+		&i.LastSuccessAt,
+		&i.NextCheckAt,
+		&i.LastCrosscheckAt,
+		&i.LastUnjudgedExtractHash,
+		&i.CreatedAt,
+		&i.ConsecutiveRepairFailures,
+		&i.ActiveSince,
+		&i.IntervalReason,
+		&i.CheckRequested,
+		&i.ResumeStatus,
+		&i.OwnerID,
 	)
 	return i, err
 }
 
 const listDueMonitors = `-- name: ListDueMonitors :many
-SELECT id, question, start_url, site, condition, interval_minutes, notify_rule, status, stale, muted, notify_override_urls, current_recipe_id, last_extract, last_answer, last_condition_met, consecutive_failures, last_success_at, next_check_at, last_crosscheck_at, last_unjudged_extract_hash, created_at, consecutive_repair_failures, active_since, interval_reason, check_requested, resume_status FROM monitors
+SELECT id, question, start_url, site, condition, interval_minutes, notify_rule, status, stale, muted, notify_override_urls, current_recipe_id, last_extract, last_answer, last_condition_met, consecutive_failures, last_success_at, next_check_at, last_crosscheck_at, last_unjudged_extract_hash, created_at, consecutive_repair_failures, active_since, interval_reason, check_requested, resume_status, owner_id FROM monitors
 WHERE (status = 'active' AND next_check_at <= CAST(?1 AS TEXT)) OR check_requested = 1
 ORDER BY next_check_at, id
 `
@@ -195,6 +244,7 @@ func (q *Queries) ListDueMonitors(ctx context.Context, now string) ([]Monitor, e
 			&i.IntervalReason,
 			&i.CheckRequested,
 			&i.ResumeStatus,
+			&i.OwnerID,
 		); err != nil {
 			return nil, err
 		}
@@ -210,7 +260,7 @@ func (q *Queries) ListDueMonitors(ctx context.Context, now string) ([]Monitor, e
 }
 
 const listMonitors = `-- name: ListMonitors :many
-SELECT id, question, start_url, site, condition, interval_minutes, notify_rule, status, stale, muted, notify_override_urls, current_recipe_id, last_extract, last_answer, last_condition_met, consecutive_failures, last_success_at, next_check_at, last_crosscheck_at, last_unjudged_extract_hash, created_at, consecutive_repair_failures, active_since, interval_reason, check_requested, resume_status FROM monitors ORDER BY id
+SELECT id, question, start_url, site, condition, interval_minutes, notify_rule, status, stale, muted, notify_override_urls, current_recipe_id, last_extract, last_answer, last_condition_met, consecutive_failures, last_success_at, next_check_at, last_crosscheck_at, last_unjudged_extract_hash, created_at, consecutive_repair_failures, active_since, interval_reason, check_requested, resume_status, owner_id FROM monitors ORDER BY id
 `
 
 func (q *Queries) ListMonitors(ctx context.Context) ([]Monitor, error) {
@@ -249,6 +299,7 @@ func (q *Queries) ListMonitors(ctx context.Context) ([]Monitor, error) {
 			&i.IntervalReason,
 			&i.CheckRequested,
 			&i.ResumeStatus,
+			&i.OwnerID,
 		); err != nil {
 			return nil, err
 		}
@@ -264,7 +315,7 @@ func (q *Queries) ListMonitors(ctx context.Context) ([]Monitor, error) {
 }
 
 const listMonitorsByStatus = `-- name: ListMonitorsByStatus :many
-SELECT id, question, start_url, site, condition, interval_minutes, notify_rule, status, stale, muted, notify_override_urls, current_recipe_id, last_extract, last_answer, last_condition_met, consecutive_failures, last_success_at, next_check_at, last_crosscheck_at, last_unjudged_extract_hash, created_at, consecutive_repair_failures, active_since, interval_reason, check_requested, resume_status FROM monitors WHERE status = ? ORDER BY id
+SELECT id, question, start_url, site, condition, interval_minutes, notify_rule, status, stale, muted, notify_override_urls, current_recipe_id, last_extract, last_answer, last_condition_met, consecutive_failures, last_success_at, next_check_at, last_crosscheck_at, last_unjudged_extract_hash, created_at, consecutive_repair_failures, active_since, interval_reason, check_requested, resume_status, owner_id FROM monitors WHERE status = ? ORDER BY id
 `
 
 func (q *Queries) ListMonitorsByStatus(ctx context.Context, status string) ([]Monitor, error) {
@@ -303,6 +354,62 @@ func (q *Queries) ListMonitorsByStatus(ctx context.Context, status string) ([]Mo
 			&i.IntervalReason,
 			&i.CheckRequested,
 			&i.ResumeStatus,
+			&i.OwnerID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOwnedMonitors = `-- name: ListOwnedMonitors :many
+SELECT id, question, start_url, site, condition, interval_minutes, notify_rule, status, stale, muted, notify_override_urls, current_recipe_id, last_extract, last_answer, last_condition_met, consecutive_failures, last_success_at, next_check_at, last_crosscheck_at, last_unjudged_extract_hash, created_at, consecutive_repair_failures, active_since, interval_reason, check_requested, resume_status, owner_id FROM monitors WHERE owner_id = ? ORDER BY id
+`
+
+func (q *Queries) ListOwnedMonitors(ctx context.Context, ownerID int64) ([]Monitor, error) {
+	rows, err := q.db.QueryContext(ctx, listOwnedMonitors, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Monitor
+	for rows.Next() {
+		var i Monitor
+		if err := rows.Scan(
+			&i.ID,
+			&i.Question,
+			&i.StartUrl,
+			&i.Site,
+			&i.Condition,
+			&i.IntervalMinutes,
+			&i.NotifyRule,
+			&i.Status,
+			&i.Stale,
+			&i.Muted,
+			&i.NotifyOverrideUrls,
+			&i.CurrentRecipeID,
+			&i.LastExtract,
+			&i.LastAnswer,
+			&i.LastConditionMet,
+			&i.ConsecutiveFailures,
+			&i.LastSuccessAt,
+			&i.NextCheckAt,
+			&i.LastCrosscheckAt,
+			&i.LastUnjudgedExtractHash,
+			&i.CreatedAt,
+			&i.ConsecutiveRepairFailures,
+			&i.ActiveSince,
+			&i.IntervalReason,
+			&i.CheckRequested,
+			&i.ResumeStatus,
+			&i.OwnerID,
 		); err != nil {
 			return nil, err
 		}
@@ -318,7 +425,7 @@ func (q *Queries) ListMonitorsByStatus(ctx context.Context, status string) ([]Mo
 }
 
 const listStaleCandidates = `-- name: ListStaleCandidates :many
-SELECT id, question, start_url, site, condition, interval_minutes, notify_rule, status, stale, muted, notify_override_urls, current_recipe_id, last_extract, last_answer, last_condition_met, consecutive_failures, last_success_at, next_check_at, last_crosscheck_at, last_unjudged_extract_hash, created_at, consecutive_repair_failures, active_since, interval_reason, check_requested, resume_status FROM monitors WHERE status = 'active' AND NOT stale ORDER BY id
+SELECT id, question, start_url, site, condition, interval_minutes, notify_rule, status, stale, muted, notify_override_urls, current_recipe_id, last_extract, last_answer, last_condition_met, consecutive_failures, last_success_at, next_check_at, last_crosscheck_at, last_unjudged_extract_hash, created_at, consecutive_repair_failures, active_since, interval_reason, check_requested, resume_status, owner_id FROM monitors WHERE status = 'active' AND NOT stale ORDER BY id
 `
 
 func (q *Queries) ListStaleCandidates(ctx context.Context) ([]Monitor, error) {
@@ -357,6 +464,7 @@ func (q *Queries) ListStaleCandidates(ctx context.Context) ([]Monitor, error) {
 			&i.IntervalReason,
 			&i.CheckRequested,
 			&i.ResumeStatus,
+			&i.OwnerID,
 		); err != nil {
 			return nil, err
 		}
@@ -467,7 +575,7 @@ func (q *Queries) RequestCheck(ctx context.Context, id int64) error {
 
 const resumeMonitor = `-- name: ResumeMonitor :one
 UPDATE monitors SET status = resume_status, resume_status = NULL, active_since = ? WHERE id = ?
-RETURNING id, question, start_url, site, condition, interval_minutes, notify_rule, status, stale, muted, notify_override_urls, current_recipe_id, last_extract, last_answer, last_condition_met, consecutive_failures, last_success_at, next_check_at, last_crosscheck_at, last_unjudged_extract_hash, created_at, consecutive_repair_failures, active_since, interval_reason, check_requested, resume_status
+RETURNING id, question, start_url, site, condition, interval_minutes, notify_rule, status, stale, muted, notify_override_urls, current_recipe_id, last_extract, last_answer, last_condition_met, consecutive_failures, last_success_at, next_check_at, last_crosscheck_at, last_unjudged_extract_hash, created_at, consecutive_repair_failures, active_since, interval_reason, check_requested, resume_status, owner_id
 `
 
 type ResumeMonitorParams struct {
@@ -505,6 +613,7 @@ func (q *Queries) ResumeMonitor(ctx context.Context, arg ResumeMonitorParams) (M
 		&i.IntervalReason,
 		&i.CheckRequested,
 		&i.ResumeStatus,
+		&i.OwnerID,
 	)
 	return i, err
 }

@@ -13,10 +13,13 @@ require (
 	github.com/chromedp/cdproto v0.160.12
 	github.com/chromedp/chromedp v0.24.1
 	github.com/containrrr/shoutrrr v0.8.0
+	github.com/coreos/go-oidc/v3 v3.21.0
+	github.com/go-jose/go-jose/v4 v4.1.4
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/starfederation/datastar-go v1.2.2
 	golang.org/x/mod v0.43.0
 	golang.org/x/net v0.63.0
+	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0
 	modernc.org/sqlite v1.64.0
 )

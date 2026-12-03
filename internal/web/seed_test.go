@@ -54,9 +54,9 @@ func TestSeedForVisualCheck(t *testing.T) {
 	failed := seedFailedAt(t, st, now)
 	active := seedActiveAt(t, st, now)
 	broken := seedBrokenAt(t, st, now)
-	if err := st.Q().UpdateSettings(t.Context(), db.UpdateSettingsParams{
+	if err := st.Q().UpdateUserNotifyURLs(t.Context(), db.UpdateUserNotifyURLsParams{
 		DefaultNotifyUrls: "ntfy://ntfy.example.com/house-alerts\ngeneric+https://hooks.example.com/notify/T0001/abcdef123456",
-		MonthlyBudgetUsd:  10,
+		ID:                store.LocalUserID,
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -11,15 +11,19 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
+	"changedetection/internal/auth"
 	"changedetection/internal/events"
 	"changedetection/internal/store/db"
 )
 
-// Actions are the person's actions on monitors. *monitor.Service is the real one.
+// Actions are the person's actions on monitors. *monitor.Service is the real one. Handlers call them only for the
+// person's own monitors.
 type Actions interface {
-	Create(ctx context.Context, question, rawURL string) (int64, error)
+	Create(ctx context.Context, ownerID int64, question, rawURL string) (int64, error)
 	Confirm(ctx context.Context, id int64, condition string, intervalMinutes int) error
 	Discard(ctx context.Context, id int64) error
 	RetryExploration(ctx context.Context, id int64) error
@@ -40,10 +44,11 @@ type Actions interface {
 	Delete(ctx context.Context, id int64) error
 }
 
-// Store is the part of *db.Queries that pages read.
+// Store is the part of *db.Queries that pages read. Monitors are read only through the Owned queries, so each person
+// sees only their own.
 type Store interface {
-	ListMonitors(ctx context.Context) ([]db.Monitor, error)
-	GetMonitor(ctx context.Context, id int64) (db.Monitor, error)
+	ListOwnedMonitors(ctx context.Context, ownerID int64) ([]db.Monitor, error)
+	GetOwnedMonitor(ctx context.Context, arg db.GetOwnedMonitorParams) (db.Monitor, error)
 	ListRecentChecks(ctx context.Context, arg db.ListRecentChecksParams) ([]db.Check, error)
 	ListMonitorsWithFailedNotifications(ctx context.Context) ([]int64, error)
 	GetSettings(ctx context.Context) (db.Setting, error)
@@ -53,7 +58,9 @@ type Store interface {
 	ListUnchangedCheckTimes(ctx context.Context, arg db.ListUnchangedCheckTimesParams) ([]string, error)
 	ListMonitorNotifications(ctx context.Context, monitorID sql.NullInt64) ([]db.Notification, error)
 	GetCurrentRecipe(ctx context.Context, monitorID int64) (db.Recipe, error)
-	UpdateSettings(ctx context.Context, arg db.UpdateSettingsParams) error
+	UpdateBudget(ctx context.Context, monthlyBudgetUsd float64) error
+	GetUser(ctx context.Context, id int64) (db.User, error)
+	UpdateUserNotifyURLs(ctx context.Context, arg db.UpdateUserNotifyURLsParams) error
 }
 
 // Notifier sends the settings page's test messages. [*notify.Notifier] is the real one; its error is redacted.
@@ -90,6 +97,10 @@ type Options struct {
 	PublicPort int
 	// UIHosts are more names or addresses the UI answers to on PublicPort, besides localhost and 127.0.0.1.
 	UIHosts []string
+	// PublicURL, when set, is where people open the app through a reverse proxy. The UI answers to its host too.
+	PublicURL *url.URL
+	// Login says who sends each request.
+	Login   *auth.Authenticator
 	Store   Store
 	Spend   Spender
 	Actions Actions
@@ -106,6 +117,8 @@ type Options struct {
 type Server struct {
 	publicPort    int
 	uiHosts       []string
+	publicURL     *url.URL
+	login         *auth.Authenticator
 	store         Store
 	spend         Spender
 	actions       Actions
@@ -122,6 +135,8 @@ func New(o Options) *Server {
 	return &Server{
 		publicPort:    o.PublicPort,
 		uiHosts:       o.UIHosts,
+		publicURL:     o.PublicURL,
+		login:         o.Login,
 		store:         o.Store,
 		spend:         o.Spend,
 		actions:       o.Actions,
@@ -138,40 +153,65 @@ func New(o Options) *Server {
 // maxBodyBytes is far above any form the UI sends.
 const maxBodyBytes = 64 << 10
 
-// Handler returns the app's routes behind the Host and cross-origin checks, with the security headers on every
+// route is a pattern of the mux and its handler.
+type route struct {
+	pattern string
+	handler http.HandlerFunc
+}
+
+// routes are the UI's routes. A route about one monitor, with {id} in its path, runs only for the person's own
+// monitor: Handler checks that for each of them.
+func (s *Server) routes() []route {
+	return []route{
+		{"GET /static/{path...}", serveStatic},
+		{"GET /{$}", s.dashboard},
+		{"GET /stream/dashboard", s.dashboardStream},
+		{"GET /monitors/new", s.newMonitor},
+		{"GET /monitors/{id}", s.monitorPage},
+		{"GET /monitors/{id}/screenshot", s.screenshot},
+		{"GET /stream/monitors/{id}", s.monitorStream},
+		{"GET /settings", s.settingsPage},
+		{"POST /settings", s.saveSettings},
+		{"POST /settings/test", s.sendTest},
+
+		{"POST /monitors", s.requireAI(s.create)},
+		{"POST /monitors/{id}/confirm", s.confirm},
+		{"POST /monitors/{id}/discard", s.action(Actions.Discard)},
+		{"POST /monitors/{id}/retry", s.requireAI(s.action(Actions.RetryExploration))},
+		{"POST /monitors/{id}/cancel", s.action(Actions.CancelExploration)},
+		{"POST /monitors/{id}/settings", s.updateMonitorSettings},
+		{"POST /monitors/{id}/check", s.action(Actions.CheckNow)},
+		{"POST /monitors/{id}/pause", s.action(Actions.Pause)},
+		{"POST /monitors/{id}/resume", s.action(Actions.Resume)},
+		{"POST /monitors/{id}/delete", s.action(Actions.Delete)},
+		{"POST /monitors/{id}/reexplore", s.requireAI(s.action(Actions.ReExplore))},
+		{"POST /monitors/{id}/condition", s.requireAI(s.editCondition)},
+
+		{"GET /auth/login", s.startLogin},
+		{"GET /auth/callback", s.finishLogin},
+		{"POST /auth/logout", s.logout},
+		{"GET /auth/logged-out", s.loggedOut},
+	}
+}
+
+// Handler returns the app's routes behind the Host, cross-origin and login checks, with the security headers on every
 // response.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /static/{path...}", serveStatic)
-	mux.HandleFunc("GET /{$}", s.dashboard)
-	mux.HandleFunc("GET /stream/dashboard", s.dashboardStream)
-	mux.HandleFunc("GET /monitors/new", s.newMonitor)
-	mux.HandleFunc("GET /monitors/{id}", s.monitorPage)
-	mux.HandleFunc("GET /monitors/{id}/screenshot", s.screenshot)
-	mux.HandleFunc("GET /stream/monitors/{id}", s.monitorStream)
-	mux.HandleFunc("GET /settings", s.settingsPage)
-	mux.HandleFunc("POST /settings", s.saveSettings)
-	mux.HandleFunc("POST /settings/test", s.sendTest)
-
-	mux.HandleFunc("POST /monitors", s.requireAI(s.create))
-	mux.HandleFunc("POST /monitors/{id}/confirm", s.confirm)
-	mux.HandleFunc("POST /monitors/{id}/discard", s.action(Actions.Discard))
-	mux.HandleFunc("POST /monitors/{id}/retry", s.requireAI(s.action(Actions.RetryExploration)))
-	mux.HandleFunc("POST /monitors/{id}/cancel", s.action(Actions.CancelExploration))
-	mux.HandleFunc("POST /monitors/{id}/settings", s.updateMonitorSettings)
-	mux.HandleFunc("POST /monitors/{id}/check", s.action(Actions.CheckNow))
-	mux.HandleFunc("POST /monitors/{id}/pause", s.action(Actions.Pause))
-	mux.HandleFunc("POST /monitors/{id}/resume", s.action(Actions.Resume))
-	mux.HandleFunc("POST /monitors/{id}/delete", s.action(Actions.Delete))
-	mux.HandleFunc("POST /monitors/{id}/reexplore", s.requireAI(s.action(Actions.ReExplore)))
-	mux.HandleFunc("POST /monitors/{id}/condition", s.requireAI(s.editCondition))
-
+	for _, r := range s.routes() {
+		h := r.handler
+		if strings.Contains(r.pattern, "{id}") {
+			h = s.owned(h)
+		}
+		mux.HandleFunc(r.pattern, h)
+	}
 	// CrossOriginProtection lets safe methods through and checks the rest.
 	return securityHeaders(
 		hostCheck(
 			s.publicPort,
 			s.uiHosts,
-			http.NewCrossOriginProtection().Handler(http.MaxBytesHandler(mux, maxBodyBytes)),
+			s.publicURL,
+			http.NewCrossOriginProtection().Handler(http.MaxBytesHandler(s.withLogin(mux), maxBodyBytes)),
 		),
 	)
 }

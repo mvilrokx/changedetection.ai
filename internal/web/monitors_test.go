@@ -108,7 +108,7 @@ func TestCreateSendsTheBrowserToTheNewMonitor(t *testing.T) {
 	if !strings.Contains(got, redirectTo("/monitors/5")) {
 		t.Errorf("POST /monitors sent %q, want a redirect to /monitors/5", got)
 	}
-	want := []string{`Create "Is it in stock?" "https://shop.example.com/item"`}
+	want := []string{`Create 1 "Is it in stock?" "https://shop.example.com/item"`}
 	if calls := e.actions.called(); !slices.Equal(calls, want) {
 		t.Errorf("service calls %v, want %v", calls, want)
 	}
@@ -157,7 +157,7 @@ func TestCreateRefusesAURLWhoseHostHasAPrivateAddress(t *testing.T) {
 	svc := monitor.New(e.store, events.New(), nil, nil, nil, noQueue{}, privateResolver{}, e.clock, nil)
 	h := New(Options{
 		PublicPort: 9999, Store: e.store.Q(), Spend: e.ledger, Actions: svc, Bus: e.bus, Health: e.health,
-		Clock: e.clock, ScreenshotDir: e.screenshots, Logger: testLogger(t),
+		Clock: e.clock, ScreenshotDir: e.screenshots, Logger: testLogger(t), Login: e.login,
 	}).Handler()
 	req := newRequest(
 		http.MethodPost,
@@ -670,6 +670,7 @@ func TestMonitorPagesShowPageDerivedTextOnlyEscaped(t *testing.T) {
 
 func TestConfirmStartsMonitoringWithTheEditedConditionAndInterval(t *testing.T) {
 	e := newEnv(t)
+	e.seedThrough(t, 5)
 	code, body := e.postForm(t, "/monitors/5/confirm", url.Values{"condition": {"a spot is free"}, "interval": {"45"}})
 	if code != http.StatusNoContent {
 		t.Errorf("POST /monitors/5/confirm: status %d (%s), want 204", code, body)
@@ -696,6 +697,7 @@ func TestConfirmShowsItsRefusalsInline(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newEnv(t)
+			e.seedThrough(t, 5)
 			e.actions.err = tt.err
 			code, got := e.postForm(t, "/monitors/5/confirm", url.Values{"condition": {"c"}, "interval": {tt.interval}})
 			if code != http.StatusOK {
@@ -711,6 +713,7 @@ func TestConfirmShowsItsRefusalsInline(t *testing.T) {
 
 func TestDiscardRetryAndCancelCallTheService(t *testing.T) {
 	e := newEnv(t)
+	e.seedThrough(t, 3)
 	for _, tt := range []struct{ path, call string }{
 		{"/monitors/3/discard", "Discard 3"},
 		{"/monitors/3/retry", "RetryExploration 3"},
@@ -737,6 +740,7 @@ func TestDiscardRetryAndCancelCallTheService(t *testing.T) {
 
 func TestMonitorSettingsAreValidatedAndSaved(t *testing.T) {
 	e := newEnv(t)
+	e.seedThrough(t, 5)
 	form := url.Values{
 		"interval": {"60"}, "notify_rule": {"any_change"}, "muted": {"on"},
 		"override_urls": {"ntfy://ntfy.sh/topic\r\n\r\n generic+https://example.com/hook \r\n"},
@@ -784,6 +788,7 @@ func TestMonitorSettingsAreValidatedAndSaved(t *testing.T) {
 
 func TestEditConditionShowsItsResultInline(t *testing.T) {
 	e := newEnv(t)
+	e.seedThrough(t, 5)
 	rec := e.do(t, http.MethodPost, "/monitors/5/condition", url.Values{"condition": {"  in stock \n"}})
 	got := patched(t, rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
 	doc := parse(t, got)
@@ -940,9 +945,9 @@ func TestMonitorStreamSendsTheBrowserToTheDashboardWhenTheMonitorIsGone(t *testi
 		t.Errorf("after the delete the stream sent %q, want a redirect to /", ev.html())
 	}
 
-	// A stream opened after the delete does the same.
-	if ev := e.openMonitorStream(t, id).next(t); !strings.Contains(ev.html(), redirectTo("/")) {
-		t.Errorf("a stream for a deleted monitor sent %q, want a redirect to /", ev.html())
+	// A stream opened after the delete finds no monitor of the person's, like any other route about one.
+	if rec := e.do(t, http.MethodGet, "/stream/monitors/"+itoa(id), nil); rec.Code != http.StatusNotFound {
+		t.Errorf("a stream for a deleted monitor: status %d, want 404", rec.Code)
 	}
 }
 
@@ -1032,6 +1037,7 @@ func TestScreenshotServesOnlyThisMonitorsFilesInTheScreenshotDirectory(t *testin
 
 func TestFormRefusalOfAnUnknownErrorIs500(t *testing.T) {
 	e := newEnv(t)
+	e.seedThrough(t, 5)
 	e.actions.err = errors.New("disk on fire")
 	code, _ := e.postForm(t, "/monitors/5/confirm", url.Values{"condition": {"c"}, "interval": {"30"}})
 	if code != http.StatusInternalServerError {

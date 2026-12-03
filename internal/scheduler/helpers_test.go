@@ -336,6 +336,7 @@ func (h *harness) waitJobs() {
 func (h *harness) addMonitor(site string, nextCheck time.Time) int64 {
 	h.t.Helper()
 	m, err := h.q.CreateMonitor(h.ctx, db.CreateMonitorParams{
+		OwnerID:  store.LocalUserID,
 		Question: "Is it in stock?", StartUrl: "https://" + site + "/", Site: site, CreatedAt: ts(t0),
 	})
 	if err != nil {

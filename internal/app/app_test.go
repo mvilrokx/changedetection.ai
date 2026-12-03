@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"changedetection/internal/auth"
 	"changedetection/internal/spend"
 )
 
@@ -28,7 +29,7 @@ func TestConfigFromEnvDefaults(t *testing.T) {
 	}
 	want := Config{
 		Port: 9999, PublicPort: 9999, DataDir: "/data", BrowserCDP: "browser:9223",
-		SandboxCIDR: netip.MustParsePrefix("172.30.0.0/24"),
+		SandboxCIDR: netip.MustParsePrefix("172.30.0.0/24"), Login: auth.Config{Mode: auth.ModeOff},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("ConfigFromEnv with nothing set = %+v, want %+v", cfg, want)
@@ -55,6 +56,7 @@ func TestConfigFromEnvReadsEverySetting(t *testing.T) {
 		SandboxCIDR: netip.MustParsePrefix("10.9.0.0/16"), APIKey: "sk-test",
 		MonitorAllowCIDRs: []netip.Prefix{netip.MustParsePrefix("172.30.0.0/24"), netip.MustParsePrefix("10.1.0.0/16")},
 		UIHosts:           []string{"192.168.1.50", "website-monitor"},
+		Login:             auth.Config{Mode: auth.ModeOff},
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("ConfigFromEnv = %+v, want %+v", cfg, want)

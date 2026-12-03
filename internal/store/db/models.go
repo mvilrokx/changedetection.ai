@@ -53,6 +53,7 @@ type Monitor struct {
 	IntervalReason            sql.NullString
 	CheckRequested            int64
 	ResumeStatus              sql.NullString
+	OwnerID                   int64
 }
 
 type Notification struct {
@@ -79,10 +80,15 @@ type Recipe struct {
 	RetiredAt        sql.NullString
 }
 
+type Session struct {
+	TokenHash string
+	UserID    int64
+	ExpiresAt string
+}
+
 type Setting struct {
-	ID                int64
-	DefaultNotifyUrls string
-	MonthlyBudgetUsd  float64
+	ID               int64
+	MonthlyBudgetUsd float64
 }
 
 type Spend struct {
@@ -104,4 +110,10 @@ type Step struct {
 	Seq     int64
 	At      string
 	Text    string
+}
+
+type User struct {
+	ID                int64
+	Email             sql.NullString
+	DefaultNotifyUrls string
 }

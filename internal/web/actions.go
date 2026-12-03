@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"changedetection/internal/auth"
 	"changedetection/internal/monitor"
 	"changedetection/internal/notify"
 	"changedetection/internal/spend"
@@ -61,7 +62,7 @@ func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "The form couldn't be read.", http.StatusBadRequest)
 		return
 	}
-	id, err := s.actions.Create(r.Context(), sig.Question, sig.URL)
+	id, err := s.actions.Create(r.Context(), auth.UserFrom(r.Context()).ID, sig.Question, sig.URL)
 	if err != nil {
 		s.formRefusal(w, r, "new-monitor-message", err)
 		return

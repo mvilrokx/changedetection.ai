@@ -23,8 +23,23 @@ const (
 	browserBannerText = "The browser isn't reachable"
 )
 
+// seedOne adds one monitor of the local user, which is monitor 1 in a new store.
+func (e *testEnv) seedOne(t *testing.T) int64 {
+	t.Helper()
+	return seed(t, e.store, seedMonitor{question: "Is it in stock?", status: "active", interval: 60})
+}
+
+// seedThrough adds monitors of the local user until monitor n exists, so a test can name it in a path.
+func (e *testEnv) seedThrough(t *testing.T, n int64) {
+	t.Helper()
+	for id := int64(0); id < n; {
+		id = e.seedOne(t)
+	}
+}
+
 func TestDashboardActionsCallTheServiceAndAnswer204(t *testing.T) {
 	e := newEnv(t)
+	e.seedOne(t)
 	for _, tt := range []struct{ path, call string }{
 		{"/monitors/1/check", "CheckNow 1"},
 		{"/monitors/1/pause", "Pause 1"},
@@ -45,6 +60,7 @@ func TestDashboardActionsCallTheServiceAndAnswer204(t *testing.T) {
 
 func TestActionErrorsAnswer4xxWithAShortMessage(t *testing.T) {
 	e := newEnv(t)
+	e.seedOne(t)
 	for _, tt := range []struct {
 		err  error
 		want int
@@ -94,16 +110,20 @@ func TestActionsAreNotGettable(t *testing.T) {
 
 func TestCreateAndEditConditionCallTheService(t *testing.T) {
 	e := newEnv(t)
+	id := e.seedOne(t)
 	e.actions.newID = 5
 	rec := e.doJSON(t, "/monitors", `{"question":"Is it in stock?","url":"https://shop.example.com/item"}`)
 	if rec.Code != http.StatusOK {
 		t.Errorf("POST /monitors: status %d, want 200 with the redirect event", rec.Code)
 	}
-	rec = e.do(t, http.MethodPost, "/monitors/5/condition", url.Values{"condition": {"in stock"}})
+	rec = e.do(t, http.MethodPost, "/monitors/"+itoa(id)+"/condition", url.Values{"condition": {"in stock"}})
 	if rec.Code != http.StatusOK {
-		t.Errorf("POST /monitors/5/condition: status %d, want 200 with its message", rec.Code)
+		t.Errorf("POST /monitors/%d/condition: status %d, want 200 with its message", id, rec.Code)
 	}
-	want := []string{`Create "Is it in stock?" "https://shop.example.com/item"`, `EditCondition 5 "in stock"`}
+	want := []string{
+		`Create 1 "Is it in stock?" "https://shop.example.com/item"`,
+		`EditCondition ` + itoa(id) + ` "in stock"`,
+	}
 	if calls := e.actions.called(); !slices.Equal(calls, want) {
 		t.Errorf("service calls %v, want %v", calls, want)
 	}
@@ -111,6 +131,7 @@ func TestCreateAndEditConditionCallTheService(t *testing.T) {
 
 func TestWithoutAnAPIKeyAIActionsAnswer409AndEveryPageShowsTheBanner(t *testing.T) {
 	e := newEnv(t)
+	e.seedOne(t)
 	e.health.aiEnabled = false
 
 	for _, path := range []string{"/", "/monitors/new", "/settings"} {

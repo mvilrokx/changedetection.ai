@@ -60,3 +60,7 @@ func migrate(ctx context.Context, sqlDB *sql.DB) error {
 func (s *Store) Q() *db.Queries { return s.q }
 
 func (s *Store) Close() error { return s.db.Close() }
+
+// LocalUserID is the user that acts when login is off. Everything made before users existed belongs to it, and the
+// first admin to log in takes it over.
+const LocalUserID int64 = 1

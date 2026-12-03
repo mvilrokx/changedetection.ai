@@ -130,7 +130,7 @@ func acceptMonitor(t *testing.T, h *harness, url, handle, question string) {
 func explore(ctx context.Context, t *testing.T, h *harness, url, question string) (int64, db.Monitor, db.Recipe) {
 	t.Helper()
 	q := h.store.Q()
-	id, err := h.svc.Create(ctx, question, url)
+	id, err := h.svc.Create(ctx, store.LocalUserID, question, url)
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}

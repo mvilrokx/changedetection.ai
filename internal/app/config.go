@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
 
+	"changedetection/internal/auth"
 	"changedetection/internal/proxy"
 )
 
@@ -31,6 +33,11 @@ type Config struct {
 	// UIHosts (UI_HOSTS) are more names or addresses that the UI answers to on PublicPort. An LXC install sets the
 	// container's own. localhost and 127.0.0.1 always work.
 	UIHosts []string
+	// PublicURL (PUBLIC_URL) is where people open the app through a reverse proxy, such as
+	// https://monitor.example.com. The UI answers to it, and alerts link to it. Login needs it.
+	PublicURL *url.URL
+	// Login is how people log in: LOGIN and the settings for its mode.
+	Login auth.Config
 }
 
 // hostName is a DNS name: dot-separated labels of letters, digits and inner hyphens.
@@ -69,12 +76,147 @@ func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	if cfg.UIHosts, err = uiHosts(getenv("UI_HOSTS")); err != nil {
 		return Config{}, err
 	}
+	if v := getenv("PUBLIC_URL"); v != "" {
+		if cfg.PublicURL, err = publicURL(v); err != nil {
+			return Config{}, err
+		}
+	}
+	if cfg.Login, err = loginConfig(getenv, cfg.PublicURL); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }
 
-// appURL is where alerts link to the app: the first of UI_HOSTS, which other devices such as a phone can reach, or
-// localhost without them.
+// defaultPorts are the ports browsers leave out of the Host header, by scheme. They are also the schemes PUBLIC_URL and
+// OIDC_ISSUER may have.
+var defaultPorts = map[string]string{"http": "80", "https": "443"}
+
+// publicURL reads PUBLIC_URL: a scheme and a host, with nothing after them. It drops the scheme's default port, as
+// browsers do in the Host header.
+func publicURL(v string) (*url.URL, error) {
+	u, err := url.Parse(strings.TrimSpace(v))
+	bad := func(why string) error {
+		return fmt.Errorf("PUBLIC_URL %q: %s; want an address such as https://monitor.example.com", v, why)
+	}
+	if err != nil {
+		return nil, bad(err.Error())
+	}
+	u.Scheme = strings.ToLower(u.Scheme)
+	switch {
+	case defaultPorts[u.Scheme] == "":
+		return nil, bad("it must start with https:// or http://")
+	case u.Hostname() == "":
+		return nil, bad("it has no host")
+	case u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "":
+		return nil, bad("the app must be at the root of its address, with nothing after the host")
+	}
+	host := strings.ToLower(u.Hostname())
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	if p := u.Port(); p != "" && p != defaultPorts[u.Scheme] {
+		host += ":" + p
+	}
+	return &url.URL{Scheme: u.Scheme, Host: host}, nil
+}
+
+// loginConfig reads LOGIN and the settings its mode needs. Any of them missing stops the app, since a login that is
+// half set up would leave the UI open.
+func loginConfig(getenv func(string) string, public *url.URL) (auth.Config, error) {
+	mode := auth.Mode(strings.ToLower(strings.TrimSpace(getenv("LOGIN"))))
+	switch mode {
+	case "", auth.ModeOff:
+		return auth.Config{Mode: auth.ModeOff}, nil
+	case auth.ModeHeader, auth.ModeOIDC:
+	default:
+		return auth.Config{}, fmt.Errorf("LOGIN %q: want off, header or oidc", mode)
+	}
+	if public == nil {
+		return auth.Config{}, fmt.Errorf("LOGIN=%s needs PUBLIC_URL, the address people open the app at", mode)
+	}
+	admins, err := adminEmails(getenv("ADMIN_EMAILS"))
+	if err != nil {
+		return auth.Config{}, err
+	}
+	if len(admins) == 0 {
+		return auth.Config{}, fmt.Errorf("LOGIN=%s needs ADMIN_EMAILS, the people who may change the budget", mode)
+	}
+	cfg := auth.Config{Mode: mode, PublicURL: public, AdminEmails: admins}
+	// values reads the settings keys name, which must all be set, in order.
+	values := func(keys ...string) ([]string, error) {
+		vs := make([]string, len(keys))
+		for i, key := range keys {
+			if vs[i] = strings.TrimSpace(getenv(key)); vs[i] == "" {
+				return nil, fmt.Errorf("LOGIN=%s needs %s", mode, key)
+			}
+		}
+		return vs, nil
+	}
+	var vs []string
+	if mode == auth.ModeHeader {
+		if vs, err = values("LOGIN_EMAIL_HEADER", "TRUSTED_PROXIES"); err != nil {
+			return auth.Config{}, err
+		}
+		cfg.EmailHeader = vs[0]
+		cfg.TrustedProxies, err = trustedProxies(vs[1])
+		return cfg, err
+	}
+	if vs, err = values("OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET"); err != nil {
+		return auth.Config{}, err
+	}
+	cfg.Issuer, cfg.ClientID, cfg.ClientSecret = vs[0], vs[1], vs[2]
+	if u, err := url.Parse(cfg.Issuer); err != nil || defaultPorts[u.Scheme] == "" || u.Host == "" {
+		return auth.Config{}, fmt.Errorf("OIDC_ISSUER %q: want the login server's address, such as "+
+			"https://auth.example.com", cfg.Issuer)
+	}
+	return cfg, nil
+}
+
+// adminEmails reads ADMIN_EMAILS: email addresses, separated by commas.
+func adminEmails(list string) ([]string, error) {
+	var out []string
+	for e := range strings.SplitSeq(list, ",") {
+		if strings.TrimSpace(e) == "" {
+			continue
+		}
+		email, ok := auth.NormalEmail(e)
+		if !ok {
+			return nil, fmt.Errorf("ADMIN_EMAILS %q: want email addresses, separated by commas", e)
+		}
+		out = append(out, email)
+	}
+	return out, nil
+}
+
+// trustedProxies reads TRUSTED_PROXIES: addresses or ranges, separated by commas.
+func trustedProxies(list string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for part := range strings.SplitSeq(list, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if addr, err := netip.ParseAddr(part); err == nil {
+			addr = addr.Unmap()
+			out = append(out, netip.PrefixFrom(addr, addr.BitLen()))
+			continue
+		}
+		prefix, err := netip.ParsePrefix(part)
+		if err != nil {
+			return nil, fmt.Errorf("TRUSTED_PROXIES %q: want IP addresses or ranges, such as 192.168.1.10 or "+
+				"10.0.0.0/24, separated by commas", part)
+		}
+		out = append(out, prefix.Masked())
+	}
+	return out, nil
+}
+
+// appURL is where alerts link to the app: PUBLIC_URL when it is set. Otherwise it is the first of UI_HOSTS, which
+// other devices such as a phone can reach, or localhost without them.
 func appURL(cfg Config) string {
+	if cfg.PublicURL != nil {
+		return cfg.PublicURL.String()
+	}
 	host := "localhost"
 	if len(cfg.UIHosts) > 0 {
 		host = cfg.UIHosts[0]

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"changedetection/internal/auth"
 	"changedetection/internal/store/db"
 	"changedetection/internal/web/components"
 
@@ -36,7 +37,10 @@ func (s *Server) pageError(w http.ResponseWriter, r *http.Request, what string, 
 
 func (s *Server) page(r *http.Request, title string, nav components.NavItem) (components.Page, error) {
 	banners, err := s.banners(r.Context())
-	return components.Page{Title: title, Nav: nav, Banners: banners, Theme: theme(r)}, err
+	return components.Page{
+		Title: title, Nav: nav, Banners: banners, Theme: theme(r), Account: auth.UserFrom(r.Context()).Email,
+		CanLogOut: s.login.Mode() == auth.ModeOIDC,
+	}, err
 }
 
 // theme is the theme the person picked, from its cookie: "light", "dark", or empty for the device's setting. The
@@ -67,17 +71,21 @@ func (s *Server) banners(ctx context.Context) ([]components.Banner, error) {
 	if err != nil {
 		return nil, err
 	}
+	raise, more := "To carry on now, raise the budget in Settings.", "If you need more, raise the budget in Settings."
+	if !auth.UserFrom(ctx).Admin {
+		raise, more = "To carry on now, ask an admin to raise the budget.", "If you need more, ask an admin to raise it."
+	}
 	switch {
 	case spent >= budget:
 		banners = append(banners, components.Banner{Danger: true, Text: fmt.Sprintf(
 			"This month's AI budget is used up: %s of %s. AI work, such as new questions and repairs, waits until "+
-				"next month. Routine checks carry on. To carry on now, raise the budget in Settings.",
-			money(spent), money(budget))})
+				"next month. Routine checks carry on. %s",
+			money(spent), money(budget), raise)})
 	case spent >= budgetWarnShare*budget:
 		banners = append(banners, components.Banner{Text: fmt.Sprintf(
 			"AI spend this month is %s of the %s budget. At the budget, AI work stops until next month, and "+
-				"routine checks carry on. If you need more, raise the budget in Settings.",
-			money(spent), money(budget))})
+				"routine checks carry on. %s",
+			money(spent), money(budget), more)})
 	}
 	return banners, nil
 }
@@ -101,8 +109,9 @@ type monitorSet struct {
 	notifyFailed map[int64]bool
 }
 
+// loadMonitors loads the monitors of the person in ctx.
 func (s *Server) loadMonitors(ctx context.Context) (monitorSet, error) {
-	monitors, err := s.store.ListMonitors(ctx)
+	monitors, err := s.store.ListOwnedMonitors(ctx, auth.UserFrom(ctx).ID)
 	if err != nil {
 		return monitorSet{}, fmt.Errorf("list the monitors: %w", err)
 	}

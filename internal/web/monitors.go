@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"changedetection/internal/auth"
 	"changedetection/internal/store/db"
 	"changedetection/internal/web/components"
 )
@@ -48,8 +49,9 @@ func (s *Server) monitorPage(w http.ResponseWriter, r *http.Request) {
 
 var errMonitorGone = errors.New("web: the monitor doesn't exist")
 
+// loadMonitorView loads monitor id, when it belongs to the person in ctx.
 func (s *Server) loadMonitorView(ctx context.Context, id int64) (components.MonitorView, error) {
-	m, err := s.store.GetMonitor(ctx, id)
+	m, err := s.store.GetOwnedMonitor(ctx, db.GetOwnedMonitorParams{ID: id, OwnerID: auth.UserFrom(ctx).ID})
 	if errors.Is(err, sql.ErrNoRows) {
 		return components.MonitorView{}, errMonitorGone
 	}

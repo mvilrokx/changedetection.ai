@@ -10,26 +10,21 @@ import (
 )
 
 const getSettings = `-- name: GetSettings :one
-SELECT id, default_notify_urls, monthly_budget_usd FROM settings WHERE id = 1
+SELECT id, monthly_budget_usd FROM settings WHERE id = 1
 `
 
 func (q *Queries) GetSettings(ctx context.Context) (Setting, error) {
 	row := q.db.QueryRowContext(ctx, getSettings)
 	var i Setting
-	err := row.Scan(&i.ID, &i.DefaultNotifyUrls, &i.MonthlyBudgetUsd)
+	err := row.Scan(&i.ID, &i.MonthlyBudgetUsd)
 	return i, err
 }
 
-const updateSettings = `-- name: UpdateSettings :exec
-UPDATE settings SET default_notify_urls = ?, monthly_budget_usd = ? WHERE id = 1
+const updateBudget = `-- name: UpdateBudget :exec
+UPDATE settings SET monthly_budget_usd = ? WHERE id = 1
 `
 
-type UpdateSettingsParams struct {
-	DefaultNotifyUrls string
-	MonthlyBudgetUsd  float64
-}
-
-func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) error {
-	_, err := q.db.ExecContext(ctx, updateSettings, arg.DefaultNotifyUrls, arg.MonthlyBudgetUsd)
+func (q *Queries) UpdateBudget(ctx context.Context, monthlyBudgetUsd float64) error {
+	_, err := q.db.ExecContext(ctx, updateBudget, monthlyBudgetUsd)
 	return err
 }

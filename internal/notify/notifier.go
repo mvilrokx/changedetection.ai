@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -43,6 +44,8 @@ type Notifier struct {
 	clock  Clock
 	// appURL is where the UI answers, such as http://192.168.1.50:9999. A monitor's notification links to it.
 	appURL string
+	// admins are the emails of the people who get the budget notifications, with the local user.
+	admins []string
 
 	// deliverMu stops a slow DeliverDue and the next one from both sending the same notification.
 	deliverMu sync.Mutex
@@ -56,8 +59,11 @@ func New(
 	ledger *spend.Ledger,
 	clock Clock,
 	appURL string,
+	admins []string,
 ) *Notifier {
-	return &Notifier{store: st, bus: bus, sender: sender, gate: gate, ledger: ledger, clock: clock, appURL: appURL}
+	return &Notifier{
+		store: st, bus: bus, sender: sender, gate: gate, ledger: ledger, clock: clock, appURL: appURL, admins: admins,
+	}
 }
 
 // DeliverDue sends every pending notification that is due and records the outcome on it. A failed delivery is
@@ -72,15 +78,8 @@ func (n *Notifier) DeliverDue(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("notify: list the due notifications: %w", err)
 	}
-	if len(due) == 0 {
-		return nil
-	}
-	settings, err := q.GetSettings(ctx)
-	if err != nil {
-		return fmt.Errorf("notify: read the default notification URLs: %w", err)
-	}
 	for _, row := range due {
-		targets, msg, err := n.prepare(ctx, row, settings.DefaultNotifyUrls)
+		targets, msg, err := n.prepare(ctx, row)
 		if err != nil {
 			return err
 		}
@@ -93,14 +92,16 @@ func (n *Notifier) DeliverDue(ctx context.Context) error {
 }
 
 // prepare returns where row goes and what it says. The targets are the monitor's override URLs when it has them, and
-// the defaults otherwise. A monitor's notification links to its page and to the monitor in the app. A budget
-// notification belongs to no monitor, so it goes to the defaults and links to nothing.
-func (n *Notifier) prepare(ctx context.Context, row db.Notification, defaults string) ([]string, Message, error) {
+// its owner's defaults otherwise. A monitor's notification links to its page and to the monitor in the app. A budget
+// notification belongs to no monitor, so it goes to the admins and links to nothing.
+func (n *Notifier) prepare(ctx context.Context, row db.Notification) ([]string, Message, error) {
 	msg := Message{Title: row.Title, Body: row.Message}
+	q := n.store.Q()
 	if !row.MonitorID.Valid {
-		return SplitURLs(defaults), msg, nil
+		targets, err := n.adminTargets(ctx)
+		return targets, msg, err
 	}
-	m, err := n.store.Q().GetMonitor(ctx, row.MonitorID.Int64)
+	m, err := q.GetMonitor(ctx, row.MonitorID.Int64)
 	if err != nil {
 		return nil, Message{}, fmt.Errorf("notify: read monitor %d for notification %d: %w",
 			row.MonitorID.Int64, row.ID, err)
@@ -112,7 +113,32 @@ func (n *Notifier) prepare(ctx context.Context, row db.Notification, defaults st
 	if m.NotifyOverrideUrls.Valid {
 		return SplitURLs(m.NotifyOverrideUrls.String), msg, nil
 	}
-	return SplitURLs(defaults), msg, nil
+	owner, err := q.GetUser(ctx, m.OwnerID)
+	if err != nil {
+		return nil, Message{}, fmt.Errorf("notify: read the owner of monitor %d: %w", m.ID, err)
+	}
+	return SplitURLs(owner.DefaultNotifyUrls), msg, nil
+}
+
+// adminTargets are the default URLs of the admins and the local user, each once. The local user stands for whoever
+// set the app up: before anyone logs in, it is the only one who can get them.
+func (n *Notifier) adminTargets(ctx context.Context) ([]string, error) {
+	users, err := n.store.Q().ListUsers(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("notify: list the users: %w", err)
+	}
+	var targets []string
+	for _, u := range users {
+		if u.ID != store.LocalUserID && !slices.Contains(n.admins, u.Email.String) {
+			continue
+		}
+		for _, url := range SplitURLs(u.DefaultNotifyUrls) {
+			if !slices.Contains(targets, url) {
+				targets = append(targets, url)
+			}
+		}
+	}
+	return targets, nil
 }
 
 // deliver sends row to every target and returns the row's new delivery state. A failure on any target retries the

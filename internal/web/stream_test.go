@@ -124,7 +124,8 @@ func openStreamAt(t *testing.T, baseURL string) *streamClient {
 	return openStreamURL(t, baseURL+"/stream/dashboard")
 }
 
-func openStreamURL(t *testing.T, streamURL string) *streamClient {
+// openStreamURL opens the stream at streamURL. Each of with may change the request first.
+func openStreamURL(t *testing.T, streamURL string, with ...func(*http.Request)) *streamClient {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, streamURL, nil)
@@ -132,6 +133,9 @@ func openStreamURL(t *testing.T, streamURL string) *streamClient {
 		t.Fatal(err)
 	}
 	req.Host = testHost
+	for _, f := range with {
+		f(req)
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("open the stream: %v", err)

@@ -9,6 +9,12 @@ type Page struct {
 	Banners []Banner
 	// Theme is "light" or "dark" when the person picked one on the settings page. Empty follows the device's setting.
 	Theme string
+	// Account is the email of the person logged in, or empty with login off. CanLogOut is set when the app can log
+	// them out, which it can't when a login proxy logs them in.
+	Account   string
+	CanLogOut bool
+	// Bare leaves out the navigation, for the pages about logging in.
+	Bare bool
 }
 
 // ThemeCookie holds the theme picked on the settings page. The page sets it, and the server reads it to render the
@@ -36,7 +42,7 @@ type Banner struct {
 // Datastar drops the body of a response that isn't 200, so the message is chosen here by status. It is an expression,
 // so it holds only our own text.
 const toastExpr = `$_toast = evt.detail.type == 'error'` +
-	` ? ({'404': 'That monitor doesn’t exist any more.', '409': 'That isn’t possible in the monitor’s current status.'}[evt.detail.argsRaw.status]` +
+	` ? ({'401': 'You’re logged out. Reload the page to log in again.', '404': 'That monitor doesn’t exist any more.', '409': 'That isn’t possible in the monitor’s current status.'}[evt.detail.argsRaw.status]` +
 	` || 'Something went wrong (HTTP ' + evt.detail.argsRaw.status + '). The app’s log has the details.')` +
 	` : evt.detail.type == 'started' ? '' : $_toast`
 
@@ -63,21 +69,9 @@ templ Layout(p Page) {
 			<header class="top">
 				<div class="wrap">
 					<a class="brand" href="/"><span class="mark" aria-hidden="true"></span>Website monitor</a>
-					<nav class="nav" aria-label="Main">
-						@navLink("/", "All questions", p.Nav == NavDashboard)
-						@navLink("/settings", "Settings", p.Nav == NavSettings)
-					</nav>
-					// Asking a question is the dashboard's main action; elsewhere the page has its own.
-					<a
-						class={ "btn", templ.KV("btn-primary", p.Nav == NavDashboard) }
-						href="/monitors/new"
-						if p.Nav == NavNewMonitor {
-							aria-current="page"
-						}
-					>
-						@icon("plus")
-						Ask a question
-					</a>
+					if !p.Bare {
+						@nav(p)
+					}
 				</div>
 			</header>
 			@Banners(p.Banners)
@@ -93,6 +87,52 @@ templ Layout(p Page) {
 			</main>
 		</body>
 	</html>
+}
+
+// nav is the header's navigation, the main action and, with login on, who is logged in.
+templ nav(p Page) {
+	<nav class="nav" aria-label="Main">
+		@navLink("/", "All questions", p.Nav == NavDashboard)
+		@navLink("/settings", "Settings", p.Nav == NavSettings)
+	</nav>
+	// Asking a question is the dashboard's main action; elsewhere the page has its own.
+	<a
+		class={ "btn", templ.KV("btn-primary", p.Nav == NavDashboard) }
+		href="/monitors/new"
+		if p.Nav == NavNewMonitor {
+			aria-current="page"
+		}
+	>
+		@icon("plus")
+		Ask a question
+	</a>
+	if p.Account != "" {
+		@accountMenu(p)
+	}
+}
+
+// accountMenu says who is logged in and, when the app can, lets them log out. Log out is a plain form, so the browser
+// leaves the page.
+templ accountMenu(p Page) {
+	@Menu() {
+		<summary class="btn account" aria-labelledby="account-label account-email">
+			@icon("user")
+			<span id="account-label" class="sr">Account:</span>
+			<span id="account-email" class="who">{ p.Account }</span>
+		</summary>
+		<div class="menu-list">
+			<p class="menu-note">
+				Logged in as
+				<strong>{ p.Account }</strong>
+			</p>
+			if p.CanLogOut {
+				<hr/>
+				<form method="post" action="/auth/logout">
+					<button type="submit">Log out</button>
+				</form>
+			}
+		</div>
+	}
 }
 
 templ navLink(href templ.SafeURL, label string, current bool) {
