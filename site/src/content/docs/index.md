@@ -1,8 +1,9 @@
 ---
-title: AI website monitor
+title: Overview
 description: A self-hosted app that watches web pages for you. Ask a question in plain words, and get an alert when the answer changes.
 template: splash
 hero:
+  title: AI website monitor
   tagline: Ask a question about a web page in plain words. Claude finds the answer once, and then the app checks it on a schedule, without AI.
   actions:
     - text: Install on Proxmox

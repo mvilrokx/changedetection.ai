@@ -22,3 +22,8 @@
 :root[data-theme='dark'] .sl-markdown-content img[src*='-light.'] {
   display: none;
 }
+
+/* The home page is a splash page, as wide as the window. Its text keeps a readable line length. */
+[data-has-hero] .sl-markdown-content {
+  max-width: 46rem;
+}
