@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"changedetection/internal/auth"
 	"changedetection/internal/events"
 	"changedetection/internal/notify"
 	"changedetection/internal/spend"
@@ -123,8 +125,8 @@ func (f *fakeActions) EditCondition(_ context.Context, id int64, condition strin
 	return f.record("EditCondition %d %q", id, condition)
 }
 
-func (f *fakeActions) Create(_ context.Context, question, rawURL string) (int64, error) {
-	return f.newID, f.record("Create %q %q", question, rawURL)
+func (f *fakeActions) Create(_ context.Context, ownerID int64, question, rawURL string) (int64, error) {
+	return f.newID, f.record("Create %d %q %q", ownerID, question, rawURL)
 }
 
 func (f *fakeActions) Confirm(_ context.Context, id int64, condition string, intervalMinutes int) error {
@@ -204,7 +206,10 @@ func (f *fakeSender) sent() []string {
 }
 
 type testEnv struct {
-	server      *Server
+	server *Server
+	login  *auth.Authenticator
+	// email, when set, is sent in the Remote-Email header, as a login proxy does.
+	email       string
 	handler     http.Handler
 	store       *store.Store
 	actions     *fakeActions
@@ -219,6 +224,35 @@ type testEnv struct {
 }
 
 func newEnv(t *testing.T) *testEnv {
+	t.Helper()
+	return newEnvWith(t, auth.Config{Mode: auth.ModeOff})
+}
+
+// The login settings of the tests with login on. httptest's requests come from 192.0.2.1, the trusted proxy.
+const (
+	adminEmail = "admin@example.com"
+	annEmail   = "ann@example.com"
+	publicHost = "monitor.example.com"
+)
+
+func headerLogin(t *testing.T) auth.Config {
+	t.Helper()
+	return auth.Config{
+		Mode: auth.ModeHeader, PublicURL: &url.URL{Scheme: "https", Host: publicHost},
+		AdminEmails: []string{adminEmail}, EmailHeader: "Remote-Email",
+		TrustedProxies: []netip.Prefix{netip.MustParsePrefix("192.0.2.1/32")},
+	}
+}
+
+func oidcLogin(t *testing.T) auth.Config {
+	t.Helper()
+	return auth.Config{
+		Mode: auth.ModeOIDC, PublicURL: &url.URL{Scheme: "https", Host: publicHost},
+		AdminEmails: []string{adminEmail}, Issuer: "http://127.0.0.1:1", ClientID: "monitor", ClientSecret: "secret",
+	}
+}
+
+func newEnvWith(t *testing.T, login auth.Config) *testEnv {
 	t.Helper()
 	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "monitor.db"))
 	if err != nil {
@@ -237,14 +271,16 @@ func newEnv(t *testing.T) *testEnv {
 	}
 	sender := &fakeSender{}
 	release := &fakeRelease{version: "v0.2.2"}
-	notifier := notify.New(st, bus.Bus, sender, spend.NewGate(ledger, clock.Now), ledger, clock, "")
+	notifier := notify.New(st, bus.Bus, sender, spend.NewGate(ledger, clock.Now), ledger, clock, "", nil)
+	authn := auth.New(login, st.Q(), http.DefaultClient, clock.Now, testLogger(t))
 	s := New(Options{
-		PublicPort: 9999, Store: st.Q(), Spend: ledger, Actions: actions, Bus: bus, Health: health, Clock: clock,
-		ScreenshotDir: screenshots, Notifier: notifier, Logger: testLogger(t), Release: release,
+		PublicPort: 9999, PublicURL: login.PublicURL, Store: st.Q(), Spend: ledger, Actions: actions, Bus: bus,
+		Health: health, Clock: clock, ScreenshotDir: screenshots, Notifier: notifier, Logger: testLogger(t),
+		Release: release, Login: authn,
 	})
 	return &testEnv{
-		server: s, handler: s.Handler(), store: st, actions: actions, clock: clock, bus: bus, health: health,
-		ledger: ledger, screenshots: screenshots, sender: sender, release: release,
+		server: s, login: authn, handler: s.Handler(), store: st, actions: actions, clock: clock, bus: bus,
+		health: health, ledger: ledger, screenshots: screenshots, sender: sender, release: release,
 	}
 }
 
@@ -255,6 +291,7 @@ func (e *testEnv) doJSON(t *testing.T, path, body string) *httptest.ResponseReco
 	req.Host = testHost
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	e.identify(req)
 	rec := httptest.NewRecorder()
 	e.handler.ServeHTTP(rec, req)
 	return rec
@@ -275,9 +312,17 @@ func (e *testEnv) do(t *testing.T, method, path string, form url.Values) *httpte
 	if method == http.MethodPost {
 		req.Header.Set("Sec-Fetch-Site", "same-origin")
 	}
+	e.identify(req)
 	rec := httptest.NewRecorder()
 	e.handler.ServeHTTP(rec, req)
 	return rec
+}
+
+// identify names e.email in the login proxy's header.
+func (e *testEnv) identify(req *http.Request) {
+	if e.email != "" {
+		req.Header.Set("Remote-Email", e.email)
+	}
 }
 
 // seedMonitor describes a monitor to add to the store.
@@ -295,6 +340,8 @@ type seedMonitor struct {
 	// nextCheckIn is how long after the seed time the next check is due; 0 leaves it unset.
 	nextCheckIn         time.Duration
 	failedNotifications bool
+	// owner is the user the monitor belongs to; 0 means the local user.
+	owner int64
 }
 
 func ts(t time.Time) string { return t.UTC().Format(time.RFC3339) }
@@ -315,7 +362,11 @@ func seedAt(t *testing.T, st *store.Store, now time.Time, m seedMonitor) int64 {
 	if m.url == "" {
 		m.url, m.site = "https://shop.example.com/item", "example.com"
 	}
+	if m.owner == 0 {
+		m.owner = store.LocalUserID
+	}
 	mon, err := q.CreateMonitor(ctx, db.CreateMonitorParams{
+		OwnerID:  m.owner,
 		Question: m.question, StartUrl: m.url, Site: m.site, CreatedAt: ts(now.Add(-48 * time.Hour)),
 	})
 	if err != nil {

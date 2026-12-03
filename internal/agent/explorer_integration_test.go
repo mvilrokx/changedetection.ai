@@ -62,6 +62,7 @@ func openLiveStore(t *testing.T) liveStore {
 	t.Cleanup(func() { s.Close() })
 	now := time.Now().UTC().Format(time.RFC3339)
 	m, err := s.Q().CreateMonitor(t.Context(), db.CreateMonitorParams{
+		OwnerID:  store.LocalUserID,
 		Question: "Can the Test Switch be bought right now?", StartUrl: productPage, Site: "testpages", CreatedAt: now,
 	})
 	if err != nil {

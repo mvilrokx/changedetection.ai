@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"changedetection/internal/spend"
+	"changedetection/internal/store"
 	"changedetection/internal/store/db"
 
 	"golang.org/x/net/html"
@@ -19,13 +20,32 @@ const (
 	secretURL = "generic+https://hooks.example.com/services/T000/SECRETTOKEN123"
 )
 
+// saveSettings stores the local user's default URLs and the budget.
 func (e *testEnv) saveSettings(t *testing.T, urls string, budget float64) {
 	t.Helper()
-	if err := e.store.Q().UpdateSettings(t.Context(), db.UpdateSettingsParams{
-		DefaultNotifyUrls: urls, MonthlyBudgetUsd: budget,
+	e.saveURLs(t, store.LocalUserID, urls)
+	if err := e.store.Q().UpdateBudget(t.Context(), budget); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (e *testEnv) saveURLs(t *testing.T, userID int64, urls string) {
+	t.Helper()
+	if err := e.store.Q().UpdateUserNotifyURLs(t.Context(), db.UpdateUserNotifyURLsParams{
+		DefaultNotifyUrls: urls, ID: userID,
 	}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// urls are the user's saved default URLs.
+func (e *testEnv) urls(t *testing.T, userID int64) string {
+	t.Helper()
+	u, err := e.store.Q().GetUser(t.Context(), userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u.DefaultNotifyUrls
 }
 
 func (e *testEnv) settings(t *testing.T) db.Setting {
@@ -101,8 +121,8 @@ func TestSettingsRefusesAnInvalidURLAndSavesValidOnes(t *testing.T) {
 		!strings.Contains(text(msg), "Line 2") {
 		t.Errorf("an invalid URL: status %d, patched %q; want a message naming line 2", code, got)
 	}
-	if s := e.settings(t); s.DefaultNotifyUrls != "" {
-		t.Errorf("an invalid URL was saved: %q", s.DefaultNotifyUrls)
+	if urls := e.urls(t, store.LocalUserID); urls != "" {
+		t.Errorf("an invalid URL was saved: %q", urls)
 	}
 
 	_, got = e.postForm(
@@ -114,8 +134,9 @@ func TestSettingsRefusesAnInvalidURLAndSavesValidOnes(t *testing.T) {
 	if msg := element(doc, "app-settings-message"); msg == nil || !strings.Contains(text(msg), "Saved.") {
 		t.Errorf("valid settings: patched %q, want Saved.", got)
 	}
-	if s := e.settings(t); s.DefaultNotifyUrls != ntfyURL+"\n"+secretURL || s.MonthlyBudgetUsd != 12.5 {
-		t.Errorf("saved %q and $%v, want the two URLs and $12.50", s.DefaultNotifyUrls, s.MonthlyBudgetUsd)
+	if urls, s := e.urls(t, store.LocalUserID), e.settings(t); urls != ntfyURL+"\n"+secretURL ||
+		s.MonthlyBudgetUsd != 12.5 {
+		t.Errorf("saved %q and $%v, want the two URLs and $12.50", urls, s.MonthlyBudgetUsd)
 	}
 	// The test buttons follow the saved URLs.
 	if tests := element(doc, "notify-tests"); tests == nil || !strings.Contains(text(tests), "hooks.example.com/***") {

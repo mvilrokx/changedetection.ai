@@ -10,7 +10,6 @@ import (
 
 	"changedetection/internal/events"
 	"changedetection/internal/store"
-	"changedetection/internal/store/db"
 )
 
 var december = time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
@@ -26,15 +25,8 @@ func newGate(t *testing.T) (*Gate, *Ledger, *store.Store, *clock) {
 
 func setBudget(t *testing.T, s *store.Store, usd float64) {
 	t.Helper()
-	ctx := context.Background()
-	cur, err := s.Q().GetSettings(ctx)
-	if err != nil {
-		t.Fatalf("GetSettings: %v", err)
-	}
-	if err := s.Q().UpdateSettings(ctx, db.UpdateSettingsParams{
-		DefaultNotifyUrls: cur.DefaultNotifyUrls, MonthlyBudgetUsd: usd,
-	}); err != nil {
-		t.Fatalf("UpdateSettings: %v", err)
+	if err := s.Q().UpdateBudget(context.Background(), usd); err != nil {
+		t.Fatalf("UpdateBudget: %v", err)
 	}
 }
 

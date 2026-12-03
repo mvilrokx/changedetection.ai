@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"strconv"
 	"strings"
 )
@@ -39,13 +40,19 @@ func (l *filterListener) Accept() (net.Conn, error) {
 }
 
 // hostCheck refuses requests for any Host but the app's own. That way, a web page can't reach the app through a DNS
-// name that it rebinds to 127.0.0.1.
-func hostCheck(publicPort int, uiHosts []string, next http.Handler) http.Handler {
+// name that it rebinds to 127.0.0.1. Behind a reverse proxy, the Host is the public URL's. Browsers leave the port
+// out of it when the port is the scheme's default.
+func hostCheck(publicPort int, uiHosts []string, publicURL *url.URL, next http.Handler) http.Handler {
 	port := strconv.Itoa(publicPort)
 	var names []string
 	allowed := map[string]bool{}
 	for _, h := range append([]string{"localhost", "127.0.0.1"}, uiHosts...) {
 		name := net.JoinHostPort(h, port)
+		names = append(names, name)
+		allowed[name] = true
+	}
+	if publicURL != nil {
+		name := strings.ToLower(publicURL.Host)
 		names = append(names, name)
 		allowed[name] = true
 	}

@@ -88,7 +88,7 @@ func (s *Server) sendDashboard(ctx context.Context, sse *datastar.ServerSentEven
 }
 
 // sendChange re-renders the summary and monitorID's row. A monitor that is new to this stream, or gone, changes the
-// list itself, so the whole list is sent and known updated.
+// list itself, so the whole list is sent and known updated. Someone else's monitor changes only the shared spend.
 func (s *Server) sendChange(
 	ctx context.Context,
 	sse *datastar.ServerSentEventGenerator,
@@ -107,6 +107,9 @@ func (s *Server) sendChange(
 		return patch(ctx, sse, components.SummaryBar(summary))
 	}
 	m, exists := set.find(monitorID)
+	if !exists && !known[monitorID] {
+		return patch(ctx, sse, components.SummaryBar(summary))
+	}
 	if !exists || !known[monitorID] {
 		return s.sendRows(ctx, sse, set, summary, known)
 	}

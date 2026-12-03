@@ -42,9 +42,9 @@ const (
 	userReason = "requested by the user"
 )
 
-// Create stores a new monitor and queues its exploration. The URL's host must resolve to public addresses only; the
+// Create stores a new monitor for its owner and queues its exploration. The URL's host must resolve to public addresses only; the
 // proxy checks every connection again, but refusing here tells the person why at once.
-func (s *Service) Create(ctx context.Context, question, rawURL string) (int64, error) {
+func (s *Service) Create(ctx context.Context, ownerID int64, question, rawURL string) (int64, error) {
 	question = strings.TrimSpace(question)
 	if question == "" {
 		return 0, ErrEmptyQuestion
@@ -58,6 +58,7 @@ func (s *Service) Create(ctx context.Context, question, rawURL string) (int64, e
 		return 0, err
 	}
 	m, err := s.store.Q().CreateMonitor(ctx, db.CreateMonitorParams{
+		OwnerID:  ownerID,
 		Question: question, StartUrl: rawURL, Site: site.Domain, CreatedAt: ts(s.clock.Now()),
 	})
 	if err != nil {

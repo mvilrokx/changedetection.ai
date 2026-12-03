@@ -24,6 +24,8 @@ const (
 	// appURL is where the app's UI answers, which alerts link to.
 	appURL      = "http://192.168.1.50:9999"
 	goldProPage = "https://firewalla.com/products/gold-pro"
+	// adminEmail is the one email in ADMIN_EMAILS.
+	adminEmail = "admin@example.com"
 )
 
 func itoa(id int64) string { return strconv.FormatInt(id, 10) }
@@ -85,7 +87,8 @@ func (h *harness) open() {
 	h.t.Cleanup(unsubscribe)
 	h.events = ch
 	h.ledger = spend.NewLedger(st, h.clock.Now, h.bus, slog.New(slog.NewTextHandler(h.t.Output(), nil)))
-	h.n = New(st, h.bus, h.sender, spend.NewGate(h.ledger, h.clock.Now), h.ledger, h.clock, appURL)
+	h.n = New(st, h.bus, h.sender, spend.NewGate(h.ledger, h.clock.Now), h.ledger, h.clock, appURL,
+		[]string{adminEmail})
 }
 
 func (h *harness) restart() {
@@ -96,21 +99,44 @@ func (h *harness) restart() {
 	h.open()
 }
 
+// setDefaults sets the local user's default URLs. The local user owns createMonitor's monitors.
 func (h *harness) setDefaults(urls string) {
 	h.t.Helper()
-	if err := h.store.Q().UpdateSettings(context.Background(), db.UpdateSettingsParams{
-		DefaultNotifyUrls: urls, MonthlyBudgetUsd: 10,
+	h.setUserDefaults(store.LocalUserID, urls)
+}
+
+func (h *harness) setUserDefaults(userID int64, urls string) {
+	h.t.Helper()
+	if err := h.store.Q().UpdateUserNotifyURLs(context.Background(), db.UpdateUserNotifyURLsParams{
+		DefaultNotifyUrls: urls, ID: userID,
 	}); err != nil {
-		h.t.Fatalf("UpdateSettings: %v", err)
+		h.t.Fatalf("UpdateUserNotifyURLs: %v", err)
 	}
 }
 
-// createMonitor adds a monitor whose override URLs are override, or none when it's empty.
+// addUser adds a user with email and default URLs, and returns its ID.
+func (h *harness) addUser(email, urls string) int64 {
+	h.t.Helper()
+	u, err := h.store.Q().CreateUser(context.Background(), sql.NullString{String: email, Valid: true})
+	if err != nil {
+		h.t.Fatalf("CreateUser: %v", err)
+	}
+	h.setUserDefaults(u.ID, urls)
+	return u.ID
+}
+
+// createMonitor adds a monitor of the local user whose override URLs are override, or none when it's empty.
 func (h *harness) createMonitor(override string) int64 {
+	h.t.Helper()
+	return h.createOwnedMonitor(store.LocalUserID, override)
+}
+
+func (h *harness) createOwnedMonitor(ownerID int64, override string) int64 {
 	h.t.Helper()
 	ctx := context.Background()
 	q := h.store.Q()
 	m, err := q.CreateMonitor(ctx, db.CreateMonitorParams{
+		OwnerID:  ownerID,
 		Question: "Is the Gold Pro in stock?", StartUrl: goldProPage,
 		Site: "firewalla.com", CreatedAt: ts(t0.Add(-time.Hour)),
 	})
@@ -270,6 +296,38 @@ func TestDeliverDueBudgetNotificationUsesTheDefaults(t *testing.T) {
 	assertDelivery(t, h.get(id), "sent", 1, "", "")
 	if got := h.notificationEvents(); !slices.Equal(got, []int64{0}) {
 		t.Errorf("notification events for monitors %v, want [0]", got)
+	}
+}
+
+func TestDeliverDueSendsToTheOwnersDefaults(t *testing.T) {
+	h := newHarness(t)
+	h.setDefaults("ntfy://ntfy.sh/local")
+	ann := h.addUser("ann@example.com", "ntfy://ntfy.sh/ann")
+	id := h.insertPending(h.createOwnedMonitor(ann, ""))
+
+	h.deliverDue()
+
+	if got, want := h.sentURLs(), []string{"ntfy://ntfy.sh/ann"}; !slices.Equal(got, want) {
+		t.Errorf("sent to %v, want only the owner's %v", got, want)
+	}
+	assertDelivery(t, h.get(id), "sent", 1, "", "")
+}
+
+// The local user stands for whoever set the app up, so it gets the budget notifications too, once each URL.
+func TestDeliverDueSendsBudgetNotificationsToTheAdminsAndTheLocalUser(t *testing.T) {
+	h := newHarness(t)
+	h.setDefaults("ntfy://ntfy.sh/local\nntfy://ntfy.sh/shared")
+	h.addUser(adminEmail, "ntfy://ntfy.sh/admin\nntfy://ntfy.sh/shared")
+	h.addUser("bob@example.com", "ntfy://ntfy.sh/bob")
+	h.insertPending(0)
+
+	h.deliverDue()
+
+	got := h.sentURLs()
+	slices.Sort(got)
+	if want := []string{"ntfy://ntfy.sh/admin", "ntfy://ntfy.sh/local", "ntfy://ntfy.sh/shared"}; !slices.Equal(
+		got, want) {
+		t.Errorf("sent to %v, want %v", got, want)
 	}
 }
 

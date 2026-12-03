@@ -1,6 +1,6 @@
 -- name: CreateMonitor :one
-INSERT INTO monitors (question, start_url, site, created_at)
-VALUES (?, ?, ?, ?)
+INSERT INTO monitors (owner_id, question, start_url, site, created_at)
+VALUES (?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: GetMonitor :one
@@ -8,6 +8,13 @@ SELECT * FROM monitors WHERE id = ?;
 
 -- name: ListMonitors :many
 SELECT * FROM monitors ORDER BY id;
+
+-- name: GetOwnedMonitor :one
+-- The UI reads monitors only through the Owned queries, so a person can't see or change someone else's.
+SELECT * FROM monitors WHERE id = ? AND owner_id = ?;
+
+-- name: ListOwnedMonitors :many
+SELECT * FROM monitors WHERE owner_id = ? ORDER BY id;
 
 -- name: ListDueMonitors :many
 -- A requested check (Check now) is due whatever the status, so that it runs on a paused monitor too.

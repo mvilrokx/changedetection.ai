@@ -65,6 +65,7 @@ func TestRecordWritesOneRowPerAttempt(t *testing.T) {
 	s := openStore(t)
 	at := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
 	m, err := s.Q().CreateMonitor(ctx, db.CreateMonitorParams{
+		OwnerID:  store.LocalUserID,
 		Question: "q", StartUrl: "https://example.com/", Site: "example.com", CreatedAt: at.Format(time.RFC3339),
 	})
 	if err != nil {
@@ -165,6 +166,7 @@ func TestMonthSpendKeepsADeletedMonitorsSpend(t *testing.T) {
 	s := openStore(t)
 	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	m, err := s.Q().CreateMonitor(ctx, db.CreateMonitorParams{
+		OwnerID:  store.LocalUserID,
 		Question: "q", StartUrl: "https://example.com/", Site: "example.com", CreatedAt: at.Format(time.RFC3339),
 	})
 	if err != nil {
@@ -194,6 +196,7 @@ func TestRecordPublishesSpendChanged(t *testing.T) {
 	defer unsubscribe()
 	l := NewLedger(s, (&clock{at}).now, bus, testLogger(t))
 	m, err := s.Q().CreateMonitor(ctx, db.CreateMonitorParams{
+		OwnerID:  store.LocalUserID,
 		Question: "q", StartUrl: "https://example.com/", Site: "example.com", CreatedAt: at.Format(time.RFC3339),
 	})
 	if err != nil {
@@ -220,6 +223,7 @@ func TestMonitorAndCheckSpend(t *testing.T) {
 	newMonitor := func() int64 {
 		t.Helper()
 		m, err := s.Q().CreateMonitor(ctx, db.CreateMonitorParams{
+			OwnerID:  store.LocalUserID,
 			Question: "q", StartUrl: "https://example.com/", Site: "example.com", CreatedAt: at.Format(time.RFC3339),
 		})
 		if err != nil {

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"changedetection/internal/agent"
+	"changedetection/internal/auth"
 	"changedetection/internal/browser"
 	"changedetection/internal/events"
 	"changedetection/internal/judge"
@@ -43,6 +45,8 @@ var (
 	// releaseCheckEvery is how often to ask GitHub whether a newer release exists.
 	releaseCheckEvery = 24 * time.Hour
 	releaseURL        = release.LatestURL
+	// loginServerTimeout bounds each request to the OpenID Connect server.
+	loginServerTimeout = 10 * time.Second
 )
 
 // Run runs the app until ctx is done, then shuts it down and returns nil. It returns an error if the database can't
@@ -93,7 +97,7 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 		Out:           lineLogger{log: logger},
 		Now:           time.Now,
 	})
-	notifier := notify.New(st, bus, notify.ShoutrrrSender{}, budget, ledger, clock, appURL(cfg))
+	notifier := notify.New(st, bus, notify.ShoutrrrSender{}, budget, ledger, clock, appURL(cfg), cfg.Login.AdminEmails)
 	sched := scheduler.New(br, st.Q(), notifier, clock, logger)
 	runner := monitor.BrowserRunner{Browser: br, Logger: logger}
 	svc := monitor.New(st, bus, runner, judge.New(client, aiGate, ledger), explorer, sched,
@@ -105,9 +109,18 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 		svc.AllowCIDRs(cfg.MonitorAllowCIDRs)
 	}
 	releases := release.NewChecker(releaseURL, logger)
+	login := auth.New(cfg.Login, st.Q(), &http.Client{Timeout: loginServerTimeout}, time.Now, logger)
+	if cfg.Login.PublicURL != nil && cfg.Login.PublicURL.Scheme == "http" {
+		logger.WarnContext(
+			ctx,
+			"app: PUBLIC_URL isn't HTTPS, so logins and their cookies cross the network unencrypted",
+		)
+	}
 	ui := web.New(web.Options{
 		PublicPort:    cfg.PublicPort,
 		UIHosts:       cfg.UIHosts,
+		PublicURL:     cfg.PublicURL,
+		Login:         login,
 		Store:         st.Q(),
 		Spend:         ledger,
 		Actions:       svc,
@@ -125,8 +138,9 @@ func Run(ctx context.Context, cfg Config, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("app: listen for the UI: %w", err)
 	}
-	logger.InfoContext(ctx, "app: started", "version", release.Version, "port", cfg.Port,
-		"public_port", cfg.PublicPort, "data_dir", cfg.DataDir, "browser", cfg.BrowserCDP, "ai", health.AIEnabled())
+	logger.InfoContext(ctx, "app: started", "version", release.Version, "port", cfg.Port, "public_port",
+		cfg.PublicPort, "data_dir", cfg.DataDir, "browser", cfg.BrowserCDP, "ai", health.AIEnabled(), "login",
+		cfg.Login.Mode)
 
 	g, ctx := errgroup.WithContext(ctx)
 	g.Go(func() error {

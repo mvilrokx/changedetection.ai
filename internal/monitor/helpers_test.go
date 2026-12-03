@@ -245,6 +245,7 @@ func (h *harness) createMonitor(s monitorSetup) db.Monitor {
 	ctx := context.Background()
 	q := h.store.Q()
 	m, err := q.CreateMonitor(ctx, db.CreateMonitorParams{
+		OwnerID:  store.LocalUserID,
 		Question: question, StartUrl: startURL, Site: "firewalla.com", CreatedAt: ts(t0.Add(-24 * time.Hour)),
 	})
 	if err != nil {

@@ -34,6 +34,7 @@ func ts(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 func createMonitor(t *testing.T, s *Store, question string) db.Monitor {
 	t.Helper()
 	m, err := s.Q().CreateMonitor(context.Background(), db.CreateMonitorParams{
+		OwnerID:   LocalUserID,
 		Question:  question,
 		StartUrl:  "https://www.example.com/item",
 		Site:      "example.com",
@@ -92,6 +93,7 @@ func TestMonitorRoundTripsEveryField(t *testing.T) {
 	created := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 
 	m, err := q.CreateMonitor(ctx, db.CreateMonitorParams{
+		OwnerID:   LocalUserID,
 		Question:  "Is the Firewalla Purple in stock?",
 		StartUrl:  "https://firewalla.com/products/purple",
 		Site:      "firewalla.com",
@@ -178,6 +180,7 @@ func TestMonitorRoundTripsEveryField(t *testing.T) {
 		LastCrosscheckAt:          after.LastCrosscheckAt,
 		LastUnjudgedExtractHash:   after.LastUnjudgedExtractHash,
 		CreatedAt:                 ts(created),
+		OwnerID:                   LocalUserID,
 		ConsecutiveRepairFailures: 1,
 		ActiveSince:               activeSince,
 	}
@@ -212,6 +215,7 @@ func TestCheckConstraintRejectsInvalidStatus(t *testing.T) {
 func TestCheckConstraintRejectsNonCanonicalTime(t *testing.T) {
 	s := openTemp(t)
 	_, err := s.Q().CreateMonitor(context.Background(), db.CreateMonitorParams{
+		OwnerID:   LocalUserID,
 		Question:  "q",
 		StartUrl:  "https://www.example.com/",
 		Site:      "example.com",
@@ -338,8 +342,8 @@ func TestSettingsRowExistsWithDefaultBudget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetSettings: %v", err)
 	}
-	if got.MonthlyBudgetUsd != 10 || got.DefaultNotifyUrls != "" {
-		t.Errorf("settings = %+v, want budget 10 and no notify URLs", got)
+	if got.MonthlyBudgetUsd != 10 {
+		t.Errorf("settings = %+v, want budget 10", got)
 	}
 }
 

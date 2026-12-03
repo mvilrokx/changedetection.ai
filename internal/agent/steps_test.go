@@ -71,6 +71,7 @@ func TestStepLogRecordsStepsInOrder(t *testing.T) {
 	t.Cleanup(func() { s.Close() })
 	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	m, err := s.Q().CreateMonitor(ctx, db.CreateMonitorParams{
+		OwnerID:  store.LocalUserID,
 		Question: "q", StartUrl: "https://shop.example/", Site: "shop.example", CreatedAt: at.Format(time.RFC3339),
 	})
 	if err != nil {

@@ -9,9 +9,11 @@ import (
 type SettingsView struct {
 	DefaultURLs string
 	Targets     []TestTarget
-	// Budget is the monthly budget for the input, like "10.00"; Spent is this month's spend, like "$0.37".
-	Budget    string
-	Spent     string
+	// Budget is the monthly budget for the input, like "10.00"; Spent is this month's spend, like "$0.37". Only admins
+	// may change the budget; others see it.
+	Budget        string
+	Spent         string
+	CanEditBudget bool
 	APIKeySet bool
 	// Version is this build's, such as v0.2.2, or "dev". Newer is a newer release's tag, or empty, and NewerURL is its
 	// page on GitHub.
@@ -52,17 +54,25 @@ templ SettingsPage(p Page, v SettingsView) {
 					<label for="default-urls">Default notification URLs</label>
 					<textarea class="input" id="default-urls" name="default_urls" rows="4" placeholder="ntfy://ntfy.sh/your-topic">{ v.DefaultURLs }</textarea>
 					<p class="hint">
-						One shoutrrr URL per line. Every monitor notifies these, unless it has addresses of its own.
+						One shoutrrr URL per line. Your monitors notify these, unless they have addresses of their own.
 					</p>
 				</div>
-				<div class="field">
-					<label for="budget">Monthly AI budget (USD)</label>
-					<div class="inline">
-						<input class="input" id="budget" type="number" name="budget" min="0.01" step="0.01" value={ v.Budget }/>
-						<span id="month-spend" class="hint">{ v.Spent } spent this month</span>
+				if v.CanEditBudget {
+					<div class="field">
+						<label for="budget">Monthly AI budget (USD)</label>
+						<div class="inline">
+							<input class="input" id="budget" type="number" name="budget" min="0.01" step="0.01" value={ v.Budget }/>
+							<span id="month-spend" class="hint">{ v.Spent } spent this month</span>
+						</div>
+						<p class="hint">At the budget, AI work stops until next month. Routine checks carry on.</p>
 					</div>
-					<p class="hint">At the budget, AI work stops until next month. Routine checks carry on.</p>
-				</div>
+				} else {
+					<div class="field">
+						<p class="legend">Monthly AI budget</p>
+						<p id="month-spend">{ v.Spent } of ${ v.Budget } spent this month.</p>
+						<p class="hint">Everyone shares this budget, and an admin sets it. At the budget, AI work stops until next month. Routine checks carry on.</p>
+					</div>
+				}
 				<div class="form-foot">
 					@FormMessage("app-settings-message", "", false)
 					<button type="submit" class="btn btn-primary">Save</button>

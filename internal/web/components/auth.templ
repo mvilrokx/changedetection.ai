@@ -1,0 +1,23 @@
+package components
+
+// AuthView is a page about logging in: why a login failed or a request was refused, or that the person logged out.
+type AuthView struct {
+	Title string
+	Text  string
+	// LogIn offers a way to log in again.
+	LogIn bool
+}
+
+templ AuthPage(p Page, v AuthView) {
+	@Layout(Page{Title: p.Title, Theme: p.Theme, Bare: true}) {
+		<div class="narrow">
+			<section class="card auth" aria-labelledby="auth-title">
+				<h1 id="auth-title">{ v.Title }</h1>
+				<p>{ v.Text }</p>
+				if v.LogIn {
+					<p><a class="btn btn-primary" href="/auth/login">Log in</a></p>
+				}
+			</section>
+		</div>
+	}
+}

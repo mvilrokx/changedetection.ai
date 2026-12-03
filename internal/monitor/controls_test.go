@@ -18,6 +18,7 @@ import (
 	"changedetection/internal/events"
 	"changedetection/internal/judge"
 	"changedetection/internal/spend"
+	"changedetection/internal/store"
 	"changedetection/internal/store/db"
 )
 
@@ -44,7 +45,7 @@ func exploreJob(monitorID int64) ExplorationJob {
 // created stores a new monitor through Create, and clears the queue and the events that left behind.
 func (h *harness) created() int64 {
 	h.t.Helper()
-	id, err := h.svc.Create(context.Background(), question, startURL)
+	id, err := h.svc.Create(context.Background(), store.LocalUserID, question, startURL)
 	if err != nil {
 		h.t.Fatalf("Create: %v", err)
 	}
@@ -117,7 +118,7 @@ func TestCreateRefusesWhatCantBeMonitored(t *testing.T) {
 			h.resolver.addrs["intranet.firewalla.com"] = []netip.Addr{netip.MustParseAddr("10.0.0.1")}
 			h.resolver.addrs["mixed.firewalla.com"] = []netip.Addr{publicAddr, netip.MustParseAddr("::ffff:127.0.0.1")}
 
-			_, err := h.svc.Create(context.Background(), tt.question, tt.url)
+			_, err := h.svc.Create(context.Background(), store.LocalUserID, tt.question, tt.url)
 
 			if !errors.Is(err, tt.want) {
 				t.Fatalf("Create(%q, %q) = %v, want %v", tt.question, tt.url, err, tt.want)
@@ -153,7 +154,7 @@ func TestCreateAcceptsAPrivateHostOnlyInsideTheAllowedCIDRs(t *testing.T) {
 			h.svc.AllowCIDRs(tt.allow)
 			h.resolver.addrs["shop.firewalla.com"] = tt.addrs
 
-			_, err := h.svc.Create(context.Background(), question, "http://shop.firewalla.com/item")
+			_, err := h.svc.Create(context.Background(), store.LocalUserID, question, "http://shop.firewalla.com/item")
 
 			if !errors.Is(err, tt.want) {
 				t.Errorf("Create on a host at %v, allowing %v = %v, want %v", tt.addrs, tt.allow, err, tt.want)
@@ -162,21 +163,26 @@ func TestCreateAcceptsAPrivateHostOnlyInsideTheAllowedCIDRs(t *testing.T) {
 	}
 }
 
-func TestCreateStoresTheSiteAndQueuesTheExploration(t *testing.T) {
+func TestCreateStoresTheSiteAndOwnerAndQueuesTheExploration(t *testing.T) {
 	h := newHarness(t)
 	h.resolver.addrs["www.firewalla.com"] = []netip.Addr{publicAddr}
 	const url = "https://WWW.Firewalla.com./products/gold-pro"
 
-	id, err := h.svc.Create(context.Background(), "  "+question+"\n", " "+url+" ")
+	owner, err := h.store.Q().CreateUser(context.Background(), sql.NullString{String: "ann@example.com", Valid: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	id, err := h.svc.Create(context.Background(), owner.ID, "  "+question+"\n", " "+url+" ")
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 
 	m := h.monitor(id)
 	if m.Question != question || m.StartUrl != url || m.Site != "firewalla.com" || m.Status != "exploring" ||
-		m.CreatedAt != ts(t0) {
+		m.CreatedAt != ts(t0) || m.OwnerID != owner.ID {
 		t.Errorf(
-			"monitor = %+v, want the trimmed question and URL, site firewalla.com, exploring, created at %s",
+			"monitor = %+v, want the trimmed question and URL, site firewalla.com, exploring, created at %s, owned by the creator",
 			m,
 			ts(t0),
 		)
