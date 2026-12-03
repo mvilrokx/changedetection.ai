@@ -102,6 +102,22 @@ lxc-release:
 	echo $(VERSION) > $(LXC_DIR)/VERSION
 	tar -czf out/website-monitor_linux_$(ARCH).tar.gz -C out/lxc/$(ARCH) website-monitor
 
+# The documentation website in site/. site-dev serves it at http://localhost:4321/changedetection.ai/ and reloads it as
+# you edit a page; site-build writes it to site/dist, as the docs workflow does. Astro needs Node 22.23.4 or newer, and
+# its anonymous telemetry stays off.
+.PHONY: site-dev site-build
+SITE_ENV = ASTRO_TELEMETRY_DISABLED=1
+
+site/node_modules: site/package.json site/package-lock.json
+	npm --prefix site ci --no-fund --no-audit
+	touch $@
+
+site-dev: site/node_modules
+	cd site && $(SITE_ENV) npm run dev
+
+site-build: site/node_modules
+	cd site && $(SITE_ENV) npm run build
+
 # Quality checks. make tools installs the pinned linters and scanners into bin/ (see scripts/install-tools.sh), syncs
 # Vale's pinned packages (see .vale.ini), builds the Go tools pinned in tools/go.mod, and installs the e2e project's npm
 # packages, which include the TypeScript and Markdown linters. make check then runs every check that needs no network;
@@ -155,8 +171,8 @@ lint-ts:
 lint-docs:
 	e2e/node_modules/.bin/markdownlint-cli2
 	bin/typos
-	@for dark in docs/*-dark.svg; do \
-		light=$${dark%-dark.svg}.svg; \
+	@for dark in site/src/assets/*-dark.svg; do \
+		light=$${dark%-dark.svg}-light.svg; \
 		test "$$(sed '/<style>/,/<\/style>/d;/lint-docs checks that/d' "$$light")" = \
 			"$$(sed '/<style>/,/<\/style>/d;/lint-docs checks that/d' "$$dark")" \
 			|| { echo "$$dark must match $$light except for its <style> block."; exit 1; }; \
@@ -168,7 +184,7 @@ lint-prose:
 	bin/vale test .vale/styles/STE
 	bin/vale --no-global $(PROSE_FILES)
 
-# Every combination of Compose files that the targets above and the README use. Compose reads compose.yaml's env_file,
+# Every combination of Compose files that the targets above and the docs use. Compose reads compose.yaml's env_file,
 # the root .env that holds the API key, even just to validate. Run from a temporary project directory, it finds empty
 # stand-ins there instead, so this never reads the real .env and works without one.
 COMPOSE_CONFIG = docker compose --project-directory "$$tmp/deploy" -f deploy/compose.yaml

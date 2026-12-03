@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 740" width="1040" height="740" role="img" aria-labelledby="title desc">
-  <!-- security.svg with dark colors, for GitHub's dark theme: only the <style> block differs. make lint-docs checks that. -->
+  <!-- security-light.svg with dark colors, for dark themes: only the <style> block differs. make lint-docs checks that. -->
   <title id="title">The walls around a hostile page</title>
   <desc id="desc">A hostile page runs inside Chromium's sandbox, inside the browser's container or user, inside a sandbox network with no route out. Its only way out is the proxy, which lets it reach public websites on ports 80 and 443 and refuses private addresses such as your router, other devices and cloud metadata services. The app drops every connection from the sandbox network. Chromium's sandbox, and then the container's limits, keep the page from your machine.</desc>
   <style>

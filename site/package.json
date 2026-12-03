@@ -1,0 +1,15 @@
+{
+  "name": "changedetection-site",
+  "private": true,
+  "description": "The documentation website, built with Astro Starlight. Run make site-dev from the repository root.",
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "0.43.2",
+    "astro": "7.4.14"
+  }
+}

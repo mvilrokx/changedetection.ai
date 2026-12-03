@@ -110,4 +110,7 @@ require (
 )
 
 // npm packages can ship Go code (eslint's dependency flatted does), which ./... would otherwise build, test and lint.
-ignore ./e2e/node_modules
+ignore (
+	./e2e/node_modules
+	./site/node_modules
+)
