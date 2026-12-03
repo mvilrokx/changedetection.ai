@@ -13,8 +13,10 @@ notification.
     alt="Diagram of the parts. Your web browser uses the app, which holds the secrets. The app asks the Claude API
     to explore pages and judge changes, sends notifications, and drives Chromium. Chromium sits in a sandbox network
     and reaches websites only through a proxy. The app drops connections from the sandbox, and the proxy refuses
-    private addresses.">
+    private addresses. Numbers 1 to 5 mark the steps from a question to an alert.">
 </picture>
+
+The numbers follow the steps in [How it works](https://mvilrokx.github.io/changedetection.ai/how-it-works/).
 
 ## Install
 
