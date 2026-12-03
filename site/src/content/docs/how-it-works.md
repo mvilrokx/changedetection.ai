@@ -20,5 +20,6 @@ changes, the app sends you a notification.
    the change means.
 5. When the answer changes in the way you asked about, the notifier sends you an alert.
 
-Every call to Claude passes the budget gate first. With Docker Compose, the app, Chromium and the proxy are three
-containers. On Proxmox, they're three services in one container, and Linux users and a firewall rule make the walls.
+Every call to Claude passes the budget gate first. With Docker Compose, the app, Chromium and the proxy run in three
+separate containers. On Proxmox, they run as three services in one Linux container (LXC), without Docker. Each service
+runs as its own Linux user instead, and the firewall lets the browser connect only to the proxy.

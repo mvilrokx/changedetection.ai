@@ -18,7 +18,7 @@ notification.
 
 ## Install
 
-**On Proxmox,** run this as root in the Proxmox shell. It creates a Linux container and installs everything:
+**On Proxmox,** run this as root in the Proxmox shell. It creates a Linux container (LXC) and installs everything:
 
 ```sh
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/mvilrokx/changedetection.ai/main/deploy/proxmox/website-monitor.sh)"

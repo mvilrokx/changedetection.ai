@@ -15,6 +15,6 @@ description: What the app's warnings mean, and where to look when something does
   docker compose --env-file .env -f deploy/compose.yaml logs browser
   ```
 
-  On Proxmox, run `journalctl -u website-monitor-browser` in the container.
+  On Proxmox, run `journalctl -u website-monitor-browser` in the Linux container (LXC).
 - **"This app answers only to …"** You opened the UI at an address it doesn't know. On Proxmox, add the address to
   `UI_HOSTS`. Behind a reverse proxy, set `PUBLIC_URL`: see the [settings reference](../../reference/settings/).

@@ -7,7 +7,7 @@ The settings are in one file, which holds secrets such as the API key:
 
 - **Docker Compose:** `.env` in the repository. After a change, run `make up`. `docker compose restart` doesn't read
   `.env` again.
-- **Proxmox:** `/etc/website-monitor/website-monitor.env` in the container. After a change, run
+- **Proxmox:** `/etc/website-monitor/website-monitor.env` in the Linux container (LXC). After a change, run
   `systemctl restart website-monitor`.
 
 If a setting is wrong, the app doesn't start, and its log names the setting.

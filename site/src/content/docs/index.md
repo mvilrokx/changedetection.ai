@@ -21,7 +21,7 @@ notification.
 
 ## Where to start
 
-- **On Proxmox,** one command makes a container and installs everything: see [Install on Proxmox](install/proxmox/).
+- **On Proxmox,** one command makes a Linux container (LXC) and installs everything: see [Install on Proxmox](install/proxmox/).
 - **With Docker Compose,** the app runs on your own computer, at `localhost:9999`: see
   [Install with Docker Compose](install/docker/).
 - **To learn what the app does with a page,** see [How it works](how-it-works/), and [Security](security/) for the

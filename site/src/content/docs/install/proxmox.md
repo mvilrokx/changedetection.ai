@@ -37,13 +37,13 @@ Without a login, anyone on your local network can use the UI. To turn on a login
 
 ## The walls on Proxmox
 
-The container builds the same walls around the browser as Docker does, from Linux parts:
+Without Docker, the LXC keeps the browser apart from the app and your network in other ways:
 
 - A firewall rule lets Chromium's user connect to the proxy and nothing else. The proxy refuses private addresses.
 - The app, the proxy and Chromium run as separate users. The browser's user can't read the API key or the data.
-- systemd's sandbox settings take the place of the containers' hardening.
+- systemd's sandbox settings take the place of the Docker containers' hardening.
 - IPv6 is off. On many home networks, devices have public IPv6 addresses, which the proxy would allow.
 
 `/usr/local/lib/website-monitor/check-isolation.sh` tests each wall, and the installer runs it after each install and
 update. Compared with Docker, there is one layer fewer. An exploit that escapes Chromium's sandbox lands as the
-browser's user, in the same container as the app. To read the API key, it then needs a second exploit for root.
+browser's user, in the same LXC as the app. To read the API key, it then needs a second exploit for root.
