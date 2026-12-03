@@ -1,5 +1,5 @@
 // @ts-check
-// The documentation website. GitHub Pages serves it at https://www.vilrokx.com/changedetection.ai/, so every URL
+// The documentation website. GitHub Pages serves it at https://mvilrokx.github.io/changedetection.ai/, so every URL
 // starts with the repository's name. Links between pages are relative, since Markdown links don't get that prefix.
 import starlight from '@astrojs/starlight';
 import { defineConfig } from 'astro/config';
@@ -7,7 +7,7 @@ import { defineConfig } from 'astro/config';
 const repo = 'https://github.com/mvilrokx/changedetection.ai';
 
 export default defineConfig({
-  site: 'https://www.vilrokx.com',
+  site: 'https://mvilrokx.github.io',
   base: '/changedetection.ai',
   integrations: [
     starlight({
