@@ -14,7 +14,7 @@ You need two things:
 - **A login server,** such as Authelia, Authentik, Keycloak or Pocket ID. Google works too.
 
 Put the settings in `.env` with Docker Compose, or in `/etc/website-monitor/website-monitor.env` on Proxmox. Then run
-`make up`, or `systemctl restart website-monitor` in the container. Both ways to log in need these two settings:
+`make up`, or `systemctl restart website-monitor` in the Linux container (LXC). Both ways to log in need these two settings:
 
 | Setting | What it holds |
 | ------- | ------------- |

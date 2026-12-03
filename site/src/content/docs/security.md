@@ -10,8 +10,8 @@ but public websites.
 ![Diagram of the walls around a hostile page. The page runs inside Chromium's sandbox, inside the browser container, inside a sandbox network. Its only way out is a proxy, which lets it reach public websites and refuses your network. The app drops its connections, and Chromium's sandbox keeps it from your machine.](../../assets/security-light.svg)
 ![Diagram of the walls around a hostile page. The page runs inside Chromium's sandbox, inside the browser container, inside a sandbox network. Its only way out is a proxy, which lets it reach public websites and refuses your network. The app drops its connections, and Chromium's sandbox keeps it from your machine.](../../assets/security-dark.svg)
 
-The picture shows the walls with Docker Compose. On Proxmox, Linux users, a firewall rule and systemd's sandbox
-settings build the same walls: see [Install on Proxmox](../install/proxmox/#the-walls-on-proxmox).
+The picture shows the walls with Docker Compose. On Proxmox, separate Linux users, a firewall rule and systemd's
+sandbox settings do the same job: see [Install on Proxmox](../install/proxmox/#the-walls-on-proxmox).
 
 | What a hostile page might try | What stops it |
 | --- | --- |
@@ -49,5 +49,6 @@ that points at your computer. The UI also refuses changes that other websites se
 
 - Chromium's sandbox holds only while Chromium has its latest security fixes. On Proxmox, run `update`. With Docker
   Compose, rebuild the browser image: see [Stop and update](../install/docker/#stop-and-update).
-- On Proxmox there is one wall fewer. The browser runs as a user of its own, in the same container as the app. A page
+- On Proxmox there is one wall fewer. The browser runs as a user of its own, in the same Linux container (LXC) as the
+  app. A page
   that escapes Chromium's sandbox then needs a second bug, which makes it root, before it can read the API key.
