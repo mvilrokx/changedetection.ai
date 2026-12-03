@@ -94,8 +94,8 @@ ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
 # changes, add the new one here.
 UI_HOSTS=${ip},${host}
 
-# Login is off, so anyone on your network can use the UI. To give each person their own monitors, see "Login" in
-# https://github.com/mvilrokx/changedetection.ai#login. It needs PUBLIC_URL, ADMIN_EMAILS and LOGIN, plus the
+# Login is off, so anyone on your network can use the UI. To give each person their own monitors, see
+# https://mvilrokx.github.io/changedetection.ai/guides/login/. It needs PUBLIC_URL, ADMIN_EMAILS and LOGIN, plus the
 # settings for that kind of login.
 # LOGIN=oidc
 # PUBLIC_URL=https://monitor.example.com

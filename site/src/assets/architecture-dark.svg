@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 800" width="1040" height="800" role="img" aria-labelledby="title desc">
-  <!-- architecture.svg with dark colors, for GitHub's dark theme: only the <style> block differs. make lint-docs checks that. -->
+  <!-- architecture-light.svg with dark colors, for dark themes: only the <style> block differs. make lint-docs checks that. -->
   <title id="title">How the website monitor's parts connect</title>
   <desc id="desc">Your web browser uses the app, which runs on your server and is the only part with secrets. The app asks the Claude API to explore pages and judge changes, sends alerts through notification services to your phone, and drives Chromium over DevTools. Chromium sits in a sandbox network with no route out: every request goes through a proxy that allows ports 80 and 443 to public addresses only. The app drops connections from the sandbox, and the proxy refuses your network, the app and cloud metadata services.</desc>
   <style>

@@ -1,0 +1,24 @@
+/* The app's own indigo, so the docs look like the UI they describe. */
+:root {
+  --sl-color-accent-low: #1d1e3a;
+  --sl-color-accent: #6d72e8;
+  --sl-color-accent-high: #bdc1ff;
+}
+:root[data-theme='light'] {
+  --sl-color-accent-low: #eef0ff;
+  --sl-color-accent: #4338ca;
+  --sl-color-accent-high: #312e81;
+}
+
+/* Each diagram comes as a pair, name-light.svg and name-dark.svg. The page shows the one for its theme. Astro keeps
+   the file's name in the URL it gives the image. */
+.sl-markdown-content img[src*='-light.'],
+.sl-markdown-content img[src*='-dark.'] {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+:root[data-theme='light'] .sl-markdown-content img[src*='-dark.'],
+:root[data-theme='dark'] .sl-markdown-content img[src*='-light.'] {
+  display: none;
+}

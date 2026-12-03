@@ -17,3 +17,7 @@ testpages/e2e-product.live.html
 
 # Screenshots and page snapshots from the Playwright browser tool.
 .playwright-mcp/
+
+# The documentation website's build output and Astro's generated types.
+/site/dist/
+/site/.astro/
