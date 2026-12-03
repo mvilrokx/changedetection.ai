@@ -76,28 +76,48 @@ func TestShoutrrrSenderReturnsTheFailure(t *testing.T) {
 	}
 }
 
-// ntfy opens the page when the alert is tapped, and offers a button that opens the monitor in the app.
-func TestShoutrrrSenderMakesAnNtfyAlertOpenThePage(t *testing.T) {
+// ntfyHeaders sends msg to a stand-in ntfy server and returns the Title, Click and Actions headers it got.
+func ntfyHeaders(t *testing.T, msg Message) (string, string, string) {
+	t.Helper()
 	var click, actions, title string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		click, actions, title = r.Header.Get("Click"), r.Header.Get("Actions"), r.Header.Get("Title")
 		_, _ = w.Write([]byte(`{"id":"x","event":"message"}`))
 	}))
 	defer srv.Close()
-
 	url := "ntfy://" + strings.TrimPrefix(srv.URL, "http://") + "/alerts?scheme=http"
-	err := (ShoutrrrSender{}).Send(url, Message{
+	if err := (ShoutrrrSender{}).Send(url, msg); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	return title, click, actions
+}
+
+// An ntfy alert opens the watched page when it is tapped. Not every ntfy app opens anything on a tap, so the page also
+// gets the first button, and the monitor in the app the second.
+func TestShoutrrrSenderMakesAnNtfyAlertOpenThePage(t *testing.T) {
+	title, click, actions := ntfyHeaders(t, Message{
 		Title: "Gold Pro in stock", Body: "It is in stock now.",
 		Page: "https://firewalla.com/products/gold-pro", App: "http://192.168.1.50:9999/monitors/3",
 	})
-	if err != nil {
-		t.Fatalf("Send: %v", err)
+	want := "view, Open the page, https://firewalla.com/products/gold-pro; " +
+		"view, Open in the app, http://192.168.1.50:9999/monitors/3"
+	if title != "Gold Pro in stock" || click != "https://firewalla.com/products/gold-pro" || actions != want {
+		t.Errorf("ntfy got Title %q, Click %q, Actions %q; want the title, the page, and buttons %q",
+			title, click, actions, want)
 	}
+}
 
-	if title != "Gold Pro in stock" || click != "https://firewalla.com/products/gold-pro" ||
-		actions != "view, Open in the app, http://192.168.1.50:9999/monitors/3" {
-		t.Errorf("ntfy got Title %q, Click %q, Actions %q; want the title, the page and an app button",
-			title, click, actions)
+// ntfy's short form for buttons separates its fields with commas and the buttons with semicolons. A page address with
+// either gets no button, so it can't break the others; tapping the alert still opens it.
+func TestShoutrrrSenderLeavesOutAPageButtonThatNtfyCantParse(t *testing.T) {
+	for _, page := range []string{"https://shop.example.com/item?ids=1,2", "https://shop.example.com/item;jsessionid=x"} {
+		_, click, actions := ntfyHeaders(t, Message{
+			Title: "t", Body: "m", Page: page, App: "http://192.168.1.50:9999/monitors/3",
+		})
+		if click != page || actions != "view, Open in the app, http://192.168.1.50:9999/monitors/3" {
+			t.Errorf("page %q: Click %q, Actions %q; want the page as Click and only the app button", page, click,
+				actions)
+		}
 	}
 }
 
