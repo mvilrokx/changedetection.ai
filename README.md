@@ -5,7 +5,7 @@ question about a page, such as "Is this product in stock?". Claude explores the 
 and writes a recipe. Scheduled checks then run the recipe without a model. When the answer changes, the app sends you a
 notification.
 
-**Documentation:** <https://www.vilrokx.com/changedetection.ai/>
+**Documentation:** <https://mvilrokx.github.io/changedetection.ai/>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="site/src/assets/architecture-dark.svg">
@@ -33,14 +33,14 @@ make up                 # then open http://localhost:9999
 
 ## Read more
 
-- [How it works](https://www.vilrokx.com/changedetection.ai/how-it-works/)
-- [Security](https://www.vilrokx.com/changedetection.ai/security/): the walls around the browser, and what leaves
+- [How it works](https://mvilrokx.github.io/changedetection.ai/how-it-works/)
+- [Security](https://mvilrokx.github.io/changedetection.ai/security/): the walls around the browser, and what leaves
   your computer
-- [Install on Proxmox](https://www.vilrokx.com/changedetection.ai/install/proxmox/) and
-  [with Docker Compose](https://www.vilrokx.com/changedetection.ai/install/docker/): updates, backups and options
-- [Login](https://www.vilrokx.com/changedetection.ai/guides/login/): give each person their own monitors
-- [Settings](https://www.vilrokx.com/changedetection.ai/reference/settings/)
-- [When something goes wrong](https://www.vilrokx.com/changedetection.ai/guides/troubleshooting/)
+- [Install on Proxmox](https://mvilrokx.github.io/changedetection.ai/install/proxmox/) and
+  [with Docker Compose](https://mvilrokx.github.io/changedetection.ai/install/docker/): updates, backups and options
+- [Login](https://mvilrokx.github.io/changedetection.ai/guides/login/): give each person their own monitors
+- [Settings](https://mvilrokx.github.io/changedetection.ai/reference/settings/)
+- [When something goes wrong](https://mvilrokx.github.io/changedetection.ai/guides/troubleshooting/)
 
 The pages are in [`site/src/content/docs/`](site/src/content/docs/). To change one, see
-[Development](https://www.vilrokx.com/changedetection.ai/reference/development/).
+[Development](https://mvilrokx.github.io/changedetection.ai/reference/development/).
